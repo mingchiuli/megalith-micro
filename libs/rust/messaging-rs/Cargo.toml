@@ -16,4 +16,4 @@ reqwest.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-lapin = "4.12.3"
+lapin = "4.13.0"
