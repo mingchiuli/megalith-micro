@@ -26,6 +26,13 @@ The original implementation and file inventory are identified by Git revision `c
   and `MEGALITH_BLOG_USER_URL` as `http://micro-base:8082/inner`. Point search's blog source to
   that address too. Supply the same auth JWT secret, issuer, audience, lifetimes and cookie policy
   to the Rust auth service. It accepts dotted Spring property names and uppercase environment keys.
+- On the Docker host, validate the service in the host file alone with
+  `docker compose -f docker-compose.yml config --quiet micro-base`. Run this before adding the
+  deployer's image override. Base needs the application database URL and credentials, the Redis and
+  RabbitMQ connections, the shared Docker network, and the health probe on port 8082.
+  When MariaDB runs as the Compose service `mariadb`, the JDBC URL must point to that service.
+  For auth, the signing-key property is `megalith.auth.jwt.secret`. Check its effective source on the
+  old service before cutover because changing the signing key invalidates existing sessions.
 - Verify registration links, authorization targets, health probes, HTTPS origin allowlists, SSR
   prefetch, WebSocket forwarding, retry queues, external test integrations, and both producer
   endpoints in the isolated stack. The outbox management paths use

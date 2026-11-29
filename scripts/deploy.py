@@ -27,7 +27,8 @@ SERVICE_ORDER = (
     "megalith-frontend",
 )
 HEALTH_FORMAT = (
-    "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
+    '{{if and (eq .State.Status "running") .State.Health}}'
+    "{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
 )
 
 
@@ -87,8 +88,8 @@ def wait_for_health(compose: Sequence[str], service: str, container: str) -> Non
         ).stdout.strip()
         if status == "healthy":
             return
-        if status == "unhealthy" or attempt == 59:
-            _ = run(*compose, "ps", service, check=False)
+        if status in {"unhealthy", "exited", "dead"} or attempt == 59:
+            _ = run(*compose, "ps", "--all", service, check=False)
             _ = run("docker", "logs", "--tail=200", container, check=False)
             raise RuntimeError(f"Service {service} failed its health check: {status}")
         time.sleep(2)
@@ -97,6 +98,8 @@ def wait_for_health(compose: Sequence[str], service: str, container: str) -> Non
 def deploy_service(service: str, version: str) -> None:
     image, override = compose_override(service, version)
     base_file = compose_file(service)
+    # An image-only override can silently create a service without its host configuration.
+    _ = run("docker", "compose", "-f", base_file, "config", "--quiet", service)
     with tempfile.TemporaryDirectory(prefix="megalith-deploy-") as directory:
         override_file = Path(directory) / "compose.json"
         _ = override_file.write_text(json.dumps(override), encoding="utf-8")
@@ -122,7 +125,7 @@ def deploy_service(service: str, version: str) -> None:
             return
         _ = run(*compose, "rm", "-sf", service)
         _ = run(*compose, "up", "-d", "--no-deps", "--force-recreate", service)
-        container = run(*compose, "ps", "-q", service, capture=True).stdout.strip()
+        container = run(*compose, "ps", "--all", "-q", service, capture=True).stdout.strip()
         if not container:
             _ = run(*compose, "ps", service, check=False)
             raise RuntimeError(f"No container found for {service}")
