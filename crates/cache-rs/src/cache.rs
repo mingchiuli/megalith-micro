@@ -132,14 +132,15 @@ impl Cache {
         if let Some(value) = self.local_hit(&key) {
             return Ok(Some(value));
         }
+        let generation = self.local.generation();
         if !contract.track_keys {
             match self.remote_value::<T>(&key).await {
                 Ok(Some(value)) => {
-                    self.local.put(&key, &value, contract.ttl);
+                    self.local.put(generation, &key, &value, contract.ttl);
                     self.metrics.request("l2_hit");
                     return Ok(Some(value));
                 }
-                Err(_) => return self.fallback(contract, &key, load()).await,
+                Err(_) => return self.fallback(generation, contract, &key, load()).await,
                 Ok(None) => {}
             }
         }
@@ -158,10 +159,10 @@ impl Cache {
             }
             Err(_) => {
                 self.metrics.failure("remote_lock");
-                return self.fallback(contract, &key, load()).await;
+                return self.fallback(generation, contract, &key, load()).await;
             }
         };
-        let result = self.load_locked(contract, &key, load).await;
+        let result = self.load_locked(generation, contract, &key, load).await;
         if let Err(error) = lock.release().await {
             self.metrics.failure("remote_unlock");
             tracing::warn!(%error, "cache unlock failed");
@@ -198,6 +199,7 @@ impl Cache {
 
     async fn fallback<T: Clone + Send + Sync + 'static>(
         &self,
+        generation: u64,
         contract: Contract,
         key: &str,
         load: impl Future<Output = Result<Option<T>>>,
@@ -207,13 +209,14 @@ impl Cache {
         if !contract.track_keys
             && let Some(v) = &value
         {
-            self.local.put(key, v, contract.ttl);
+            self.local.put(generation, key, v, contract.ttl);
         }
         Ok(value)
     }
 
     async fn load_locked<T, F>(
         &self,
+        generation: u64,
         contract: Contract,
         key: &str,
         load: impl FnOnce() -> F,
@@ -231,7 +234,7 @@ impl Cache {
                 Ok(lease) => lease.newly_registered,
                 Err(_) => {
                     self.metrics.failure("key_registration");
-                    return self.fallback(contract, key, load()).await;
+                    return self.fallback(generation, contract, key, load()).await;
                 }
             }
         } else {
@@ -241,12 +244,13 @@ impl Cache {
         let remote = self.remote_value::<T>(key).await;
         let unavailable = remote.is_err();
         let outcome = match remote {
-            Err(_) => self.fallback(contract, key, load()).await,
+            Err(_) => self.fallback(generation, contract, key, load()).await,
             Ok(Some(value)) => {
                 if contract.track_keys {
-                    self.tracked_value(contract, key, &value, false).await;
+                    self.tracked_value(generation, contract, key, &value, false)
+                        .await;
                 } else {
-                    self.local.put(key, &value, contract.ttl);
+                    self.local.put(generation, key, &value, contract.ttl);
                 }
                 self.metrics.request("l2_hit");
                 Ok(Some(value))
@@ -256,7 +260,7 @@ impl Cache {
                 let value = load().await;
                 if let Ok(Some(v)) = &value {
                     if contract.track_keys {
-                        self.tracked_value(contract, key, v, true).await;
+                        self.tracked_value(generation, contract, key, v, true).await;
                     } else {
                         match serde_json::to_vec(v) {
                             Ok(bytes) => {
@@ -273,7 +277,7 @@ impl Cache {
                             }
                             Err(_) => self.metrics.failure("serialize"),
                         }
-                        self.local.put(key, v, contract.ttl);
+                        self.local.put(generation, key, v, contract.ttl);
                     }
                 }
                 value
@@ -294,6 +298,7 @@ impl Cache {
 
     async fn tracked_value<T: Serialize + Clone + Send + Sync + 'static>(
         &self,
+        generation: u64,
         contract: Contract,
         key: &str,
         value: &T,
@@ -315,6 +320,7 @@ impl Cache {
                     return Ok(());
                 }
                 self.local.put(
+                    generation,
                     key,
                     value,
                     contract
@@ -358,9 +364,7 @@ impl Cache {
                 .arg(keys.iter().collect::<Vec<_>>())
                 .query_async::<usize>(&mut self.registry.0.clone())
                 .await?;
-            for key in &keys {
-                self.local.invalidate(key);
-            }
+            self.local.invalidate(&keys);
             self.broadcast.publish(&keys).await
         }
         .await;

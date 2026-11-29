@@ -1,0 +1,10 @@
+*
+!package.json
+!bun.lock
+!micro-frontend-ts/
+!micro-frontend-ts/**
+micro-frontend-ts/node_modules
+micro-frontend-ts/dist
+micro-frontend-ts/coverage
+micro-frontend-ts/.idea
+micro-frontend-ts/.git

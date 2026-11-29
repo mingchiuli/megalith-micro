@@ -22,9 +22,9 @@ separate JVM, JRE, Bun installation, build toolchain, or source tree.
 
 | Applications | Technology | Production artifact |
 | --- | --- | --- |
-| `micro-base` | Java 25, Spring Boot 4.2.0, GraalVM 25.5 Innovation | GraalVM Native Image executable |
+| `micro-base-java` | Java 25, Spring Boot 4.2.0, GraalVM 25.5 Innovation | GraalVM Native Image executable |
 | `micro-gateway-rs`, `micro-sync-rs`, `micro-search-rs`, `micro-auth-rs`, `micro-exhibit-rs` | Rust 2024, Tokio, Axum | Rust release executable |
-| `micro-frontend` | Bun 1.4, Vue 3.5, Vite 8, SSR | Bun standalone executable with embedded assets |
+| `micro-frontend-ts` | Bun 1.4, Vue 3.5, Vite 8, SSR | Bun standalone executable with embedded assets |
 
 MariaDB, Redis, RabbitMQ, Meilisearch, and OpenObserve use their standard
 container images.
@@ -176,7 +176,7 @@ by article and revision ID, then applies the reader's permissions and adds the a
 The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and maintains
 the existence bitmap, read tokens, and weekly counts.
 Administration exposes per-article weekly counts. Authorization reads use Caffeine L1 and Redis L2; see the
-[cache module](cache/README.md) for key generation, locking, and distributed eviction.
+[cache module](cache-java/README.md) for key generation, locking, and distributed eviction.
 
 ### Stateless collaboration
 
@@ -203,35 +203,35 @@ replica to serve any room without sticky sessions or a dedicated room owner.
 
 | Module | Responsibility |
 | --- | --- |
-| `api-base` | Typed user and blog HTTP contracts and RPC records |
-| `cache` | Caffeine L1 + Redis L2 caching, exact eviction, and replica-wide invalidation |
-| `common-contract` | Result, error, paging, validation, security, and message contracts |
-| `common-rpc` | HTTP clients, principal propagation, and external service adapters |
-| `common-arch` | The shared ArchUnit rules every Java application runs in its layering test |
-| `common-web`, `common-auth-web` | Functional WebMVC, error handling, validation, and trusted principal resolution |
-| `common-observability` | OpenTelemetry log appender installation and asynchronous trace-context propagation |
-| `common-native-hints` | Shared third-party GraalVM compatibility hints, discovered through Spring AOT factories |
-| `common-messaging`, `common-outbox` | Consumer retries, dead-letter queues, and the transactional outbox |
-| `common-scheduling`, `common-export` | Distributed scheduler locks and export utilities |
+| `api-base-java` | Typed user and blog HTTP contracts and RPC records |
+| `cache-java` | Caffeine L1 + Redis L2 caching, exact eviction, and replica-wide invalidation |
+| `common-contract-java` | Result, error, paging, validation, security, and message contracts |
+| `common-rpc-java` | HTTP clients, principal propagation, and external service adapters |
+| `common-arch-java` | The shared ArchUnit rules every Java application runs in its layering test |
+| `common-web-java`, `common-auth-web-java` | Functional WebMVC, error handling, validation, and trusted principal resolution |
+| `common-observability-java` | OpenTelemetry log appender installation and asynchronous trace-context propagation |
+| `common-native-hints-java` | Shared third-party GraalVM compatibility hints, discovered through Spring AOT factories |
+| `common-messaging-java`, `common-outbox-java` | Consumer retries, dead-letter queues, and the transactional outbox |
+| `common-scheduling-java`, `common-export-java` | Distributed scheduler locks and export utilities |
 
 Shared infrastructure modules use dedicated roots under `wiki.chiu.micro.common`, so
-`common-messaging`, `common-scheduling`, and `common-outbox` own `wiki.chiu.micro.common.messaging`,
-`wiki.chiu.micro.common.scheduling`, and `wiki.chiu.micro.common.outbox` respectively. `common-outbox`
+`common-messaging-java`, `common-scheduling-java`, and `common-outbox-java` own `wiki.chiu.micro.common.messaging`,
+`wiki.chiu.micro.common.scheduling`, and `wiki.chiu.micro.common.outbox` respectively. `common-outbox-java`
 follows the same `domain`, `application`, `adapter.in.*`, `adapter.out.*`, and `config` layering as
-the applications. `common-auth-web` uses `wiki.chiu.micro.common.auth.web`. `common-contract`
+the applications. `common-auth-web-java` uses `wiki.chiu.micro.common.auth.web`. `common-contract-java`
 groups its contracts directly under `wiki.chiu.micro.common` by kind, one package per kind: `result`
 for response envelopes, `error` for error codes, `exception` for the runtime exception types that
 carry them, `message` for outbox payloads, `model` for cross-service projections, `enums` for
 shared domain enumerations, `constant` for shared constants, `page` for the paging envelope,
 `security` for the trusted principal and internal headers, and `validation` for reusable request
-validators. `common-arch` owns
+validators. `common-arch-java` owns
 `wiki.chiu.micro.common.arch` and holds the ArchUnit rules that give every application the same
 layer rules instead of one hand-written rule set per service.
 
-`common-native-hints` owns `wiki.chiu.micro.common.nativehints`. The cache starter and
-`common-scheduling` bring it onto the runtime classpath so Redisson's Netty
+`common-native-hints-java` owns `wiki.chiu.micro.common.nativehints`. The cache starter and
+`common-scheduling-java` bring it onto the runtime classpath so Redisson's Netty
 transport receives the same native hints. It does not pull Netty into applications that do not use
-it. Caffeine and cache serialization hints stay in `cache`; HTTP payloads and service resources
+it. Caffeine and cache serialization hints stay in `cache-java`; HTTP payloads and service resources
 stay in each service's registrar. The native-hints artifact is published alongside the cache starter
 with the same `cache-v` release version.
 
@@ -262,15 +262,15 @@ carry no Spring annotations and are declared as beans there.
 Messaging input adapters translate shared queue envelopes into application commands before invoking
 use cases. Domain models do not construct or consume aggregate transport snapshots; conversion lives
 in adapter convertors. Shared business enums, value objects, and application read projections remain
-available through `common-contract`.
+available through `common-contract-java`.
 
 Input adapters call ports, and application services call output ports. Spring Data, Redisson,
 remote HTTP contracts, and storage clients stay behind output adapters. Application services
 prepare inputs and coordinate use cases; persistence adapters own the short transactions that
 commit domain writes and outbox entries. An export or download use case returns the rows to export,
-and the adapter that offers the download renders the script with `common-export` and writes the
+and the adapter that offers the download renders the script with `common-export-java` and writes the
 response. A paged use case returns the core `application.model.Page`, and the adapter that renders
-the response builds the shared `common-contract` `PageAdapter` envelope from it. `common-arch` runs
+the response builds the shared `common-contract-java` `PageAdapter` envelope from it. `common-arch-java` runs
 the shared dependency, transaction, and package-layout rules for every application, and a service
 adds only the rules it needs on top. Transaction checks identify persistence writers by their
 method/class annotations, follow persistence helpers and method references, and reject Spring Data
@@ -279,15 +279,15 @@ outside write transactions remain supported. Data conversion belongs in dedicate
 `*Convertor` classes.
 
 The base application imports the typed auth client from its blog outbound adapter.
-The two domain namespaces are retained in `api-base`. The outbox publisher and management
+The two domain namespaces are retained in `api-base-java`. The outbox publisher and management
 endpoint select USER or BLOG explicitly. The search source inspects only the BLOG backlog.
 
 ### Rust application boundaries
 
 `micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
 `micro-exhibit:8083`. Both use the workspace path dependency `crates/cache-rs`, the
-typed contracts in `crates/api`, service wiring in `crates/service-runtime`, and the
-same confirmed RabbitMQ retry/dead-letter protocol as search through `crates/messaging`. Auth explicitly registers the JSON password, email, and SMS
+typed contracts in `crates/api-rs`, service wiring in `crates/service-runtime-rs`, and the
+same confirmed RabbitMQ retry/dead-letter protocol as search through `crates/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
 `POST /login` handler previously installed by Spring Security. See the
 [base cutover instructions](docs/migration/cutover.md) and the
 [migration acceptance report](docs/migration/acceptance.md).
@@ -296,7 +296,7 @@ same confirmed RabbitMQ retry/dead-letter protocol as search through `crates/mes
 `micro-base` and `micro-exhibit` keep their typed clients in their outbound HTTP adapters.
 The deployment uses `micro-search` as the service name and image suffix. The binary embeds
 `micro-search-rs/application.yml`. The Rust services use the `megalith-otel` workspace
-crate in `crates/otel` for OTLP traces, metrics, logs and W3C propagation.
+crate in `crates/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
 Compose may supply the existing dotted Spring configuration keys or their uppercase environment
 forms, including the Redis password, RabbitMQ credentials and Meilisearch key. Public writes,
 read-count batches and recommendation snapshots coordinate across replicas in Redis.
@@ -322,9 +322,9 @@ network operations.
 
 ## Frontend
 
-`micro-frontend` serves the public site and administration interface using Vue 3 and Bun. It is
+`micro-frontend-ts` serves the public site and administration interface using Vue 3 and Bun. It is
 built and deployed independently of the Java and Rust services. Dependency versions are declared
-directly in `micro-frontend/package.json` and resolved into the single root `bun.lock`.
+directly in `micro-frontend-ts/package.json` and resolved into the single root `bun.lock`.
 
 Public and administration routes are rendered on the Bun server and hydrated by Vue in the
 browser. Each SSR request creates isolated Vue Router, Pinia, i18n, head-management, and HTTP
@@ -369,7 +369,7 @@ later saved timestamp.
 ### Runtime and configuration
 
 Vite builds the client and SSR bundles, then Bun compiles the server, runtime, and assets into
-`micro-frontend/dist/bin/megalith-frontend`. The service exposes `/actuator/health`, performs
+`micro-frontend-ts/dist/bin/megalith-frontend`. The service exposes `/actuator/health`, performs
 graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and logs.
 
 | Variable | Default / production value | Purpose |
@@ -381,7 +381,7 @@ graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and log
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://openobserve:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
 | `LOG_LEVEL` | `info` | Console and OTLP application log threshold |
 
-See the [SSR architecture](micro-frontend/docs/ssr-architecture.md) for request flow,
+See the [SSR architecture](micro-frontend-ts/docs/ssr-architecture.md) for request flow,
 authentication, caching, observability, failure behavior, and deployment details.
 
 ## Core Design
@@ -468,7 +468,7 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.5.5.0.3+1.1/Conten
 ```bash
 ./gradlew build
 # Docker is required for these separate Testcontainers suites.
-./gradlew :micro-base:integrationTest :cache:integrationTest
+./gradlew :micro-base-java:integrationTest :cache-java:integrationTest
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -489,9 +489,9 @@ test boots the real application with MariaDB, Redis, and RabbitMQ, then checks h
 collaboration initialization, and outbound trace propagation. To smoke-test the actual Native Image as well:
 
 ```bash
-./gradlew :micro-base:nativeCompile
-MICRO_BASE_NATIVE_EXECUTABLE="$PWD/micro-base/build/native/nativeCompile/micro-base" \
-  ./gradlew :micro-base:integrationTest --tests '*BlogApplicationStartupIntegrationTest'
+./gradlew :micro-base-java:nativeCompile
+MICRO_BASE_NATIVE_EXECUTABLE="$PWD/micro-base-java/build/native/nativeCompile/micro-base" \
+  ./gradlew :micro-base-java:integrationTest --tests '*BlogApplicationStartupIntegrationTest'
 ```
 
 Rust checks cover formatting, linting, and service behavior; frontend checks cover linting, types,
@@ -501,13 +501,13 @@ scripts, templates, props, emits, component consumers, and Bun sources fail with
 Oxlint uses the same locked version locally and in CI, with `tsrs-lint` enforcing Promise-handling
 rules in TypeScript files. Vue files retain syntax lint and separate type checks; Oxlint's
 type-aware backend does not currently cover their scripts.
-See the [frontend type-checking guide](micro-frontend/docs/type-checking.md) for commands and upgrades.
+See the [frontend type-checking guide](micro-frontend-ts/docs/type-checking.md) for commands and upgrades.
 
 ### Native Executables
 
 ```bash
 # Java / GraalVM Native Image
-./gradlew :micro-base:nativeCompile
+./gradlew :micro-base-java:nativeCompile
 
 # Rust
 cargo build --workspace --release
@@ -518,7 +518,7 @@ bun run frontend:build
 
 Java artifacts are written to each module's `build/native/nativeCompile/` directory. Rust artifacts
 are written to `target/release/`; the frontend executable is written to
-`micro-frontend/dist/bin/megalith-frontend`.
+`micro-frontend-ts/dist/bin/megalith-frontend`.
 
 ### Application Images
 
@@ -526,7 +526,7 @@ Spring Boot Buildpacks build and publish each Java service as a GraalVM Native I
 `DOCKER_USERNAME` and `DOCKER_PWD` before running the task:
 
 ```bash
-./gradlew :micro-base:bootBuildImage
+./gradlew :micro-base-java:bootBuildImage
 ```
 
 The Rust and Bun services use multi-stage Dockerfiles:
@@ -537,7 +537,7 @@ docker build -t megalith-micro-exhibit:latest -f micro-exhibit-rs/Dockerfile .
 docker build -t megalith-micro-search:latest -f micro-search-rs/Dockerfile .
 docker build -t megalith-micro-gateway-rs:latest -f micro-gateway-rs/Dockerfile .
 docker build -t megalith-micro-sync-rs:latest -f micro-sync-rs/Dockerfile .
-docker build -t mingchiuli/megalith-frontend:latest -f micro-frontend/Dockerfile .
+docker build -t mingchiuli/megalith-frontend:latest -f micro-frontend-ts/Dockerfile .
 ```
 
 CI runs the checks for each language, including Java AOT validation and Redis-backed collaboration
@@ -552,7 +552,7 @@ SSH deployment host require Python 3.9+; application container images do not nee
 Run individual services with their development toolchains:
 
 ```bash
-./gradlew :micro-base:bootRun
+./gradlew :micro-base-java:bootRun
 cargo run -p micro-auth-rs
 cargo run -p micro-exhibit-rs
 cargo run -p micro-gateway-rs

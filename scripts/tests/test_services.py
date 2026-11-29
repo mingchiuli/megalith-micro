@@ -12,33 +12,48 @@ class ServiceSelectionTest(unittest.TestCase):
     @patch.object(services, "run")
     def test_pr_uses_merge_base_and_head(self, run: Mock) -> None:
         run.side_effect = [None, None, subprocess.CompletedProcess([], 0, "ancestor\n"),
-                           None, subprocess.CompletedProcess([], 0, "micro-frontend/src/App.vue\0")]
-        result = services.pull_request_services({"pull_request": {
+                           None, subprocess.CompletedProcess([], 0, "micro-frontend-ts/src/App.vue\0")]
+        result = services.pull_request_paths({"pull_request": {
             "base": {"sha": "base"}, "head": {"sha": "head"}}})
-        self.assertEqual({services.FRONTEND}, result)
+        assert result is not None, "Expected changed paths when the PR commits are available"
+        self.assertIn("micro-frontend-ts/src/App.vue", result)
         self.assertEqual(("git", "merge-base", "base", "head"), run.call_args_list[2].args)
         self.assertEqual("ancestor", run.call_args_list[-1].args[-2])
         self.assertEqual("head", run.call_args_list[-1].args[-1])
 
     @patch.object(services, "run", side_effect=subprocess.CalledProcessError(1, "git"))
     def test_missing_commit_checks_every_service(self, _run: Mock) -> None:
-        self.assertEqual(set(services.SERVICE_ORDER), services.pull_request_services({"pull_request": {
+        self.assertIsNone(services.pull_request_paths({"pull_request": {
             "base": {"sha": "base"}, "head": {"sha": "head"}}}))
-        self.assertEqual(set(services.SERVICE_ORDER), services.changed_services("missing", "head"))
+        self.assertIsNone(services.changed_paths("missing", "head"))
 
     def test_database_detail_provider_and_consumer_deploy_before_old_search_route_is_removed(self) -> None:
         selected = {"micro-base", "micro-exhibit", "micro-search"}
         self.assertEqual("micro-base micro-exhibit micro-search", services.service_outputs(selected)["deploy-services"])
 
     def test_shared_java_change_checks_java_and_docs_do_not_deploy(self) -> None:
-        self.assertEqual(set(services.JAVA_SERVICES), services.services_for_paths(["cache/src/main/Foo.java"]))
+        self.assertEqual(set(services.JAVA_SERVICES), services.services_for_paths(["cache-java/src/main/Foo.java"]))
         self.assertEqual(set(), services.services_for_paths(["README.md"]))
         self.assertEqual(set(services.JAVA_SERVICES), services.services_for_paths([
-            "common-native-hints/src/main/java/wiki/chiu/micro/common/nativehints/config/NettyRuntimeHints.java"
+            "common-native-hints-java/src/main/java/wiki/chiu/micro/common/nativehints/config/NettyRuntimeHints.java"
         ]))
 
+    def test_cache_interop_inputs_are_independent_of_deployment(self) -> None:
+        for path in ["cache-java/src/Reader.java", "crates/cache-rs/macros-rs/src/lib.rs", "Cargo.lock"]:
+            self.assertTrue(services.needs_cache_interop([path]))
+        self.assertEqual("false", services.outputs_for_paths(["micro-frontend-ts/src/App.vue", "cache-java/README.md"])["cache-interop"])
+        macro = services.outputs_for_paths(["crates/cache-rs/macros-rs/src/lib.rs"])
+        self.assertEqual(("true", "false"), (macro["cache-interop"], macro["has-java"]))
+        self.assertEqual("true", services.outputs_for_paths(None)["cache-interop"])
+
     def test_shared_rust_telemetry_builds_every_rust_service(self) -> None:
-        self.assertEqual(set(services.RUST_SERVICES), services.services_for_paths(["crates/otel/src/lib.rs"]))
+        self.assertEqual(set(services.RUST_SERVICES), services.services_for_paths(["crates/otel-rs/src/lib.rs"]))
+
+    def test_module_suffixes_preserve_deployment_service_names(self) -> None:
+        paths = ["micro-base-java/src/main/Main.java", "micro-frontend-ts/src/App.vue"]
+        outputs = services.outputs_for_paths(paths)
+        self.assertEqual("micro-base megalith-frontend", outputs["deploy-services"])
+        self.assertEqual(["micro-base"], json.loads(outputs["java-services"]))
 
     def test_search_module_selects_the_existing_deployment_service(self) -> None:
         selected = services.services_for_paths(["micro-search-rs/src/lib.rs"])

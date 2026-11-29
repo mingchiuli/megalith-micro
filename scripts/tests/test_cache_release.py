@@ -46,8 +46,8 @@ class CacheReleaseTest(unittest.TestCase):
 
         run.assert_called_once_with(
             "./gradlew",
-            ":common-native-hints:publishMavenJavaPublicationToCentralStagingRepository",
-            ":cache:publishMavenJavaPublicationToCentralStagingRepository",
+            ":common-native-hints-java:publishMavenJavaPublicationToCentralStagingRepository",
+            ":cache-java:publishMavenJavaPublicationToCentralStagingRepository",
             "-PcacheVersion=1.2.0",
         )
 

@@ -464,7 +464,7 @@ dependencies = [
  "anyhow",
  "futures-util",
  "lapin",
- "megalith-cache-macros",
+ "megalith-cache-macros-rs",
  "moka",
  "opentelemetry",
  "rand 0.10.2",
@@ -2021,17 +2021,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
-name = "megalith-api"
+name = "megalith-api-rs"
 version = "0.1.0"
 dependencies = [
- "megalith-otel",
+ "megalith-otel-rs",
  "reqwest",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "megalith-cache-macros"
+name = "megalith-cache-macros-rs"
 version = "0.1.0"
 dependencies = [
  "quote",
@@ -2039,13 +2039,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "megalith-messaging"
+name = "megalith-messaging-rs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "futures-util",
  "lapin",
- "megalith-otel",
+ "megalith-otel-rs",
  "reqwest",
  "tokio",
  "tokio-util",
@@ -2053,7 +2053,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "megalith-otel"
+name = "megalith-otel-rs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2072,7 +2072,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "megalith-service-runtime"
+name = "megalith-service-runtime-rs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2082,9 +2082,9 @@ dependencies = [
  "chrono",
  "config",
  "jiff",
- "megalith-api",
- "megalith-messaging",
- "megalith-otel",
+ "megalith-api-rs",
+ "megalith-messaging-rs",
+ "megalith-otel-rs",
  "redis",
  "reqwest",
  "serde",
@@ -2117,9 +2117,9 @@ dependencies = [
  "httpdate",
  "jsonwebtoken",
  "lettre",
- "megalith-api",
- "megalith-otel",
- "megalith-service-runtime",
+ "megalith-api-rs",
+ "megalith-otel-rs",
+ "megalith-service-runtime-rs",
  "mime",
  "rand 0.10.2",
  "redis",
@@ -2144,9 +2144,10 @@ dependencies = [
  "base64 0.23.1",
  "cache-rs",
  "chrono",
- "megalith-api",
- "megalith-otel",
- "megalith-service-runtime",
+ "lapin",
+ "megalith-api-rs",
+ "megalith-otel-rs",
+ "megalith-service-runtime-rs",
  "opentelemetry",
  "redis",
  "reqwest",
@@ -2169,8 +2170,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "megalith-api",
- "megalith-otel",
+ "megalith-api-rs",
+ "megalith-otel-rs",
  "opentelemetry",
  "serde",
  "serde_json",
@@ -2191,9 +2192,9 @@ dependencies = [
  "futures-util",
  "jiff",
  "lapin",
- "megalith-api",
- "megalith-messaging",
- "megalith-otel",
+ "megalith-api-rs",
+ "megalith-messaging-rs",
+ "megalith-otel-rs",
  "opentelemetry",
  "redis",
  "reqwest",
@@ -2213,7 +2214,7 @@ dependencies = [
  "bytes",
  "config",
  "futures-util",
- "megalith-otel",
+ "megalith-otel-rs",
  "redis",
  "serde",
  "tokio",

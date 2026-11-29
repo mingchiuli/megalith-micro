@@ -8,18 +8,18 @@ pluginManagement {
 rootProject.name = "megalith-micro"
 
 include(
-        "micro-base",
-        "api-base",
-        "common-arch",
-        "common-contract",
-        "common-rpc",
-        "common-web",
-        "common-auth-web",
-        "common-observability",
-        "common-messaging",
-        "common-native-hints",
-        "common-scheduling",
-        "common-outbox",
-        "common-export",
-        "cache"
+        "micro-base-java",
+        "api-base-java",
+        "common-arch-java",
+        "common-contract-java",
+        "common-rpc-java",
+        "common-web-java",
+        "common-auth-web-java",
+        "common-observability-java",
+        "common-messaging-java",
+        "common-native-hints-java",
+        "common-scheduling-java",
+        "common-outbox-java",
+        "common-export-java",
+        "cache-java"
 )

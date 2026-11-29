@@ -116,11 +116,11 @@ def main() -> None:
         version = os.environ["CACHE_VERSION"]
         _ = parse_version(version)
         tasks = (
-            (":common-native-hints:check", ":cache:check", ":cache:integrationTest")
+            (":common-native-hints-java:check", ":cache-java:check", ":cache-java:integrationTest")
             if command == "check"
             else (
-                ":common-native-hints:publishMavenJavaPublicationToCentralStagingRepository",
-                ":cache:publishMavenJavaPublicationToCentralStagingRepository",
+                ":common-native-hints-java:publishMavenJavaPublicationToCentralStagingRepository",
+                ":cache-java:publishMavenJavaPublicationToCentralStagingRepository",
             )
         )
         _ = run("./gradlew", *tasks, f"-PcacheVersion={version}")

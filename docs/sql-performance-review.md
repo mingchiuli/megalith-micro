@@ -41,11 +41,11 @@ DDL 独立提交；集成测试在隔离数据库中验证脚本行为，不代�
 ## 验证
 
 ```bash
-./gradlew :micro-base:check :common-outbox:check \
-  :micro-base:integrationTest
+./gradlew :micro-base-java:check :common-outbox-java:check \
+  :micro-base-java:integrationTest
 SPRING_JPA_PROPERTIES_HIBERNATE_HBM2DDL_AUTO=none \
 SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.MariaDBDialect \
-  ./gradlew :micro-base:compileAotJava
+  ./gradlew :micro-base-java:compileAotJava
 ```
 
 MariaDB 持久化集成测试覆盖实际 SELECT 数量、无 SELECT 的更新和删除、

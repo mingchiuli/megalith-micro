@@ -20,10 +20,7 @@ pub async fn serve(cfg: Settings) -> Result<()> {
     let app = Search {
         cfg: cfg.clone(),
         engine: Meili::new(client.clone(), &cfg),
-        source: BlogSource {
-            client,
-            base: cfg.blog.clone(),
-        },
+        source: BlogSource(megalith_api::client::BaseClient::new(client, &cfg.blog)),
         broker: crate::adapter::outbound::broker::Broker::default(),
         store,
     };

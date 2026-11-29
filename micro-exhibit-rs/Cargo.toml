@@ -23,3 +23,6 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 opentelemetry.workspace = true
 async-trait = "0.1.89"
+
+[dev-dependencies]
+lapin = "4.12.3"

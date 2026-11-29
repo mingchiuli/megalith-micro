@@ -71,7 +71,7 @@ updates:
   # Docker：升级 Dockerfile 中带语义化 tag 的基础镜像
   - package-ecosystem: "docker"
     directories:
-      - "/micro-frontend"
+      - "/micro-frontend-ts"
       - "/micro-gateway-rs"
       - "/micro-sync-rs"
     schedule:

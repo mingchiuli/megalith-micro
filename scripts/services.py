@@ -12,7 +12,8 @@ from typing import cast
 
 from .common import entrypoint, run, write_outputs
 
-JAVA_SERVICES = ("micro-base",)
+JAVA_MODULES = {"micro-base": "micro-base-java"}
+JAVA_SERVICES = tuple(JAVA_MODULES)
 RUST_MODULES = {
     "micro-auth": "micro-auth-rs",
     "micro-exhibit": "micro-exhibit-rs",
@@ -21,23 +22,24 @@ RUST_MODULES = {
     "micro-gateway-rs": "micro-gateway-rs",
 }
 RUST_SERVICES = tuple(RUST_MODULES)
+BACKEND_MODULES = JAVA_MODULES | RUST_MODULES
 FRONTEND = "megalith-frontend"
 SERVICE_ORDER = (*JAVA_SERVICES, *RUST_SERVICES, FRONTEND)
 JAVA_DIRECTORIES = (
-    "api-base/",
+    "api-base-java/",
     "docs/sql/base/",
-    "common-contract/",
-    "common-arch/",
-    "common-rpc/",
-    "common-web/",
-    "common-auth-web/",
-    "common-observability/",
-    "common-export/",
-    "common-outbox/",
-    "common-messaging/",
-    "common-native-hints/",
-    "common-scheduling/",
-    "cache/",
+    "common-contract-java/",
+    "common-arch-java/",
+    "common-rpc-java/",
+    "common-web-java/",
+    "common-auth-web-java/",
+    "common-observability-java/",
+    "common-export-java/",
+    "common-outbox-java/",
+    "common-messaging-java/",
+    "common-native-hints-java/",
+    "common-scheduling-java/",
+    "cache-java/",
     "gradle/",
 )
 JAVA_FILES = {
@@ -68,7 +70,7 @@ def services_for_paths(paths: Iterable[str]) -> set[str]:
             continue
         if path == ".github/workflows/main-services.yml" or path.startswith("scripts/"):
             selected.update(SERVICE_ORDER)
-        elif path.startswith("micro-frontend/") or path in {"package.json", "bun.lock"}:
+        elif path.startswith("micro-frontend-ts/") or path in {"package.json", "bun.lock"}:
             selected.add(FRONTEND)
         elif path.startswith(JAVA_DIRECTORIES) or path in JAVA_FILES:
             selected.update(JAVA_SERVICES)
@@ -77,13 +79,23 @@ def services_for_paths(paths: Iterable[str]) -> set[str]:
         else:
             selected.update(
                 service
-                for service in SERVICE_ORDER
-                if path.startswith(f"{RUST_MODULES.get(service, service)}/")
+                for service, directory in BACKEND_MODULES.items()
+                if path.startswith(f"{directory}/")
             )
     return selected
 
 
-def changed_services(before: str | None, after: str) -> set[str]:
+def needs_cache_interop(paths: Iterable[str]) -> bool:
+    return any(
+        not path.endswith(".md") and (
+            path.startswith(("cache-java/", "crates/cache-rs/", "common-native-hints-java/", "gradle/", "scripts/"))
+            or path in JAVA_FILES | {"Cargo.toml", "Cargo.lock", ".github/workflows/main-services.yml"}
+        )
+        for path in paths
+    )
+
+
+def changed_paths(before: str | None, after: str) -> list[str] | None:
     if before and before != "0" * 40:
         try:
             _ = run(
@@ -96,7 +108,7 @@ def changed_services(before: str | None, after: str) -> set[str]:
             )
         except subprocess.CalledProcessError:
             print("::warning::Previous commit is unavailable; building all services.")
-            return set(SERVICE_ORDER)
+            return None
         result = run(
             "git",
             "diff",
@@ -113,8 +125,8 @@ def changed_services(before: str | None, after: str) -> set[str]:
         )
     else:
         print("::warning::Push has no previous commit; building all services.")
-        return set(SERVICE_ORDER)
-    return services_for_paths(result.stdout.split("\0"))
+        return None
+    return result.stdout.split("\0")
 
 
 def service_outputs(selected: AbstractSet[str]) -> dict[str, str]:
@@ -136,7 +148,14 @@ def service_outputs(selected: AbstractSet[str]) -> dict[str, str]:
     }
 
 
-def pull_request_services(event: dict[str, object]) -> set[str]:
+def outputs_for_paths(paths: list[str] | None) -> dict[str, str]:
+    selected = set(SERVICE_ORDER) if paths is None else services_for_paths(paths)
+    outputs = service_outputs(selected)
+    outputs["cache-interop"] = str(paths is None or needs_cache_interop(paths)).lower()
+    return outputs
+
+
+def pull_request_paths(event: dict[str, object]) -> list[str] | None:
     request = cast(dict[str, object], event["pull_request"])
     base = cast(dict[str, str], request["base"])["sha"]
     head = cast(dict[str, str], request["head"])["sha"]
@@ -149,8 +168,8 @@ def pull_request_services(event: dict[str, object]) -> set[str]:
         ancestor = run("git", "merge-base", base, head, capture_output=True).stdout.strip()
     except subprocess.CalledProcessError:
         print("::warning::PR commits are unavailable; checking all services.")
-        return set(SERVICE_ORDER)
-    return changed_services(ancestor, head)
+        return None
+    return changed_paths(ancestor, head)
 
 
 def main() -> None:
@@ -160,14 +179,17 @@ def main() -> None:
     )
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
         selected = requested_services(os.environ.get("SERVICES_INPUT", "all"))
-    elif os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-        selected = pull_request_services(event)
+        outputs = service_outputs(selected)
+        outputs["cache-interop"] = str(bool(selected.difference({FRONTEND}))).lower()
     else:
-        before = event.get("before")
-        if before is not None and not isinstance(before, str):
-            raise ValueError("Push event contains an invalid previous commit")
-        selected = changed_services(before, os.environ["GITHUB_SHA"])
-    outputs = service_outputs(selected)
+        if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+            paths = pull_request_paths(event)
+        else:
+            before = event.get("before")
+            if before is not None and not isinstance(before, str):
+                raise ValueError("Push event contains an invalid previous commit")
+            paths = changed_paths(before, os.environ["GITHUB_SHA"])
+        outputs = outputs_for_paths(paths)
     write_outputs(outputs)
     print(f"Selected services: {outputs['deploy-services'] or 'none'}")
 

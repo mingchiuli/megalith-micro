@@ -189,3 +189,256 @@ async fn corrupt_null_failed_and_expired_loads_preserve_tracking_and_ttl() -> Re
     cache.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a dedicated Redis 8"]
+async fn invalid_stream_entries_clear_l1_and_do_not_block_later_evictions() -> Result<()> {
+    let client = redis::Client::open(env::var("CACHE_TEST_REDIS_URL")?)?;
+    let mut redis = ConnectionManager::new(client.clone()).await?;
+    let topic = format!("bad-entry-{}", Uuid::new_v4());
+    let args = [Argument::string(&topic)];
+    let descriptor = USER_ACCESS.descriptor;
+    let key = descriptor.key(&args);
+    redis.set::<_, _, ()>(&key, "0").await?;
+    let password = Uuid::new_v4().to_string();
+    // Only this subscriber loses XACK; the fixture retains its administrative connection.
+    redis::cmd("ACL")
+        .arg("SETUSER")
+        .arg(&topic)
+        .arg("on")
+        .arg(format!(">{password}"))
+        .arg(format!("~{key}"))
+        .arg(format!("~{topic}"))
+        .arg(format!("~{{{topic}}}:timeout"))
+        .arg(&[
+            "+@read",
+            "+@write",
+            "+@connection",
+            "+eval",
+            "+time",
+            "-xack",
+        ])
+        .query_async::<()>(&mut redis)
+        .await?;
+    let connection = client.get_connection_info().clone();
+    let settings = connection
+        .redis_settings()
+        .clone()
+        .set_username(&topic)
+        .set_password(&password);
+    let subscriber = redis::Client::open(connection.set_redis_settings(settings))?;
+    let cache = Cache::start(
+        CacheConfig::default(),
+        ConnectionManager::new(subscriber).await?,
+        EvictionConfig {
+            mode: TransportMode::Redis,
+            redis_topic: topic.clone(),
+            rabbit: None,
+        },
+        &[USER_ACCESS],
+    )
+    .await?;
+    let groups: redis::streams::StreamInfoGroupsReply = redis.xinfo_groups(&topic).await?;
+    let group = &groups.groups[0].name;
+    let valid = serde_json::json!({"protocolVersion":1,"keys":[key]}).to_string();
+    for (n, (field, payload)) in [
+        ("unknown", "absent"),
+        ("m", "{"),
+        ("m", r#"{"protocolVersion":2,"keys":[]}"#),
+        ("m", valid.as_str()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let old = n as i32;
+        assert_eq!(
+            cache
+                .read(descriptor, &args, || async { Ok(Some(old)) })
+                .await?,
+            Some(old)
+        );
+        redis.set::<_, _, ()>(&key, (old + 1).to_string()).await?;
+        let id: String = redis.xadd(&topic, "*", &[(field, payload)]).await?;
+        if n == 0 {
+            // Observe the conservative clear before allowing the pending delivery to be replayed.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while cache
+                    .read(descriptor, &args, || async {
+                        anyhow::bail!("unexpected miss")
+                    })
+                    .await?
+                    != Some(1)
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                anyhow::Ok(())
+            })
+            .await??;
+            let groups: redis::streams::StreamInfoGroupsReply = redis.xinfo_groups(&topic).await?;
+            assert_eq!(groups.groups[0].pending, 1);
+            redis::cmd("ACL")
+                .arg("SETUSER")
+                .arg(&topic)
+                .arg("+xack")
+                .query_async::<()>(&mut redis)
+                .await?;
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let groups: redis::streams::StreamInfoGroupsReply =
+                    redis.xinfo_groups(&topic).await?;
+                if groups
+                    .groups
+                    .iter()
+                    .any(|g| &g.name == group && g.pending == 0 && g.last_delivered_id == id)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            anyhow::Ok(())
+        })
+        .await??;
+        assert_eq!(
+            cache
+                .read(descriptor, &args, || async {
+                    anyhow::bail!("unexpected miss")
+                })
+                .await?,
+            Some(old + 1)
+        );
+    }
+    cache.shutdown().await?;
+    redis::cmd("ACL")
+        .arg("DELUSER")
+        .arg(&topic)
+        .query_async::<usize>(&mut redis)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a dedicated Redis 8"]
+async fn invalidation_during_degraded_source_read_prevents_l1_refill() -> Result<()> {
+    let mut redis =
+        ConnectionManager::new(redis::Client::open(env::var("CACHE_TEST_REDIS_URL")?)?).await?;
+    let topic = format!("fallback-{}", Uuid::new_v4());
+    let cache = Cache::start(
+        CacheConfig::default(),
+        redis.clone(),
+        EvictionConfig {
+            redis_topic: topic.clone(),
+            ..Default::default()
+        },
+        &[USER_ACCESS],
+    )
+    .await?;
+    let args = [Argument::string(&topic)];
+    let descriptor = USER_ACCESS.descriptor;
+    let key = descriptor.key(&args);
+    // GET returns WRONGTYPE and exercises the same uncached source path as a Redis outage.
+    redis.lpush::<_, _, ()>(&key, "incompatible").await?;
+    let read = cache
+        .read(descriptor, &args, || async {
+            cache.evict(BTreeSet::from([key.clone()])).await?;
+            Ok(Some(1))
+        })
+        .await?;
+    assert_eq!(read, Some(1));
+    assert_eq!(
+        cache
+            .read(descriptor, &args, || async { Ok(Some(2)) })
+            .await?,
+        Some(2)
+    );
+    cache.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a dedicated Redis 8"]
+async fn broadcast_before_l2_promotion_cannot_reinstall_the_evicted_value() -> Result<()> {
+    use serde::{Deserialize, Deserializer, Serialize};
+    use std::sync::{Condvar, Mutex};
+    use tokio::sync::Notify;
+
+    // Suspend this value's deserializer after GET has returned, before the cache can promote it.
+    static READ: Notify = Notify::const_new();
+    static RESUME: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    struct Version(#[serde(deserialize_with = "decode")] i32);
+    fn decode<'de, D: Deserializer<'de>>(input: D) -> Result<i32, D::Error> {
+        let version = i32::deserialize(input)?;
+        if version == 1 {
+            READ.notify_one();
+            let (released, _) = RESUME
+                .1
+                .wait_timeout_while(RESUME.0.lock().unwrap(), Duration::from_secs(10), |done| {
+                    !*done
+                })
+                .unwrap();
+            assert!(*released, "eviction did not finish");
+        }
+        Ok(version)
+    }
+
+    let mut redis =
+        ConnectionManager::new(redis::Client::open(env::var("CACHE_TEST_REDIS_URL")?)?).await?;
+    let topic = format!("l2-race-{}", Uuid::new_v4());
+    let cache = Arc::new(
+        Cache::start(
+            CacheConfig::default(),
+            redis.clone(),
+            EvictionConfig {
+                redis_topic: topic.clone(),
+                ..Default::default()
+            },
+            &[USER_ACCESS],
+        )
+        .await?,
+    );
+    let args = [Argument::string(&topic)];
+    let descriptor = USER_ACCESS.descriptor;
+    let key = descriptor.key(&args);
+    redis.set::<_, _, ()>(&key, "1").await?;
+    let reader = cache.clone();
+    let read = tokio::spawn(async move {
+        reader
+            .read::<Version, _>(descriptor, &args, || async {
+                anyhow::bail!("expected L2 hit")
+            })
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), READ.notified()).await?;
+    redis.del::<_, ()>(&key).await?;
+    let msg = serde_json::json!({"protocolVersion":1,"keys":[key]}).to_string();
+    let id: String = redis.xadd(&topic, "*", &[("m", msg)]).await?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let groups: redis::streams::StreamInfoGroupsReply = redis.xinfo_groups(&topic).await?;
+            if groups
+                .groups
+                .iter()
+                .any(|g| g.last_delivered_id == id && g.pending == 0)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    *RESUME.0.lock().unwrap() = true;
+    RESUME.1.notify_one();
+    assert_eq!(read.await??, Some(Version(1)));
+    assert_eq!(
+        cache
+            .read(descriptor, &[Argument::string(&topic)], || async {
+                Ok(Some(Version(2)))
+            })
+            .await?,
+        Some(Version(2))
+    );
+    Arc::into_inner(cache).unwrap().shutdown().await?;
+    Ok(())
+}

@@ -109,7 +109,13 @@ fn main() -> Result<()> {
             }
         });
         let health = blogs.cache;
-        let result = web::serve(port, http::router(app), health.clone()).await;
+        let result = web::serve(
+            port,
+            http::router(app),
+            health.clone(),
+            consumer.readiness(),
+        )
+        .await;
         rebuild.abort();
         rollover.abort();
         let _ = tokio::join!(consumer.shutdown(), tasks.shutdown(), rebuild, rollover);

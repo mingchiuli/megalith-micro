@@ -86,6 +86,7 @@ fn main() -> Result<()> {
                 cookies,
             }),
             health.clone(),
+            worker.readiness(),
         )
         .await;
         tokio::join!(worker.shutdown(), tasks.shutdown());

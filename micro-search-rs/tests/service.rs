@@ -24,6 +24,14 @@ impl Drop for Process {
         let _ = self.0.wait();
     }
 }
+#[derive(Clone, Copy, Default)]
+enum SnapshotFault {
+    #[default]
+    None,
+    RepeatedCursor,
+    SourceError,
+}
+
 struct Fixture {
     http: Client,
     port: u16,
@@ -35,6 +43,7 @@ struct Fixture {
     blog: String,
     redis: u16,
     rabbit: u16,
+    snapshot_fault: tokio::sync::watch::Sender<SnapshotFault>,
     advertised: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 fn env_or(key: &str, default: &str) -> String {
@@ -48,6 +57,7 @@ impl Fixture {
         let blog = format!("http://{}", listener.local_addr()?);
         let advertised = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
         let revision_count = advertised.clone();
+        let (snapshot_fault, fault) = tokio::sync::watch::channel(SnapshotFault::default());
         let source = Router::new()
             .route(
                 "/blog/index/status",
@@ -63,8 +73,20 @@ impl Fixture {
             )
             .route(
                 "/blog/index/snapshots",
-                get(|Query(q): Query<HashMap<String, String>>| async move {
-                    batch(&q, "afterId", vec![blog_row(1, 10, "rebuilt")], false)
+                get(move |Query(q): Query<HashMap<String, String>>| {
+                    let fault = *fault.borrow();
+                    async move {
+                        let mut row = blog_row(1, 10, "rebuilt");
+                        row["description"] = Value::Null;
+                        row["sensitiveContent"] = json!([{"type":1,"startIndex":0,"endIndex":1}]);
+                        match fault {
+                            SnapshotFault::SourceError => {
+                                Json(json!({"code":9000,"msg":"source unavailable"}))
+                            }
+                            SnapshotFault::RepeatedCursor => Json(json!({"code":200,"data":[row]})),
+                            SnapshotFault::None => batch(&q, "afterId", vec![row], false),
+                        }
+                    }
                 }),
             )
             .route(
@@ -83,6 +105,7 @@ impl Fixture {
         Ok(Self {
             http: Client::new(),
             advertised,
+            snapshot_fault,
             port,
             blog,
             meili: env_or("SEARCH_TEST_MEILI_URL", "http://127.0.0.1:7700"),
@@ -287,6 +310,23 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
     f.await_doc(&f.public, 1, "deleted", true.into()).await?;
     assert_eq!(f.index_uids().await?, indexes_before);
     f.advertised.store(1, std::sync::atomic::Ordering::Relaxed);
+    for (fault, status) in [
+        (SnapshotFault::RepeatedCursor, 409),
+        (SnapshotFault::SourceError, 500),
+    ] {
+        f.snapshot_fault.send_replace(fault);
+        assert_eq!(
+            f.http
+                .post(f.url("/inner/search/index/rebuild"))
+                .send()
+                .await?
+                .status(),
+            status
+        );
+        assert_eq!(f.index_uids().await?, indexes_before);
+        f.await_doc(&f.public, 1, "deleted", true.into()).await?;
+    }
+    f.snapshot_fault.send_replace(SnapshotFault::None);
     let rebuilt = f.post("/inner/search/index/rebuild", Value::Null).await?;
     let indexes = rebuilt["indexes"]
         .as_array()
@@ -299,6 +339,21 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
         [1, 2, 1]
     );
     f.await_doc(&f.public, 1, "title", "rebuilt".into()).await?;
+    f.await_doc(
+        &f.public,
+        1,
+        "sensitiveContent",
+        json!([{"type":1,"startIndex":0,"endIndex":1}]),
+    )
+    .await?;
+    f.await_doc(&f.admin, 1, "historyGeneration", 0.into())
+        .await?;
+    f.await_doc(&f.admin, 1, "publishedTitle", "published".into())
+        .await?;
+    f.await_doc(&f.versions, 11, "historyKey", "g0".into())
+        .await?;
+    f.await_doc(&f.public, 1, "publishedAt", "2026-01-01T08:00:00".into())
+        .await?;
     let old = indexes[0]["previousIndex"].as_str().unwrap();
     f.await_doc(old, 1, "deleted", true.into()).await?;
     drop(_maintenance);

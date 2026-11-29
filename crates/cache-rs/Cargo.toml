@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-megalith-cache-macros = { path = "macros" }
+megalith-cache-macros = { package = "megalith-cache-macros-rs", path = "macros-rs" }
 anyhow.workspace = true
 redis.workspace = true
 tokio.workspace = true

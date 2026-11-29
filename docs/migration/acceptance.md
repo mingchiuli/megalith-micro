@@ -8,11 +8,11 @@
 
 | 旧模块 | 候选实现 | 核对内容 |
 | --- | --- | --- |
-| `micro-user`、`micro-blog` | `micro-base` | 保留两套 Java 包、路由、数据表、事务和 outbox 生产者标识。base 注册的出站 HTTP 客户端为 auth、search 和 OSS。 |
-| `api-user`、`api-blog`、`api-auth` | `api-base`、`crates/api`、base 的 auth 出站客户端 | Java 接口和记录、Rust 服务间请求与响应、内部路径和可信身份头。 |
+| `micro-user`、`micro-blog` | `micro-base-java` | 保留两套 Java 包、路由、数据表、事务和 outbox 生产者标识。base 注册的出站 HTTP 客户端为 auth、search 和 OSS。 |
+| `api-user`、`api-blog`、`api-auth` | `api-base-java`、`crates/api-rs`、base 的 auth 出站客户端 | Java 接口和记录、Rust 服务间请求与响应、内部路径和可信身份头。 |
 | `micro-auth` | `micro-auth-rs` | 显式接管原 Spring Security 过滤器提供的 `POST /login`。网关每个请求仍做一次路由鉴权；验证了旧版与新版双向识别会话并刷新访问 Cookie。 |
 | `micro-exhibit` | `micro-exhibit-rs` | 匿名与作者视图、UTF-16 脱敏区间、一次性阅读码、阅读计数、推荐、文章变更后的缓存失效。 |
-| Java `cache` | 项目内 `crates/cache-rs` | auth 的四个方法与 exhibit 的一个方法使用 `#[cache(CONTRACT)]` 属性宏。宏按方法参数的声明顺序生成有类型的缓存键。已用 Java 的 `@Cache` 代理和 Rust 属性宏实测 L2 互读、键追踪、失效及回填。 |
+| 旧 Java `cache`（现 `cache-java`） | 项目内 `crates/cache-rs` | auth 的四个方法与 exhibit 的一个方法使用 `#[cache(CONTRACT)]` 属性宏。宏按方法参数的声明顺序生成有类型的缓存键。已用 Java 的 `@Cache` 代理和 Rust 属性宏实测 L2 互读、键追踪、失效及回填。 |
 
 原始清单包含 660 个文件、2,698 个已声明方法。另有 576 项记录将原 auth、exhibit、cache 生产方法和构造函数定位到 Rust 符号、框架接线或已知差异。清单用于代码审查，行为证据来自下面的测试。[文件清单](baseline-c1d9bb93.tsv) · [Rust 方法对照](rust-methods.tsv)
 
@@ -50,7 +50,7 @@ Playwright 1.64.1 驱动 Chromium 156、Firefox 157 和 WebKit 27.2。Firefox �
 
 结果按浏览器和用例组分批采集。在开发中修复失败项后重新执行了相关用例组。最终 CSV 按浏览器、文件、场景核对了完整清单，每项各有一次执行记录，Playwright 自动重试设置为 0。CSV 仅记录用例、状态、次数和时长。
 
-桌面 WebKit 在两轮运行中各出现一次超时。一次后台文章搜索超过 15 秒，另一次登录请求在约 10 秒后被客户端中止，入口 nginx 记录 HTTP 499。两次发生在不同请求，原因尚未确认。本地构建目录 `micro-frontend/build/migration/cache-attribute/` 中的 `webkit-before-recheck.json` 和 `webkit-login-timeout.json` 分别保留两次记录。后续运行启用了隔离 nginx 的上游计时，沿用相同超时。
+桌面 WebKit 在两轮运行中各出现一次超时。一次后台文章搜索超过 15 秒，另一次登录请求在约 10 秒后被客户端中止，入口 nginx 记录 HTTP 499。两次发生在不同请求，原因尚未确认。本地构建目录 `micro-frontend-ts/build/migration/cache-attribute/` 中的 `webkit-before-recheck.json` 和 `webkit-login-timeout.json` 分别保留两次记录。后续运行启用了隔离 nginx 的上游计时，沿用相同超时。
 
 旧版各项失败或超时可按浏览器和用例名称在对照 CSV 中定位。候选修复了注册表单引用冲突和弹层遮挡确认控件的问题。
 

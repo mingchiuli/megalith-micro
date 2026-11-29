@@ -1,5 +1,5 @@
 [workspace]
-members = ["micro-gateway-rs", "micro-sync-rs", "micro-search-rs", "crates/otel", "crates/cache-rs", "crates/api", "micro-auth-rs", "micro-exhibit-rs", "crates/service-runtime", "crates/messaging"]
+members = ["micro-gateway-rs", "micro-sync-rs", "micro-search-rs", "crates/otel-rs", "crates/cache-rs", "crates/api-rs", "micro-auth-rs", "micro-exhibit-rs", "crates/service-runtime-rs", "crates/messaging-rs"]
 resolver = "2"
 
 [workspace.package]
@@ -10,11 +10,11 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/mingchiuli/megalith-micro"
 
 [workspace.dependencies]
-megalith-messaging = { path = "crates/messaging" }
-megalith-service-runtime = { path = "crates/service-runtime" }
-megalith-api = { path = "crates/api" }
+megalith-messaging = { package = "megalith-messaging-rs", path = "crates/messaging-rs" }
+megalith-service-runtime = { package = "megalith-service-runtime-rs", path = "crates/service-runtime-rs" }
+megalith-api = { package = "megalith-api-rs", path = "crates/api-rs" }
 cache-rs = { path = "crates/cache-rs" }
-megalith-otel = { path = "crates/otel" }
+megalith-otel = { package = "megalith-otel-rs", path = "crates/otel-rs" }
 anyhow = "1"
 # Async runtime
 tokio = { version = "1.52.3", features = ["full"] }

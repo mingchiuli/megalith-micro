@@ -1,38 +1,24 @@
-use crate::application::rebuild::Status;
-use crate::domain::IndexKind;
-use anyhow::{Result, ensure};
+use crate::{application::rebuild::Status, domain::IndexKind};
+use anyhow::Result;
+use megalith_api::client::BaseClient;
 use serde_json::Value;
 
 #[derive(Clone)]
-pub struct BlogSource {
-    pub client: reqwest::Client,
-    pub base: String,
-}
+pub struct BlogSource(pub BaseClient);
+
 impl BlogSource {
     pub async fn page(&self, kind: IndexKind, after: i64, limit: usize) -> Result<Value> {
-        let (route, cursor) = match kind {
-            IndexKind::Public => ("snapshots", "afterId"),
-            IndexKind::Admin => ("admin-snapshots", "afterId"),
-            IndexKind::Revision => ("revision-snapshots", "afterRevisionId"),
-        };
-        self.snapshot(&format!("{route}?{cursor}={after}&limit={limit}"))
-            .await
+        let limit = i64::try_from(limit)?;
+        Ok(match kind {
+            IndexKind::Public => serde_json::to_value(self.0.snapshots(after, limit).await?)?,
+            IndexKind::Admin => serde_json::to_value(self.0.admin_snapshots(after, limit).await?)?,
+            IndexKind::Revision => {
+                serde_json::to_value(self.0.revision_snapshots(after, limit).await?)?
+            }
+        })
     }
 
-    async fn snapshot(&self, suffix: &str) -> Result<Value> {
-        let body: Value = self
-            .client
-            .get(format!("{}/blog/index/{suffix}", self.base))
-            .headers(megalith_otel::trace_headers())
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        ensure!(body["code"] == 200, "blog source rejected snapshot read");
-        Ok(body["data"].clone())
-    }
     pub async fn status(&self) -> Result<Status> {
-        Ok(serde_json::from_value(self.snapshot("status").await?)?)
+        Ok(self.0.index_status().await?)
     }
 }

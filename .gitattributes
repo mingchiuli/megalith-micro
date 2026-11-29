@@ -1,0 +1,2 @@
+# Java package paths contain /cache/, which Linguist classifies as vendored by default.
+cache-java/** -linguist-vendored

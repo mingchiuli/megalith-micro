@@ -55,14 +55,12 @@ struct Message {
 }
 
 fn invalidate(data: &[u8], local: &LocalCache) -> Result<()> {
-    let message: Message = serde_json::from_slice(data)?;
+    let message: Message = serde_json::from_slice(data).context("invalid eviction payload")?;
     ensure!(
         message.protocol_version == 1,
         "unsupported cache eviction protocol"
     );
-    for key in message.keys {
-        local.invalidate(&key);
-    }
+    local.invalidate(&message.keys);
     Ok(())
 }
 
@@ -349,8 +347,13 @@ async fn consume_redis(
                     .await?;
                 for stream in reply.into_iter().flat_map(|r| r.keys) {
                     for entry in stream.ids {
-                        let bytes: Vec<u8> = entry.get("m").context("missing eviction message")?;
-                        invalidate(&bytes, &local)?;
+                        let result = entry.get::<Vec<u8>>("m")
+                            .context("missing eviction message")
+                            .and_then(|bytes| invalidate(&bytes, &local));
+                        if let Err(error) = result {
+                            local.clear();
+                            tracing::warn!(stream_id = %entry.id, reason = %error, "cleared L1 for invalid eviction");
+                        }
                         redis::cmd("XACK")
                             .arg(&topic)
                             .arg(&id)

@@ -21,8 +21,8 @@ subprojects {
 
     group = "wiki.chiu.megalith"
 
-    // Set default version for all modules (cache module will override this)
-    if (name != "cache") {
+    // Set default version for all modules (cache-java sets its own release version)
+    if (name != "cache-java") {
         version = "latest"
     }
 
@@ -44,7 +44,7 @@ subprojects {
         add("testImplementation", "org.springframework.boot:spring-boot-starter-test")
         if (name.startsWith("micro-")) {
             add("testImplementation", "com.tngtech.archunit:archunit-junit5")
-            add("testImplementation", project(":common-arch"))
+            add("testImplementation", project(":common-arch-java"))
         }
     }
 
@@ -52,7 +52,7 @@ subprojects {
     if (name.startsWith("micro-")) {
         plugins.apply("org.graalvm.buildtools.native")
 
-        if (name == "micro-base") {
+        if (name == "micro-base-java") {
             plugins.apply("org.hibernate.orm")
             configure<org.hibernate.orm.tooling.gradle.HibernateOrmSpec> {
                 enhancement {
@@ -69,6 +69,7 @@ subprojects {
         configure<GraalVMExtension> {
             binaries {
                 named("main") {
+                    imageName.set(project.name.removeSuffix("-java"))
                     // 本地测试专用的编译参数
                     val localHeapSize = project.findProperty("localNativeHeapSize") as String? ?: "256m"
 
@@ -117,7 +118,7 @@ subprojects {
             docker {
                 publish.set(true)
                 publishRegistry {
-                    imageName.set("docker.io/mingchiuli/megalith-${project.name}:${version}")
+                    imageName.set("docker.io/mingchiuli/megalith-${project.name.removeSuffix("-java")}:${version}")
                     url.set("https://docker.io")
                     username.set(System.getenv("DOCKER_USERNAME"))
                     password.set(System.getenv("DOCKER_PWD"))

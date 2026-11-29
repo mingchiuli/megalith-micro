@@ -9,6 +9,7 @@ const BITMAP: &str = "blog:existence:v1:bitmap";
 const READY: &str = "blog:existence:v1:ready";
 const LOCK: &str = "blog:existence:v1:rebuild-lock";
 const STAGING: &str = "blog:existence:v1:staging";
+const TOUCHED: &str = "blog:existence:v1:rebuild-touched";
 const VISITS: [&str; 4] = [
     "{visit_record}_day",
     "{visit_record}_week",
@@ -90,13 +91,15 @@ impl StateStore {
         loop {
             let done: bool = redis::cmd("EVAL")
                 .arg(include_str!("../../../script/event.lua"))
-                .arg(6)
+                .arg(8)
                 .arg(format!("blog:event-revision:{id}"))
                 .arg(BITMAP)
                 .arg(READY)
                 .arg(format!("read_token:{id}"))
                 .arg("hot_read")
                 .arg(LOCK)
+                .arg(STAGING)
+                .arg(TOUCHED)
                 .arg(change.revision)
                 .arg(change.operation)
                 .arg(id)
@@ -112,8 +115,8 @@ impl StateStore {
     async fn stage(&self, op: &str, owner: &str, ids: &[i64]) -> Result<bool> {
         Ok(redis::cmd("EVAL")
             .arg(include_str!("../../../script/rebuild.lua"))
-            .arg(4)
-            .arg(&[LOCK, BITMAP, READY, STAGING])
+            .arg(5)
+            .arg(&[LOCK, BITMAP, READY, STAGING, TOUCHED])
             .arg(op)
             .arg(owner)
             .arg(ids)
@@ -121,7 +124,7 @@ impl StateStore {
             .await?)
     }
     pub async fn rebuild(&self, base: &BaseClient, batch: i64) -> Result<()> {
-        let owner = Uuid::new_v4().to_string();
+        let owner = format!("v2:{}", Uuid::new_v4());
         if !self.stage("begin", &owner, &[]).await? {
             return Ok(());
         }

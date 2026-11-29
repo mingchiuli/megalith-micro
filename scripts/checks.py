@@ -3,21 +3,21 @@
 import os
 
 from .common import entrypoint, parse_command, run
-from .services import JAVA_SERVICES
+from .services import JAVA_MODULES
 
 COMMANDS = {
     "java": (("./gradlew", "check"),),
     "java-integration": (
         (
             "./gradlew",
-            ":micro-base:integrationTest",
-            ":cache:integrationTest",
+            ":micro-base-java:integrationTest",
+            ":cache-java:integrationTest",
         ),
     ),
     "base-native-smoke": (
         (
             "./gradlew",
-            ":micro-base:integrationTest",
+            ":micro-base-java:integrationTest",
             "--tests",
             "*BlogApplicationStartupIntegrationTest",
         ),
@@ -41,7 +41,7 @@ COMMANDS = {
         ),
     ),
     "frontend-install": (("bun", "install", "--frozen-lockfile"),),
-    "frontend-lint": (("bun", "run", "--filter", "megalith-frontend", "lint"),),
+    "frontend-lint": (("bun", "run", "--filter", "megalith-frontend-ts", "lint"),),
     "frontend-quality": (
         ("bun", "run", "frontend:check"),
     ),
@@ -60,10 +60,10 @@ def main() -> None:
         raise ValueError("MICRO_BASE_NATIVE_EXECUTABLE is required for the native image smoke test")
     if command in {"java-aot", "java-image"}:
         service = os.environ["SERVICE"]
-        if service not in JAVA_SERVICES:
+        if service not in JAVA_MODULES:
             raise ValueError(f"Unknown Java service '{service}'")
         task = "processAot" if command == "java-aot" else "bootBuildImage"
-        _ = run("./gradlew", f":{service}:{task}")
+        _ = run("./gradlew", f":{JAVA_MODULES[service]}:{task}")
         return
     if command == "java-info":
         for variable in ("GRAALVM_HOME", "JAVA_HOME"):

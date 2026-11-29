@@ -4,15 +4,15 @@
   "private": true,
   "packageManager": "bun@1.4.5",
   "workspaces": [
-    "micro-frontend"
+    "micro-frontend-ts"
   ],
   "scripts": {
-    "frontend:dev": "bun run --filter megalith-frontend dev",
-    "frontend:quality": "bun run --filter megalith-frontend quality",
-    "frontend:check": "bun run --filter megalith-frontend verify",
-    "frontend:build": "bun run --filter megalith-frontend build",
-    "frontend:test:ssr": "bun run --filter megalith-frontend test:ssr",
-    "frontend:test:otel": "bun run --filter megalith-frontend test:otel",
-    "frontend:preview": "bun run --filter megalith-frontend preview"
+    "frontend:dev": "bun run --filter megalith-frontend-ts dev",
+    "frontend:quality": "bun run --filter megalith-frontend-ts quality",
+    "frontend:check": "bun run --filter megalith-frontend-ts verify",
+    "frontend:build": "bun run --filter megalith-frontend-ts build",
+    "frontend:test:ssr": "bun run --filter megalith-frontend-ts test:ssr",
+    "frontend:test:otel": "bun run --filter megalith-frontend-ts test:otel",
+    "frontend:preview": "bun run --filter megalith-frontend-ts preview"
   }
 }

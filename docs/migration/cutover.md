@@ -41,7 +41,7 @@ The original implementation and file inventory are identified by Git revision `c
   isolated deployment. The SQL navigation fixture supplies the normal Chinese operation labels.
   The suite expects a dedicated administrator with nickname `E2E Admin`, authorized menu entries,
   and a regular role with code `user`. It creates and deletes fixture rows. Run
-  `bun run --filter megalith-frontend test:e2e`. Use `E2E_SELF_SIGNED=1` only for the fixture
+  `bun run --filter megalith-frontend-ts test:e2e`. Use `E2E_SELF_SIGNED=1` only for the fixture
   TLS certificate. Playwright reports and traces are local build artifacts and can contain session
   credentials. Share redacted evidence only.
 
@@ -70,7 +70,7 @@ The original implementation and file inventory are identified by Git revision `c
 
 ## Live integration fixtures
 
-Run `bun run --filter megalith-frontend test:e2e:live` against a dedicated full-stack
+Run `bun run --filter megalith-frontend-ts test:e2e:live` against a dedicated full-stack
 installation. Supply `E2E_EMAIL_RECIPIENT` and `E2E_SMS_RECIPIENT` as the login names of
 fixture users. `E2E_RECEIVE_CODE_PROGRAM` is an executable that receives the channel, recipient,
 and issuance timestamp as separate arguments, reads the actual mailbox or SMS inbox, and writes
@@ -86,7 +86,7 @@ rendered widgets. Authenticated comment posting and cleanup require the designat
 The Java/Rust L2 interoperation test starts Redis in Testcontainers, loads through the Java
 Spring proxy, verifies the value and tracking lease in Rust, evicts it via the reliable topic,
 and reads the Rust refill through Java. Run it from the workspace with
-`CACHE_RUST_INTEROP=1 ./gradlew :cache:integrationTest --tests '*CacheRustInteropIntegrationTest'`.
+`CACHE_RUST_INTEROP=1 ./gradlew :cache-java:integrationTest --tests '*CacheRustInteropIntegrationTest'`.
 
 ## Repeatable database and browser evidence
 
@@ -118,10 +118,10 @@ the application suite and the live provider suite. A missing case, duplicate cas
 skipped case, or retry produces a failing command.
 
 ```sh
-cd micro-frontend
+cd micro-frontend-ts
 PLAYWRIGHT_JSON_OUTPUT_FILE=build/manifest.json bun run test:e2e --list --reporter=json
 E2E_REPORT=build/actual.json bun run test:e2e
 cd ..
-python3 -m scripts.browser_evidence micro-frontend/build/actual.json \
-  --manifest micro-frontend/build/manifest.json --output browser-evidence.csv
+python3 -m scripts.browser_evidence micro-frontend-ts/build/actual.json \
+  --manifest micro-frontend-ts/build/manifest.json --output browser-evidence.csv
 ```
