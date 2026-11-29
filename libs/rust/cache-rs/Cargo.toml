@@ -16,7 +16,7 @@ tracing.workspace = true
 opentelemetry.workspace = true
 futures-util.workspace = true
 lapin = "4.12.3"
-sha2 = "0.10.9"
+sha2 = "0.11.2"
 uuid = { version = "1", features = ["v4"] }
 moka = { version = "0.12", features = ["sync"] }
 rand = "0.10"
