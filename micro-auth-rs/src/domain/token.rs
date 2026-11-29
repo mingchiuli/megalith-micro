@@ -78,13 +78,13 @@ impl Tokens {
             "invalid JWT lifetimes"
         );
         Ok(Self {
-            encoding: EncodingKey::from_secret(secret.as_bytes()),
+            encoding: EncodingKey::from_secret(secret.as_bytes())?,
             key_id: URL_SAFE_NO_PAD.encode(Sha256::digest(serde_json::to_vec(
                 &serde_json::json!({
                     "k": URL_SAFE_NO_PAD.encode(secret.as_bytes()), "kty": "oct"
                 }),
             )?)),
-            decoding: DecodingKey::from_secret(secret.as_bytes()),
+            decoding: DecodingKey::from_secret(secret.as_bytes())?,
             issuer,
             audience,
             access_seconds,
