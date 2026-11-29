@@ -1,8 +1,11 @@
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::middleware;
 use axum::routing::{get, post};
 use std::time::Duration;
 
 use crate::adapter::inbound::health::health;
+use crate::adapter::inbound::initialize::{INITIALIZE_ROUTE, initialize, observe_initialize};
 use crate::adapter::inbound::websocket::ws_handler;
 use crate::adapter::outbound::redis::RedisSessionStore;
 use crate::application::{RoomManager, RoomManagerOptions};
@@ -27,9 +30,10 @@ pub async fn set_route() -> redis::RedisResult<Router> {
     Ok(Router::new()
         .route("/rooms/{room_id}", get(ws_handler::<RedisSessionStore>))
         .route(
-            "/inner/rooms/{room_id}/initialize",
-            post(crate::adapter::inbound::initialize::initialize::<RedisSessionStore>)
-                .layer(axum::extract::DefaultBodyLimit::disable()),
+            INITIALIZE_ROUTE,
+            post(initialize::<RedisSessionStore>)
+                .layer(DefaultBodyLimit::disable())
+                .route_layer(middleware::from_fn(observe_initialize)),
         )
         .route("/actuator/health", get(health::<RedisSessionStore>))
         .with_state(room_manager))

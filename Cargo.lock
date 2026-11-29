@@ -2215,6 +2215,7 @@ dependencies = [
  "config",
  "futures-util",
  "megalith-otel-rs",
+ "opentelemetry",
  "redis",
  "serde",
  "tokio",

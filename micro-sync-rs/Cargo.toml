@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 megalith-otel.workspace = true
+opentelemetry.workspace = true
 # CRDT specific
 yrs.workspace = true
 redis.workspace = true

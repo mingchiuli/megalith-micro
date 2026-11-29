@@ -1,10 +1,17 @@
-use std::sync::Arc;
+use std::{
+    sync::{Arc, LazyLock},
+    time::Instant,
+};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use futures_util::StreamExt;
+use opentelemetry::{
+    global,
+    metrics::{Histogram, UpDownCounter},
+};
 use tokio::sync::broadcast;
 use tracing::Instrument;
 
@@ -19,6 +26,36 @@ use megalith_otel::set_parent_from_headers;
 
 const CLOSE_PROTOCOL_ERROR: u16 = 1002;
 const CLOSE_TRY_AGAIN_LATER: u16 = 1013;
+
+static ACTIVE_CONNECTIONS: LazyLock<UpDownCounter<i64>> = LazyLock::new(|| {
+    global::meter("micro-sync")
+        .i64_up_down_counter("megalith.sync.websocket.active_connections")
+        .with_unit("{connection}")
+        .build()
+});
+
+static CONNECTION_DURATION: LazyLock<Histogram<f64>> = LazyLock::new(|| {
+    global::meter("micro-sync")
+        .f64_histogram("megalith.sync.websocket.connection.duration")
+        .with_unit("s")
+        .build()
+});
+
+struct ActiveConnection(Instant);
+
+impl ActiveConnection {
+    fn start() -> Self {
+        ACTIVE_CONNECTIONS.add(1, &[]);
+        Self(Instant::now())
+    }
+}
+
+impl Drop for ActiveConnection {
+    fn drop(&mut self) {
+        ACTIVE_CONNECTIONS.add(-1, &[]);
+        CONNECTION_DURATION.record(self.0.elapsed().as_secs_f64(), &[]);
+    }
+}
 
 pub(crate) async fn ws_handler<S>(
     Path(room_id): Path<String>,
@@ -42,6 +79,7 @@ async fn peer<S>(mut socket: WebSocket, room_manager: Arc<RoomManager<S>>, room_
 where
     S: CollaborationStore,
 {
+    let _active_connection = ActiveConnection::start();
     let requested_room_id: Arc<str> = room_id.into();
     let connection_id = room_manager.next_connection_id();
     let mut subscription = match room_manager.join(requested_room_id).await {

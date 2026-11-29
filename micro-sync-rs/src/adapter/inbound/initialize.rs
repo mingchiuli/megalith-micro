@@ -2,12 +2,44 @@ use crate::application::port::CollaborationStore;
 use crate::application::room_manager::RoomManager;
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::Next,
+    response::Response,
 };
+use opentelemetry::{KeyValue, global, metrics::Histogram};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{
+    sync::{Arc, LazyLock},
+    time::Instant,
+};
 use tracing::Instrument;
+
+pub(crate) const INITIALIZE_ROUTE: &str = "/inner/rooms/{room_id}/initialize";
+
+static REQUEST_DURATION: LazyLock<Histogram<f64>> = LazyLock::new(|| {
+    global::meter("micro-sync")
+        .f64_histogram("http.server.request.duration")
+        .with_unit("s")
+        .build()
+});
+
+pub(crate) async fn observe_initialize(request: Request, next: Next) -> Response {
+    let started = Instant::now();
+    let response = next.run(request).await;
+    REQUEST_DURATION.record(
+        started.elapsed().as_secs_f64(),
+        &[
+            KeyValue::new("http.route", INITIALIZE_ROUTE),
+            KeyValue::new("http.request.method", "POST"),
+            KeyValue::new(
+                "http.response.status_code",
+                i64::from(response.status().as_u16()),
+            ),
+        ],
+    );
+    response
+}
 
 #[derive(Deserialize)]
 pub(crate) struct InitializeRoom {
