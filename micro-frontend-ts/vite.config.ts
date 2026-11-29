@@ -49,7 +49,8 @@ export default defineConfig({
 
   ssr: {
     // Element Plus component entrypoints import CSS, which the SSR runtime cannot externalize.
-    noExternal: ['element-plus']
+    // Vue Router needs Vite's Vue feature flag replacements.
+    noExternal: ['element-plus', 'vue-router']
   },
 
   // 优化依赖预构建

@@ -200,16 +200,7 @@ try {
     )
   }
 
-  try {
-    await waitForHealth(`${baseUrl}/actuator/health`, 10_000)
-  } catch (error) {
-    child.kill('SIGKILL')
-    await child.exited
-    const output = `${await stdout}${await stderr}`
-    console.error(`Standalone frontend output:\n${output}`)
-    console.error(`Standalone frontend exit code: ${child.exitCode}`)
-    throw error
-  }
+  await waitForHealth(`${baseUrl}/actuator/health`, 10_000)
 
   const intro = await fetch(`${baseUrl}/`)
   assert.equal(intro.status, 200)
@@ -330,8 +321,14 @@ try {
   assert.match(output, /"runtime\.standalone":true/)
   assert.match(output, /HTTP server stopped/)
   console.log('Standalone Bun SSR, embedded assets, compression, and shutdown verified')
+} catch (error) {
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  const exitCode = await child.exited
+  console.error(`Standalone frontend output:\n${await stdout}${await stderr}`)
+  console.error(`Standalone frontend exit code: ${exitCode}`)
+  throw error
 } finally {
-  if (child.exitCode === null) {
+  if (child.exitCode === null && child.signalCode === null) {
     child.kill('SIGKILL')
     await child.exited
   }
