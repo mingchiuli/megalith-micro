@@ -1,4 +1,4 @@
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, fmt::Write, time::Duration};
 
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -121,12 +121,11 @@ impl<T: CacheArgument> CacheArgument for Option<T> {
 impl CacheDescriptor {
     pub fn key(self, args: &[Argument]) -> String {
         let bytes = serde_json::to_vec(args).expect("JSON values always serialize");
-        format!(
-            "{}:v{}:{:x}",
-            self.namespace,
-            self.version,
-            Sha256::digest(bytes)
-        )
+        let mut key = format!("{}:v{}:", self.namespace, self.version);
+        for byte in Sha256::digest(bytes) {
+            write!(key, "{byte:02x}").expect("writing to a String cannot fail");
+        }
+        key
     }
 
     pub(crate) fn directory(self) -> String {
