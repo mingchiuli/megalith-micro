@@ -1,6 +1,6 @@
+use super::SearchService;
 use crate::{
     application::{
-        Search,
         contract::{
             AdminQuery, FeedQuery, ReadCount, RecommendationFeed, RevisionQuery, SearchPage,
         },
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tracing::Instrument;
 
-pub fn router(app: Search) -> Router {
+pub fn router(app: SearchService) -> Router {
     Router::new()
         .route("/actuator/health", get(health))
         .route("/actuator/health/readiness", get(health))
@@ -77,9 +77,8 @@ async fn trace(req: Request, next: Next) -> Response {
     );
     response
 }
-async fn health(State(s): State<Search>) -> impl IntoResponse {
-    let ok =
-        s.store.ready().await && s.broker.ready().await && s.engine.get("/health").await.is_ok();
+async fn health(State(s): State<SearchService>) -> impl IntoResponse {
+    let ok = s.ready().await;
     (
         if ok {
             StatusCode::OK
@@ -150,7 +149,10 @@ struct PublicQuery {
     keywords: String,
     all_info: String,
 }
-async fn public(State(s): State<Search>, q: Result<Query<PublicQuery>, QueryRejection>) -> Reply {
+async fn public(
+    State(s): State<SearchService>,
+    q: Result<Query<PublicQuery>, QueryRejection>,
+) -> Reply {
     let Query(q) = q?;
     if q.current_page == 0 || !(1..=20).contains(&q.keywords.encode_utf16().count()) {
         return Err(invalid("invalid currentPage or keywords"));
@@ -165,7 +167,7 @@ async fn public(State(s): State<Search>, q: Result<Query<PublicQuery>, QueryReje
     )))
 }
 async fn admin(
-    State(s): State<Search>,
+    State(s): State<SearchService>,
     q: Result<Json<AdminQuery>, JsonRejection>,
 ) -> Reply<SearchPage> {
     let Json(q) = q?;
@@ -197,7 +199,7 @@ async fn admin(
     Ok(ok(Some(s.admin_search(q).await?)))
 }
 async fn revisions(
-    State(s): State<Search>,
+    State(s): State<SearchService>,
     q: Result<Json<RevisionQuery>, JsonRejection>,
 ) -> Reply<SearchPage> {
     let Json(q) = q?;
@@ -207,7 +209,7 @@ async fn revisions(
     Ok(ok(Some(s.revisions(q).await?)))
 }
 async fn recommendations(
-    State(s): State<Search>,
+    State(s): State<SearchService>,
     q: Result<Query<FeedQuery>, QueryRejection>,
 ) -> Reply<RecommendationFeed> {
     let Query(q) = q?;
@@ -224,7 +226,7 @@ async fn recommendations(
     Ok(ok(Some(s.feed(cursor, q.size, raw.is_some()).await?)))
 }
 async fn counts(
-    State(s): State<Search>,
+    State(s): State<SearchService>,
     rows: Result<Json<Vec<ReadCount>>, JsonRejection>,
 ) -> Reply<()> {
     let Json(rows) = rows?;
@@ -234,7 +236,7 @@ async fn counts(
     s.update_counts(rows).await?;
     Ok(ok(None))
 }
-async fn rebuild(State(s): State<Search>) -> Reply {
+async fn rebuild(State(s): State<SearchService>) -> Reply {
     let meter = global::meter("micro-search");
     let start = std::time::Instant::now();
     let result = s.rebuild().await;

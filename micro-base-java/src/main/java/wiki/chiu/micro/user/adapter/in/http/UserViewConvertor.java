@@ -3,11 +3,11 @@ package wiki.chiu.micro.user.adapter.in.http;
 import java.util.List;
 
 import wiki.chiu.micro.common.page.PageAdapter;
-import wiki.chiu.micro.user.api.vo.AuthorityRpcVo;
-import wiki.chiu.micro.user.api.vo.MenuRpcVo;
-import wiki.chiu.micro.user.api.vo.RoleAuthorizationRpcVo;
-import wiki.chiu.micro.user.api.vo.UserAccessRpcVo;
-import wiki.chiu.micro.user.api.vo.UserEntityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
 import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;

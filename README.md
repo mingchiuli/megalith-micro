@@ -176,7 +176,7 @@ by article and revision ID, then applies the reader's permissions and adds the a
 The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and maintains
 the existence bitmap, read tokens, and weekly counts.
 Administration exposes per-article weekly counts. Authorization reads use Caffeine L1 and Redis L2; see the
-[cache module](cache-java/README.md) for key generation, locking, and distributed eviction.
+[cache module](libs/java/cache-java/README.md) for key generation, locking, and distributed eviction.
 
 ### Stateless collaboration
 
@@ -199,28 +199,25 @@ replica to serve any room without sticky sessions or a dedicated room owner.
 | `micro-sync-rs` | Stateless real-time collaboration backed by YRS CRDT and Redis |
 | `micro-frontend` | Vue 3 SSR, server prefetch, client hydration, and embedded static assets |
 
+The seven deployable applications live at the repository root. Shared libraries live in
+`libs/java/` and `libs/rust/`. Gradle, Cargo, and Bun use their own root manifests and lockfiles where applicable.
+
 ### Shared Java Modules
 
 | Module | Responsibility |
 | --- | --- |
-| `api-base-java` | Typed user and blog HTTP contracts and RPC records |
 | `cache-java` | Caffeine L1 + Redis L2 caching, exact eviction, and replica-wide invalidation |
 | `common-contract-java` | Result, error, paging, validation, security, and message contracts |
-| `common-rpc-java` | HTTP clients, principal propagation, and external service adapters |
 | `common-arch-java` | The shared ArchUnit rules every Java application runs in its layering test |
-| `common-web-java`, `common-auth-web-java` | Functional WebMVC, error handling, validation, and trusted principal resolution |
-| `common-observability-java` | OpenTelemetry log appender installation and asynchronous trace-context propagation |
 | `common-native-hints-java` | Shared third-party GraalVM compatibility hints, discovered through Spring AOT factories |
-| `common-messaging-java`, `common-outbox-java` | Consumer retries, dead-letter queues, and the transactional outbox |
-| `common-scheduling-java`, `common-export-java` | Distributed scheduler locks and export utilities |
 
-Shared infrastructure modules use dedicated roots under `wiki.chiu.micro.common`, so
-`common-messaging-java`, `common-scheduling-java`, and `common-outbox-java` own `wiki.chiu.micro.common.messaging`,
-`wiki.chiu.micro.common.scheduling`, and `wiki.chiu.micro.common.outbox` respectively. `common-outbox-java`
-follows the same `domain`, `application`, `adapter.in.*`, `adapter.out.*`, and `config` layering as
-the applications. `common-auth-web-java` uses `wiki.chiu.micro.common.auth.web`. `common-contract-java`
-groups its contracts directly under `wiki.chiu.micro.common` by kind, one package per kind: `result`
-for response envelopes, `error` for error codes, `exception` for the runtime exception types that
+`micro-base-java` keeps its infrastructure for HTTP, RPC, observability, messaging, the outbox,
+scheduling, and SQL export under `wiki.chiu.micro.common`. Spring Boot discovers the configurations
+through the base application's `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
+The outbox package has its own domain, application, adapters, and configuration.
+
+`common-contract-java` groups its contracts directly under `wiki.chiu.micro.common`. It uses
+`result` for response envelopes, `error` for error codes, `exception` for the runtime exception types that
 carry them, `message` for outbox payloads, `model` for cross-service projections, `enums` for
 shared domain enumerations, `constant` for shared constants, `page` for the paging envelope,
 `security` for the trusted principal and internal headers, and `validation` for reusable request
@@ -229,7 +226,7 @@ validators. `common-arch-java` owns
 layer rules instead of one hand-written rule set per service.
 
 `common-native-hints-java` owns `wiki.chiu.micro.common.nativehints`. The cache starter and
-`common-scheduling-java` bring it onto the runtime classpath so Redisson's Netty
+`micro-base-java` bring it onto the runtime classpath so Redisson's Netty
 transport receives the same native hints. It does not pull Netty into applications that do not use
 it. Caffeine and cache serialization hints stay in `cache-java`; HTTP payloads and service resources
 stay in each service's registrar. The native-hints artifact is published alongside the cache starter
@@ -250,8 +247,9 @@ Both domains in the base application use the same ports-and-adapters layout:
 | `adapter.out.*` | HTTP clients, Spring Data repositories and JPA entities, transactional writers, Redis, Meilisearch, metrics, object storage, and token codecs |
 | `config` | Spring wiring, configuration properties, RabbitMQ topology, AOT hints, and application configuration |
 
-`api-<service>` shares its application's namespace (`wiki.chiu.micro.<service>.api`) but is a
-separate contract module: `application` must not depend on it, and only adapters bind it.
+Each domain in `micro-base-java` owns its internal HTTP interfaces and RPC records in
+`adapter.in.http.contract`. The handlers implement those interfaces, and the functional routers
+register the endpoints under `/inner`. Rust clients use the HTTP contracts in `libs/rust/api-rs`.
 
 `domain` and `application` are framework-free: no Spring, Hibernate, Redisson, Jackson, micrometer,
 or search engine type appears there, and neither layer names another service's wire contract.
@@ -268,7 +266,7 @@ Input adapters call ports, and application services call output ports. Spring Da
 remote HTTP contracts, and storage clients stay behind output adapters. Application services
 prepare inputs and coordinate use cases; persistence adapters own the short transactions that
 commit domain writes and outbox entries. An export or download use case returns the rows to export,
-and the adapter that offers the download renders the script with `common-export-java` and writes the
+and the adapter that offers the download renders the script with `wiki.chiu.micro.common.export` and writes the
 response. A paged use case returns the core `application.model.Page`, and the adapter that renders
 the response builds the shared `common-contract-java` `PageAdapter` envelope from it. `common-arch-java` runs
 the shared dependency, transaction, and package-layout rules for every application, and a service
@@ -279,15 +277,15 @@ outside write transactions remain supported. Data conversion belongs in dedicate
 `*Convertor` classes.
 
 The base application imports the typed auth client from its blog outbound adapter.
-The two domain namespaces are retained in `api-base-java`. The outbox publisher and management
+The outbox publisher and management
 endpoint select USER or BLOG explicitly. The search source inspects only the BLOG backlog.
 
 ### Rust application boundaries
 
 `micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
-`micro-exhibit:8083`. Both use the workspace path dependency `crates/cache-rs`, the
-typed contracts in `crates/api-rs`, service wiring in `crates/service-runtime-rs`, and the
-same confirmed RabbitMQ retry/dead-letter protocol as search through `crates/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
+`micro-exhibit:8083`. Both use the workspace path dependency `libs/rust/cache-rs`, the
+typed contracts in `libs/rust/api-rs`, service wiring in `libs/rust/service-runtime-rs`, and the
+same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
 `POST /login` handler previously installed by Spring Security. See the
 [base cutover instructions](docs/migration/cutover.md) and the
 [migration acceptance report](docs/migration/acceptance.md).
@@ -296,9 +294,11 @@ same confirmed RabbitMQ retry/dead-letter protocol as search through `crates/mes
 `micro-base` and `micro-exhibit` keep their typed clients in their outbound HTTP adapters.
 The deployment uses `micro-search` as the service name and image suffix. The binary embeds
 `micro-search-rs/application.yml`. The Rust services use the `megalith-otel` workspace
-crate in `crates/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
+crate in `libs/rust/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
 Compose may supply the existing dotted Spring configuration keys or their uppercase environment
-forms, including the Redis password, RabbitMQ credentials and Meilisearch key. Public writes,
+forms, including the Redis password, RabbitMQ credentials and Meilisearch key. The rebuild reads
+source snapshots and writes staging indexes through application ports. The outbound adapters own
+base HTTP, Meilisearch, Redis locks and RabbitMQ queue checks. Public writes,
 read-count batches and recommendation snapshots coordinate across replicas in Redis.
 
 
@@ -472,6 +472,8 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.5.5.0.3+1.1/Conten
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+# Rust BaseClient against real Java routes with isolated Testcontainers.
+python3 -m scripts.checks base-contract
 # Isolated Redis, RabbitMQ and Meilisearch, with credentials from the Rust CI job.
 python3 -m scripts.checks search-integration
 # Requires a Redis 8 instance on localhost.
@@ -483,7 +485,8 @@ bun run frontend:check
 
 `./gradlew build` covers unit tests, ArchUnit boundaries, and Spring test AOT processing.
 The separate `integrationTest` tasks above are not attached to `build` or `check`.
-CI also runs all five Java integration suites on pull requests and before image publication.
+The Java quality gate runs both integration tasks. The cross-language contract check exercises
+authorization reads and all three rebuild snapshot routes with the Rust client.
 Pull requests run quality checks without publishing images or deploying. The blog startup integration
 test boots the real application with MariaDB, Redis, and RabbitMQ, then checks health, draft creation,
 collaboration initialization, and outbound trace propagation. To smoke-test the actual Native Image as well:

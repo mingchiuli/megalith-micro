@@ -1,5 +1,5 @@
 [workspace]
-members = ["micro-gateway-rs", "micro-sync-rs", "micro-search-rs", "crates/otel-rs", "crates/cache-rs", "crates/api-rs", "micro-auth-rs", "micro-exhibit-rs", "crates/service-runtime-rs", "crates/messaging-rs"]
+members = ["micro-gateway-rs", "micro-sync-rs", "micro-search-rs", "libs/rust/otel-rs", "libs/rust/cache-rs", "libs/rust/api-rs", "micro-auth-rs", "micro-exhibit-rs", "libs/rust/service-runtime-rs", "libs/rust/messaging-rs"]
 resolver = "2"
 
 [workspace.package]
@@ -10,11 +10,11 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/mingchiuli/megalith-micro"
 
 [workspace.dependencies]
-megalith-messaging = { package = "megalith-messaging-rs", path = "crates/messaging-rs" }
-megalith-service-runtime = { package = "megalith-service-runtime-rs", path = "crates/service-runtime-rs" }
-megalith-api = { package = "megalith-api-rs", path = "crates/api-rs" }
-cache-rs = { path = "crates/cache-rs" }
-megalith-otel = { package = "megalith-otel-rs", path = "crates/otel-rs" }
+megalith-messaging = { package = "megalith-messaging-rs", path = "libs/rust/messaging-rs" }
+megalith-service-runtime = { package = "megalith-service-runtime-rs", path = "libs/rust/service-runtime-rs" }
+megalith-api = { package = "megalith-api-rs", path = "libs/rust/api-rs" }
+cache-rs = { path = "libs/rust/cache-rs" }
+megalith-otel = { package = "megalith-otel-rs", path = "libs/rust/otel-rs" }
 anyhow = "1"
 # Async runtime
 tokio = { version = "1.52.3", features = ["full"] }

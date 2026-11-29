@@ -14,10 +14,10 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.common.web.ValidatedRequest;
-import wiki.chiu.micro.user.api.UserHttpService;
-import wiki.chiu.micro.user.api.vo.RoleAuthorizationRpcVo;
-import wiki.chiu.micro.user.api.vo.UserAccessRpcVo;
-import wiki.chiu.micro.user.api.vo.UserEntityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserHttpService;
 import wiki.chiu.micro.user.application.port.in.RoleService;
 import wiki.chiu.micro.user.application.port.in.UserIdentityService;
 

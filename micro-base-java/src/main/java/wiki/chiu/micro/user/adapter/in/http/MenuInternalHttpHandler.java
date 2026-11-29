@@ -10,8 +10,8 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.common.result.Result;
-import wiki.chiu.micro.user.api.MenuHttpService;
-import wiki.chiu.micro.user.api.vo.MenuRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.MenuHttpService;
+import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
 import wiki.chiu.micro.user.application.port.in.RoleMenuService;
 
 @Component

@@ -22,12 +22,12 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.javapoet.ClassName;
 import org.springframework.web.service.registry.ImportHttpServices;
 
+import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
 import wiki.chiu.micro.common.message.UserDeletedMessage;
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.common.result.Result;
-import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityInternalHttpHandler;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityVo;
@@ -44,12 +44,12 @@ import wiki.chiu.micro.user.adapter.in.http.UserEntityRegisterReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityVo;
 import wiki.chiu.micro.user.adapter.in.http.UserInternalHttpHandler;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleMenuRepository;
-import wiki.chiu.micro.user.api.vo.AuthorityRpcVo;
-import wiki.chiu.micro.user.api.vo.MenuRpcVo;
-import wiki.chiu.micro.user.api.vo.RoleAuthorizationRpcVo;
-import wiki.chiu.micro.user.api.vo.UserAccessRpcVo;
-import wiki.chiu.micro.user.api.vo.UserEntityRpcVo;
 
 class CustomRuntimeHintsTest {
 

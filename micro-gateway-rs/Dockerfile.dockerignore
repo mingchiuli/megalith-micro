@@ -12,8 +12,10 @@ micro-search-rs/**
 !micro-search-rs/src/
 !micro-search-rs/src/**
 !micro-search-rs/application.yml
-!crates/
-!crates/**
+!libs/
+libs/**
+!libs/rust/
+!libs/rust/**
 !micro-auth-rs/
 !micro-auth-rs/**
 !micro-exhibit-rs/

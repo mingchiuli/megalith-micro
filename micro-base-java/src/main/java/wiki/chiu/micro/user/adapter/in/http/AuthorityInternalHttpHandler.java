@@ -9,8 +9,8 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.common.result.Result;
-import wiki.chiu.micro.user.api.AuthorityHttpService;
-import wiki.chiu.micro.user.api.vo.AuthorityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityHttpService;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
 import wiki.chiu.micro.user.application.port.in.AuthorityService;
 
 @Component

@@ -21,9 +21,12 @@ Relative imports need no editor-specific configuration.
 | `deploy.py` | Compose deployment, health checks, image cleanup, and nginx reload |
 | `sync_search.py` | Inspect the live BLOG outbox and search queues, or rebuild all three Meilisearch projections during a maintenance window |
 
-Changes under `scripts/` trigger the service workflow and select all services, except
-Markdown-only changes. Missing previous commits after rewritten history also
-select all services.
+The selector reports quality checks separately from image builds. A Rust library change checks
+the workspace and selects its consumers through Cargo's local production and build dependencies.
+Changes to the Java cache starter and architecture tests run checks without publishing base.
+Changes in dedicated test directories run the corresponding checks. Workflow and script changes run all checks.
+Root build inputs select all images for the affected ecosystem. An unavailable Git base selects all
+checks and images. Manual dispatch uses the explicitly requested services.
 
 Python 3.9+ is required on the Actions runner and the SSH deployment host. The
 deployment preparation step passes the standalone Python source through the
@@ -45,10 +48,9 @@ OpenObserve settings.
 
 Pull requests use their base/head merge base for change selection, falling back to all services when
 commits are unavailable. PRs run quality checks only; image publication and deployment jobs reject
-PR events. Java quality checks include auth, user, blog, exhibit, and cache integration tests.
-The exhibit image build also verifies native startup and Redis queries over Docker DNS with an
-isolated Redis/RabbitMQ network. The fixture declares the blog-owned exchange and exhibit queue
-before startup, matching production deployment order.
+PR events. Java quality checks include base and cache integration tests. The base contract check runs the Rust
+`BaseClient` against the real base application and an isolated database in read-only maintenance mode.
+Run it locally with `python3 -m scripts.checks base-contract` using Docker, Rust and the Java toolchain.
 Rust quality also starts the search binary against Redis, RabbitMQ and Meilisearch and tests its HTTP and message contracts.
 Frontend quality runs the full `frontend:check`, including SSR builds and smoke tests. Workflow
 selection/guard tests run through `python3 -m unittest discover -s scripts/tests`.

@@ -32,22 +32,38 @@ class ServiceSelectionTest(unittest.TestCase):
         self.assertEqual("micro-base micro-exhibit micro-search", services.service_outputs(selected)["deploy-services"])
 
     def test_shared_java_change_checks_java_and_docs_do_not_deploy(self) -> None:
-        self.assertEqual(set(services.JAVA_SERVICES), services.services_for_paths(["cache-java/src/main/Foo.java"]))
+        self.assertEqual(set(), services.services_for_paths(["libs/java/cache-java/src/main/Foo.java"]))
         self.assertEqual(set(), services.services_for_paths(["README.md"]))
         self.assertEqual(set(services.JAVA_SERVICES), services.services_for_paths([
-            "common-native-hints-java/src/main/java/wiki/chiu/micro/common/nativehints/config/NettyRuntimeHints.java"
+            "libs/java/common-native-hints-java/src/main/java/wiki/chiu/micro/common/nativehints/config/NettyRuntimeHints.java"
         ]))
 
     def test_cache_interop_inputs_are_independent_of_deployment(self) -> None:
-        for path in ["cache-java/src/Reader.java", "crates/cache-rs/macros-rs/src/lib.rs", "Cargo.lock"]:
+        for path in ["libs/java/cache-java/src/Reader.java", "libs/rust/cache-rs/macros-rs/src/lib.rs", "Cargo.lock"]:
             self.assertTrue(services.needs_cache_interop([path]))
-        self.assertEqual("false", services.outputs_for_paths(["micro-frontend-ts/src/App.vue", "cache-java/README.md"])["cache-interop"])
-        macro = services.outputs_for_paths(["crates/cache-rs/macros-rs/src/lib.rs"])
+        self.assertEqual("false", services.outputs_for_paths(["micro-frontend-ts/src/App.vue", "libs/java/cache-java/README.md"])["cache-interop"])
+        macro = services.outputs_for_paths(["libs/rust/cache-rs/macros-rs/src/lib.rs"])
         self.assertEqual(("true", "false"), (macro["cache-interop"], macro["has-java"]))
         self.assertEqual("true", services.outputs_for_paths(None)["cache-interop"])
 
     def test_shared_rust_telemetry_builds_every_rust_service(self) -> None:
-        self.assertEqual(set(services.RUST_SERVICES), services.services_for_paths(["crates/otel-rs/src/lib.rs"]))
+        self.assertEqual(set(services.RUST_SERVICES), services.services_for_paths(["libs/rust/otel-rs/src/lib.rs"]))
+
+    def test_workspace_checks_do_not_publish_unrelated_images(self) -> None:
+        for path in ["libs/java/cache-java/src/main/Foo.java", "libs/java/common-arch-java/build.gradle.kts",
+                     "micro-base-java/src/integrationTest/java/Fixture.java"]:
+            outputs = services.outputs_for_paths([path])
+            self.assertEqual(("true", "false"), (outputs["check-java"], outputs["has-services"]))
+        for path in ["libs/rust/cache-rs/src/cache.rs", "libs/rust/cache-rs/macros-rs/src/lib.rs"]:
+            self.assertEqual({"micro-auth", "micro-exhibit"}, services.services_for_paths([path]))
+        outputs = services.outputs_for_paths(["libs/rust/api-rs/tests/base_contract.rs"])
+        self.assertEqual(("true", "true", "false"), (outputs["check-rust"], outputs["base-contract"], outputs["has-services"]))
+        self.assertEqual(set(services.RUST_SERVICES) - {"micro-sync-rs"},
+                         services.services_for_paths(["libs/rust/api-rs/src/user.rs"]))
+        tools = services.outputs_for_paths(["scripts/checks.py"])
+        self.assertEqual("false", tools["has-services"])
+        self.assertTrue(all(tools[key] == "true" for key in ["check-java", "check-rust", "check-frontend", "base-contract", "cache-interop"]))
+        self.assertEqual(set(services.RUST_SERVICES), services.services_for_paths(["libs/rust/removed/src/lib.rs"]))
 
     def test_module_suffixes_preserve_deployment_service_names(self) -> None:
         paths = ["micro-base-java/src/main/Main.java", "micro-frontend-ts/src/App.vue"]

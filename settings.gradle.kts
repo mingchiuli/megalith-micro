@@ -7,19 +7,9 @@ pluginManagement {
 
 rootProject.name = "megalith-micro"
 
-include(
-        "micro-base-java",
-        "api-base-java",
-        "common-arch-java",
-        "common-contract-java",
-        "common-rpc-java",
-        "common-web-java",
-        "common-auth-web-java",
-        "common-observability-java",
-        "common-messaging-java",
-        "common-native-hints-java",
-        "common-scheduling-java",
-        "common-outbox-java",
-        "common-export-java",
-        "cache-java"
-)
+include("micro-base-java")
+
+for (library in listOf("common-arch-java", "common-contract-java", "common-native-hints-java", "cache-java")) {
+    include(library)
+    project(":$library").projectDir = file("libs/java/$library")
+}

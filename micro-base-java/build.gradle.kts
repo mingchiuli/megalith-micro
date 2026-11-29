@@ -8,20 +8,18 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
+    implementation("org.springframework.boot:spring-boot-http-client")
+    implementation("io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0:2.34.0-alpha")
+    implementation("org.redisson:redisson")
+    implementation("tools.jackson.core:jackson-databind")
     implementation("io.micrometer:micrometer-core")
     runtimeOnly("com.fasterxml.jackson.core:jackson-databind")
 
-    implementation(project(":api-base-java"))
     implementation("org.springframework.security:spring-security-crypto")
     implementation(project(":common-contract-java"))
-    implementation(project(":common-rpc-java"))
-    implementation(project(":common-web-java"))
-    implementation(project(":common-auth-web-java"))
-    implementation(project(":common-observability-java"))
-    implementation(project(":common-outbox-java"))
-    implementation(project(":common-scheduling-java"))
-    implementation(project(":common-messaging-java"))
-    implementation(project(":common-export-java"))
+    runtimeOnly(project(":common-native-hints-java"))
     runtimeOnly("org.mariadb.jdbc:mariadb-java-client")
 }
 
@@ -43,6 +41,9 @@ tasks.register<Test>("integrationTest") {
     classpath = integrationTest.runtimeClasspath
     shouldRunAfter(tasks.test)
     useJUnitPlatform()
+    val contractProbe = providers.environmentVariable("MICRO_BASE_CONTRACT_PROBE")
+    inputs.property("contractProbeEnabled", contractProbe.isPresent)
+    contractProbe.orNull?.let { inputs.file(it).withPropertyName("contractProbe") }
     val nativeExecutable = providers.environmentVariable("MICRO_BASE_NATIVE_EXECUTABLE")
     inputs.property("nativeSmokeEnabled", nativeExecutable.isPresent)
     nativeExecutable.orNull?.let { inputs.file(it).withPropertyName("nativeSmokeExecutable") }

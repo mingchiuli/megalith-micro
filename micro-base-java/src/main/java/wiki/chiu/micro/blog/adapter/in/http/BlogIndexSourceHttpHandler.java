@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
-import wiki.chiu.micro.blog.api.BlogIndexSourceHttpService;
-import wiki.chiu.micro.blog.api.vo.BlogIndexSourceStatus;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceHttpService;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceStatus;
 import wiki.chiu.micro.blog.application.port.in.BlogIndexSourceQueries;
 import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
 import wiki.chiu.micro.common.model.BlogRevisionSnapshot;

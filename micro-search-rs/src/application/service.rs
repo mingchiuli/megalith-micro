@@ -1,24 +1,29 @@
-use super::contract::ReadCount;
-use crate::domain::IndexKind;
-use crate::{
-    adapter::outbound::{blog::BlogSource, meili::Meili, redis::Store},
-    config::Settings,
-    domain::{self, AdminChange, AdminUpdate, BlogOperation, PublicChange, number},
+use super::{
+    contract::ReadCount,
+    ports::{SearchIndexes, SearchQueues, SearchState},
+    rebuild::{Conflict, SnapshotRebuild, SnapshotSource},
 };
-use anyhow::{Context, Result};
-use reqwest::Method;
+use crate::{
+    config::Settings,
+    domain::{self, AdminChange, AdminUpdate, BlogOperation, IndexKind, PublicChange, number},
+};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone)]
-pub struct Search {
+pub(crate) struct Search<I, S, Q> {
     pub cfg: Arc<Settings>,
-    pub engine: Meili,
-    pub store: Store,
-    pub source: BlogSource,
-    pub broker: crate::adapter::outbound::broker::Broker,
+    pub engine: I,
+    pub store: S,
+    pub source: Arc<dyn SnapshotSource>,
+    pub broker: Q,
 }
-impl Search {
+impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
+    pub async fn ready(&self) -> bool {
+        self.store.ready().await && self.broker.ready().await && self.engine.ready().await
+    }
+
     pub fn task_lock(&self, task: &str) -> String {
         format!("megalith:{}:task:{task}", self.cfg.environment)
     }
@@ -139,18 +144,10 @@ impl Search {
         self.store
             .locked(self.public_lock(), true, async {
                 self.engine.drain(index).await?;
-                let fetch = json!({
-                    "ids": requested.keys().collect::<Vec<_>>(),
-                    "filter": "deleted = false",
-                    "limit": requested.len(),
-                    "fields": ["id", "readCount"]
-                });
-                let docs = self
-                    .engine
-                    .post(&format!("/indexes/{index}/documents/fetch"), fetch)
-                    .await?;
+                let ids = requested.keys().copied().collect::<Vec<_>>();
+                let docs = self.engine.read_counts(index, &ids).await?;
                 let mut updates = Vec::new();
-                for row in domain::rows(&docs["results"])? {
+                for row in &docs {
                     let id = number(row, "id")?;
                     let count = *requested.get(&id).context("unexpected document id")?;
                     if count > row["readCount"].as_i64().unwrap_or(0) {
@@ -158,16 +155,60 @@ impl Search {
                     }
                 }
                 if !updates.is_empty() {
-                    self.engine
-                        .task(
-                            Method::PUT,
-                            &format!("/indexes/{index}/documents"),
-                            updates.into(),
-                        )
-                        .await?;
+                    self.engine.update_read_counts(index, updates).await?;
                 }
                 Ok(())
             })
             .await
+    }
+    pub async fn rebuild(&self) -> Result<Value> {
+        ensure!(
+            self.cfg.maintenance,
+            Conflict("search index rebuild requires maintenance mode".into())
+        );
+        self.store
+            .locked(
+                self.task_lock("search:index-rebuild"),
+                false,
+                self.store.locked(
+                    self.task_lock("blog:search-read-count-sync"),
+                    false,
+                    self.rebuild_locked(),
+                ),
+            )
+            .await
+    }
+    async fn rebuild_locked(&self) -> Result<Value> {
+        self.broker.quiescent().await?;
+        let rebuild = SnapshotRebuild {
+            source: self.source.as_ref(),
+            writer: &self.engine,
+            batch: self.cfg.batch,
+            max_hits: self.cfg.max_hits,
+        };
+        let before = rebuild.ready_source().await?;
+        let mut stages = Vec::new();
+        let mut swap_started = false;
+        let result = async {
+            let live = IndexKind::ALL.map(|kind| self.cfg.index_uid(kind));
+            let report = rebuild.prepare_stages(live, &before, &mut stages).await?;
+            self.broker.quiescent().await?;
+            self.store
+                .locked(self.public_lock(), true, async {
+                    swap_started = true;
+                    self.engine.swap(&stages).await
+                })
+                .await?;
+            Ok(json!({"indexes":report}))
+        }
+        .await;
+        if result.is_err() && !swap_started {
+            for (_, stage) in &stages {
+                if let Err(cleanup) = self.engine.delete_stage(stage).await {
+                    tracing::error!(stage, %cleanup, "could not remove staging index");
+                }
+            }
+        }
+        result
     }
 }

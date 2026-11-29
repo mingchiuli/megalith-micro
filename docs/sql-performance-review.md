@@ -1,8 +1,7 @@
 # SQL / JPA 审查记录
 
 本文记录生产代码中 SQL、JPA 仓库、持久化调用链、实体索引和事务边界的审查结果。
-关系库访问集中在 `micro-user`、`micro-blog`、`common-outbox`；其余服务使用 HTTP、
-Elasticsearch 或 Redis。结论来自代码检查和隔离 MariaDB 集成测试，未对生产数据库做压测或变更。
+`micro-base-java` 负责用户、博客和 outbox 的关系库访问。结论来自代码检查和隔离 MariaDB 集成测试，未对生产数据库做压测或变更。
 
 ## 已处理的问题
 
@@ -41,8 +40,7 @@ DDL 独立提交；集成测试在隔离数据库中验证脚本行为，不代�
 ## 验证
 
 ```bash
-./gradlew :micro-base-java:check :common-outbox-java:check \
-  :micro-base-java:integrationTest
+./gradlew :micro-base-java:check :micro-base-java:integrationTest
 SPRING_JPA_PROPERTIES_HIBERNATE_HBM2DDL_AUTO=none \
 SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.MariaDBDialect \
   ./gradlew :micro-base-java:compileAotJava

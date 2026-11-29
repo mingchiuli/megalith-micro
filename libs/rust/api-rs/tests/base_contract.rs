@@ -1,0 +1,47 @@
+//! The Gradle fixture owns the base process and its isolated database.
+#![cfg(feature = "client")]
+
+use megalith_api_rs::client::BaseClient;
+use std::{error::Error, time::Duration};
+
+#[tokio::test]
+#[ignore = "run python3 -m scripts.checks base-contract"]
+async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    let base = BaseClient::new(http, &std::env::var("MICRO_BASE_TEST_URL")?);
+
+    let access = base.user_access(101).await?;
+    assert!(access.exists);
+    assert_eq!(access.user_id, Some(101));
+    assert_eq!(access.role_ids, [201]);
+    assert_eq!(access.status, Some(0));
+    let roles = base.roles(&access.role_ids).await?;
+    assert_eq!(roles.len(), 1);
+    assert!(roles[0].exists);
+    assert_eq!(roles[0].role_id, Some(201));
+    assert_eq!(roles[0].code.as_deref(), Some("reader"));
+    assert_eq!(roles[0].data_permissions, ["BLOG_VIEW_ALL"]);
+    assert!(!base.user_access(999999).await?.exists);
+
+    assert!(base.index_status().await?.ready());
+    let public = base.snapshots(300, 1).await?;
+    assert_eq!(public.len(), 1);
+    assert_eq!(public[0].id, Some(301));
+    assert_eq!(public[0].published_revision_id, Some(401));
+    assert_eq!(public[0].read_count, Some(12));
+    assert_eq!(public[0].title.as_deref(), Some("Contract article"));
+
+    let admin = base.admin_snapshots(300, 1).await?;
+    assert_eq!(admin.len(), 1);
+    assert_eq!(admin[0].blog.as_ref().unwrap().admin_revision, Some(3));
+    assert_eq!(admin[0].published_revision.as_ref().unwrap().id, Some(401));
+    let history = base.revision_snapshots(400, 1).await?;
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].blog_id, Some(301));
+    assert_eq!(history[0].id, Some(401));
+    assert_eq!(history[0].history_generation, Some(0));
+    assert!(base.revision_snapshots(401, 1).await?.is_empty());
+    Ok(())
+}

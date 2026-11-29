@@ -2,9 +2,9 @@ package wiki.chiu.micro.blog.adapter.in.http;
 
 import java.util.List;
 
-import wiki.chiu.micro.blog.api.vo.BlogIndexSourceStatus;
-import wiki.chiu.micro.blog.api.vo.BlogPublicationContentRpcVo;
-import wiki.chiu.micro.blog.api.vo.BlogPublicationRpcVo;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceStatus;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
 import wiki.chiu.micro.blog.application.model.BlogEdit;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;

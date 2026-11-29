@@ -4,7 +4,7 @@ WORKDIR /usr/src/app
 ARG CARGO_BUILD_JOBS
 ARG TARGETARCH
 COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
+COPY libs/rust ./libs/rust
 COPY micro-exhibit-rs ./micro-exhibit-rs
 COPY micro-auth-rs ./micro-auth-rs
 COPY micro-search-rs ./micro-search-rs

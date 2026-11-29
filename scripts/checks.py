@@ -1,8 +1,10 @@
 """Named quality and image-build commands used by the service workflow."""
 
+import json
 import os
+import xml.etree.ElementTree as ET
 
-from .common import entrypoint, parse_command, run
+from .common import ROOT, entrypoint, parse_command, run
 from .services import JAVA_MODULES
 
 COMMANDS = {
@@ -54,8 +56,25 @@ COMMANDS = {
 }
 
 
+def base_contract() -> None:
+    result = run("cargo", "test", "--locked", "-p", "megalith-api-rs", "--features", "client",
+                 "--test", "base_contract", "--no-run", "--message-format=json", capture_output=True)
+    artifacts = (json.loads(line) for line in result.stdout.splitlines())
+    probe, = (a["executable"] for a in artifacts if a.get("executable") and a["target"]["name"] == "base_contract")
+    os.environ["MICRO_BASE_CONTRACT_PROBE"] = probe
+    suite = "wiki.chiu.micro.blog.BlogApplicationStartupIntegrationTest"
+    run("./gradlew", ":micro-base-java:integrationTest", "--tests", f"{suite}.servesTheRustBaseClientContract")
+    report = ROOT / f"micro-base-java/build/test-results/integrationTest/TEST-{suite}.xml"
+    case = ET.parse(report).getroot().find("testcase[@name='servesTheRustBaseClientContract()']")
+    if case is None or case.find("skipped") is not None:
+        raise RuntimeError("Base contract fixture did not run; Docker must be available")
+
+
 def main() -> None:
-    command = parse_command(__doc__, [*COMMANDS, "java-aot", "java-image"])
+    command = parse_command(__doc__, [*COMMANDS, "base-contract", "java-aot", "java-image"])
+    if command == "base-contract":
+        base_contract()
+        return
     if command == "base-native-smoke" and not os.environ.get("MICRO_BASE_NATIVE_EXECUTABLE"):
         raise ValueError("MICRO_BASE_NATIVE_EXECUTABLE is required for the native image smoke test")
     if command in {"java-aot", "java-image"}:

@@ -1,6 +1,4 @@
-use super::Search;
-use crate::domain::IndexKind;
-use crate::{adapter::outbound::broker, domain};
+use crate::domain::{self, IndexKind};
 use anyhow::{Result, ensure};
 pub(crate) use megalith_api::blog::BlogIndexSourceStatus as Status;
 use serde_json::{Value, json};
@@ -14,8 +12,29 @@ impl std::fmt::Display for Conflict {
     }
 }
 impl std::error::Error for Conflict {}
-impl Search {
-    async fn ready_source(&self) -> Result<Status> {
+
+#[async_trait::async_trait]
+pub(crate) trait SnapshotSource: Send + Sync {
+    async fn status(&self) -> Result<Status>;
+    async fn page(&self, kind: IndexKind, after: i64, limit: usize) -> Result<Vec<Value>>;
+}
+
+#[async_trait::async_trait]
+pub(crate) trait IndexWriter: Send + Sync {
+    async fn configure(&self, kind: IndexKind, name: &str, max: usize) -> Result<()>;
+    async fn write(&self, index: &str, rows: Vec<Value>) -> Result<()>;
+    async fn document_count(&self, index: &str) -> Result<u64>;
+}
+
+pub(crate) struct SnapshotRebuild<'a> {
+    pub source: &'a dyn SnapshotSource,
+    pub writer: &'a dyn IndexWriter,
+    pub batch: usize,
+    pub max_hits: usize,
+}
+
+impl SnapshotRebuild<'_> {
+    pub async fn ready_source(&self) -> Result<Status> {
         let status = self.source.status().await?;
         ensure!(
             status.ready(),
@@ -24,101 +43,54 @@ impl Search {
         Ok(status)
     }
 
-    pub async fn rebuild(&self) -> Result<Value> {
-        ensure!(
-            self.cfg.maintenance,
-            Conflict("search index rebuild requires maintenance mode".into())
-        );
-        self.store
-            .locked(
-                self.task_lock("search:index-rebuild"),
-                false,
-                self.store.locked(
-                    self.task_lock("blog:search-read-count-sync"),
-                    false,
-                    self.rebuild_locked(),
-                ),
-            )
-            .await
-    }
-    async fn rebuild_locked(&self) -> Result<Value> {
-        broker::quiescent(&self.broker).await?;
-        let before = self.ready_source().await?;
-        let mut stages = Vec::new();
-        let mut swap_started = false;
-        let result = async {
-            let report = self.prepare_stages(&before, &mut stages).await?;
-            self.store
-                .locked(self.public_lock(), true, async {
-                    swap_started = true;
-                    self.engine.swap(&stages).await
-                })
-                .await?;
-            Ok(json!({"indexes":report}))
-        }
-        .await;
-        if result.is_err() && !swap_started {
-            for (_, stage) in &stages {
-                if let Err(cleanup) = self.engine.delete_stage(stage).await {
-                    tracing::error!(stage, %cleanup, "could not remove staging index");
-                }
-            }
-        }
-        result
-    }
-
-    async fn prepare_stages(
+    pub async fn prepare_stages(
         &self,
+        live_indexes: [&str; 3],
         before: &Status,
         stages: &mut Vec<(String, String)>,
     ) -> Result<Vec<Value>> {
         let mut result = Vec::new();
-        for kind in IndexKind::ALL {
-            let live = self.cfg.index_uid(kind);
+        for (kind, live) in IndexKind::ALL.into_iter().zip(live_indexes) {
             let stage = format!("{live}-{}", Uuid::new_v4());
             stages.push((live.to_owned(), stage.clone()));
-            self.engine
-                .configure(kind, &stage, self.cfg.max_hits)
-                .await?;
+            self.writer.configure(kind, &stage, self.max_hits).await?;
             let mut after = 0;
             let mut copied = 0;
             loop {
-                let response = self.source.page(kind, after, self.cfg.batch).await?;
-                let rows = domain::rows(&response)?;
+                let rows = self.source.page(kind, after, self.batch).await?;
                 if rows.is_empty() {
                     break;
                 }
                 ensure!(
-                    rows.len() <= self.cfg.batch,
+                    rows.len() <= self.batch,
                     Conflict("oversized snapshot batch".into())
                 );
-                let mut docs = Vec::new();
+                let mut docs = Vec::with_capacity(rows.len());
                 for row in rows {
-                    let id = domain::source_id(row, kind)?;
+                    let id = domain::source_id(&row, kind)?;
                     ensure!(id > after, Conflict("invalid snapshot order".into()));
                     after = id;
                     docs.push(match kind {
                         IndexKind::Public => {
-                            let rev = domain::number(row, "revision")?;
+                            let rev = domain::number(&row, "revision")?;
                             ensure!(rev > 0, Conflict("invalid publication revision".into()));
-                            domain::public_document(row, rev)?
+                            domain::public_document(&row, rev)?
                         }
-                        IndexKind::Admin => domain::admin_document(
-                            &serde_json::from_value(row.clone())?,
-                            &Value::Null,
-                        )?,
+                        IndexKind::Admin => {
+                            domain::admin_document(&serde_json::from_value(row)?, &Value::Null)?
+                        }
                         IndexKind::Revision => domain::revision_document(
-                            row,
-                            domain::number(row, "historyGeneration")?,
+                            &row,
+                            domain::number(&row, "historyGeneration")?,
                             &Value::Null,
                         )?,
                     });
                 }
                 copied += docs.len() as u64;
-                self.engine.write(&stage, docs).await?;
+                self.writer.write(&stage, docs).await?;
             }
             ensure!(
-                self.engine.document_count(&stage).await? == copied
+                self.writer.document_count(&stage).await? == copied
                     && match kind {
                         IndexKind::Public => copied == before.published_total,
                         IndexKind::Admin => copied == before.total,
@@ -132,7 +104,9 @@ impl Search {
             *before == self.ready_source().await?,
             Conflict("blog source changed during rebuild".into())
         );
-        broker::quiescent(&self.broker).await?;
         Ok(result)
     }
 }
+
+#[cfg(test)]
+mod tests;

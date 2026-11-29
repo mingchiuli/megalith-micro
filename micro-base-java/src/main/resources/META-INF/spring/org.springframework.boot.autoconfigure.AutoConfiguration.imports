@@ -1,0 +1,8 @@
+wiki.chiu.micro.common.auth.web.AuthArgumentResolverConfig
+wiki.chiu.micro.common.observability.config.InstallOpenTelemetryAppender
+wiki.chiu.micro.common.observability.config.TracePropagateConfig
+wiki.chiu.micro.common.outbox.config.OutboxAutoConfiguration
+wiki.chiu.micro.common.rpc.config.HttpGroupConfig
+wiki.chiu.micro.common.rpc.storage.ObjectStorageAutoConfiguration
+wiki.chiu.micro.common.scheduling.config.TaskLockAutoConfiguration
+wiki.chiu.micro.common.web.FunctionalWebValidationAutoConfiguration

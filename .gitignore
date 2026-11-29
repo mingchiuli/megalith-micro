@@ -1,5 +1,7 @@
 .gradle
 */bin
+/libs/java/*/bin/
+/libs/java/*/.factorypath
 */build
 build
 */.factorypath

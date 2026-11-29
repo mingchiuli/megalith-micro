@@ -23,6 +23,7 @@ base64.workspace = true
 url.workspace = true
 futures-util.workspace = true
 anyhow.workspace = true
+async-trait = "0.1.89"
 jiff = "1.0"
 uuid = { version = "1", features = ["v4", "serde"] }
 lapin = "4.12.3"

@@ -53,10 +53,10 @@ Rust toolchain, Bun runtime, or source tree in a production image.
 | Java application | `micro-base-java` | GraalVM native user and blog domains |
 | Rust applications | `micro-gateway-rs`, `micro-sync-rs`, `micro-search-rs`, `micro-auth-rs`, `micro-exhibit-rs` | Gateway, collaboration, search projections, authorization and presentation |
 | Frontend | `micro-frontend-ts` | Vue SSR, hydration, and embedded static assets |
-| Java service contracts | `api-base-java` | Typed HTTP interfaces and RPC models |
-| Shared Java | `common-*-java` | Contract, RPC, web, auth, observability, messaging, scheduling, outbox, export, shared layering rules |
+| Shared Java | `common-contract-java`, `common-arch-java`, `common-native-hints-java` | Shared contracts, architecture tests, and native hints |
 | Cache | `cache-java` | Caffeine L1, Redis L2, and distributed eviction |
 
+Keep deployable applications at the root and shared libraries in `libs/java/` and `libs/rust/`.
 The frontend is an independent Bun workspace outside Gradle and Cargo. Dependency versions belong
 in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reintroduce a Bun
 `catalog`, because Dependabot's `bun` ecosystem skips `catalog:` references.
@@ -87,7 +87,7 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
 6. **Ports and adapters.** Core Java code uses `domain`, `application.model`,
    `application.port.in`, `application.port.out`, `application.service`, `adapter.in.*`,
    `adapter.out.*`, and `config`. `domain` and `application` are framework-free and never name
-   another service's `api-*` contract; services carry no Spring annotations and are declared as
+   service HTTP contracts; services carry no Spring annotations and are declared as
    beans in `config`, which is the only place that knows every implementation. Adapters may use
    frameworks, but never depend on `config` or on the opposite adapter direction. `common-arch-java`
    defines these rules once and every application's layering test runs them. A paged use case
@@ -144,15 +144,14 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
     Inbound adapters call `RoomManager` rather than the concrete store. `micro-search-rs` keeps article
     projections in `domain`, query and rebuild orchestration in `application`, and HTTP, Redis,
     Meilisearch, and RabbitMQ in `adapter`. Declare Rust modules in same-name `.rs` files.
-    Shared OTLP providers and W3C header propagation live in `crates/otel-rs`. `micro-gateway-rs` remains a
+    Shared OTLP providers and W3C header propagation live in `libs/rust/otel-rs`. `micro-gateway-rs` remains a
     transport-oriented edge service: authentication belongs to `client`, no-I/O forwarding rules
     belong to `proxy`, and handlers/middleware coordinate them without an artificial domain layer.
-15. **Common module packages.** Shared infrastructure modules use dedicated roots under
-    `wiki.chiu.micro.common`, so `common-messaging-java` owns `wiki.chiu.micro.common.messaging`,
-    `common-scheduling-java` owns `wiki.chiu.micro.common.scheduling`, and `common-outbox-java` owns
-    `wiki.chiu.micro.common.outbox`. `common-outbox-java` mirrors the application layout with `domain`,
-    `application`, `adapter.in.actuator`, `adapter.out.persistence.repository`, and `config`.
-    `common-auth-web-java` uses `wiki.chiu.micro.common.auth.web`. `common-contract-java` groups contracts
+15. **Common packages.** `micro-base-java` owns the `web`, `auth.web`, `rpc`, `observability`,
+    `export`, `messaging`, `scheduling`, and `outbox` packages under `wiki.chiu.micro.common`.
+    Register their auto-configurations in the base application's `AutoConfiguration.imports`.
+    The outbox package retains its domain, application, adapters, and configuration.
+    `common-contract-java` groups contracts
     directly under `wiki.chiu.micro.common` by kind, one package per kind: `result` for response
     envelopes, `error` for error codes, `exception` for the runtime exception types that carry
     them, `message` for outbox payloads, `model` for cross-service projections, `enums` for shared
@@ -172,7 +171,7 @@ outbox inserts. The base migration addresses the four findings below. The MariaD
 | --- | --- |
 | [RoleServiceImpl.saveOrUpdate](micro-base-java/src/main/java/wiki/chiu/micro/user/application/service/RoleServiceImpl.java) → [RoleWrapper](micro-base-java/src/main/java/wiki/chiu/micro/user/adapter/out/persistence/RoleWrapper.java) | A rename prepares the old and new role codes for eviction. The update matches only the role ID. Concurrent renames can omit the actual previous code from the later outbox event and leave its navigation cache stale. Include the expected old code in the write condition. |
 | [MenuServiceImpl.delete](micro-base-java/src/main/java/wiki/chiu/micro/user/application/service/MenuServiceImpl.java) and [RoleDataPermissionServiceImpl.saveDataPermissions](micro-base-java/src/main/java/wiki/chiu/micro/user/application/service/RoleDataPermissionServiceImpl.java) | Menu deletion checks for children before the write. Permission replacement checks that the role exists before the write. Concurrent child creation or role deletion can leave orphan rows under the repository's entity mappings. The corresponding parent references are scalar IDs without mapped foreign keys. |
-| [OutboxStoreAdapter.status](common-outbox-java/src/main/java/wiki/chiu/micro/common/outbox/adapter/out/persistence/OutboxStoreAdapter.java) | Separate READY and PAUSED counts can both return zero if a paused event resumes between reads. Blog index maintenance uses both counts to decide whether the outbox is empty. Compute them in one aggregate query or one repeatable-read snapshot. |
+| [OutboxStoreAdapter.status](micro-base-java/src/main/java/wiki/chiu/micro/common/outbox/adapter/out/persistence/OutboxStoreAdapter.java) | Separate READY and PAUSED counts can both return zero if a paused event resumes between reads. Blog index maintenance uses both counts to decide whether the outbox is empty. Compute them in one aggregate query or one repeatable-read snapshot. |
 | [UserIdentityWrapper](micro-base-java/src/main/java/wiki/chiu/micro/user/adapter/out/persistence/UserIdentityWrapper.java) | Lock and unlock counters increment before commit. A rollback leaves the metrics counting changes that never committed. Record successful transitions after commit. |
 
 ## Code Style
@@ -193,12 +192,14 @@ outbox inserts. The base migration addresses the four findings below. The MariaD
 - In user profile edits, a missing or empty password means to keep the existing password.
 - A Java source file's physical directory must match its declared package in both `src/main/java`
   and `src/test/java`; Gradle may compile mismatches, but JDTLS reports them as errors.
-- RPC models are records in `api-*`; preserve established hand-written builders such as
+- Base RPC records live alongside their interfaces in each domain’s `adapter.in.http.contract`
+  package. Preserve established hand-written builders such as
   `AuthorityRpcVo.builder()`.
 - Nullability uses `org.jspecify` `@NonNull`. Jackson is Jackson 3's `tools.jackson.databind.JsonMapper`,
   not `com.fasterxml.jackson`.
 - Server WebMVC is functional: use `*Handler` with `RouterFunctions`, keep internal routes under
-  `/inner/...`, and declare Java service contracts in `api-*` with `@GetExchange`/`@PostExchange`.
+  `/inner/...`, and have base internal handlers implement the annotated interfaces in
+  `adapter.in.http.contract`.
   The Rust search service owns its contract. Its Java clients declare their HTTP interfaces and
   payload records under `adapter.out.http.search`. Keep client
   paths such as `/role/authorizations` aligned with server routes such as `/inner/role/authorizations`.

@@ -9,10 +9,10 @@
 | 旧模块 | 候选实现 | 核对内容 |
 | --- | --- | --- |
 | `micro-user`、`micro-blog` | `micro-base-java` | 保留两套 Java 包、路由、数据表、事务和 outbox 生产者标识。base 注册的出站 HTTP 客户端为 auth、search 和 OSS。 |
-| `api-user`、`api-blog`、`api-auth` | `api-base-java`、`crates/api-rs`、base 的 auth 出站客户端 | Java 接口和记录、Rust 服务间请求与响应、内部路径和可信身份头。 |
+| `api-user`、`api-blog`、`api-auth` | `micro-base-java` 各域的 `adapter.in.http.contract`、`libs/rust/api-rs`、base 的 auth 出站客户端 | Java 接口和记录、Rust 服务间请求与响应、内部路径和可信身份头。 |
 | `micro-auth` | `micro-auth-rs` | 显式接管原 Spring Security 过滤器提供的 `POST /login`。网关每个请求仍做一次路由鉴权；验证了旧版与新版双向识别会话并刷新访问 Cookie。 |
 | `micro-exhibit` | `micro-exhibit-rs` | 匿名与作者视图、UTF-16 脱敏区间、一次性阅读码、阅读计数、推荐、文章变更后的缓存失效。 |
-| 旧 Java `cache`（现 `cache-java`） | 项目内 `crates/cache-rs` | auth 的四个方法与 exhibit 的一个方法使用 `#[cache(CONTRACT)]` 属性宏。宏按方法参数的声明顺序生成有类型的缓存键。已用 Java 的 `@Cache` 代理和 Rust 属性宏实测 L2 互读、键追踪、失效及回填。 |
+| 旧 Java `cache`（现 `cache-java`） | 项目内 `libs/rust/cache-rs` | auth 的四个方法与 exhibit 的一个方法使用 `#[cache(CONTRACT)]` 属性宏。宏按方法参数的声明顺序生成有类型的缓存键。已用 Java 的 `@Cache` 代理和 Rust 属性宏实测 L2 互读、键追踪、失效及回填。 |
 
 原始清单包含 660 个文件、2,698 个已声明方法。另有 576 项记录将原 auth、exhibit、cache 生产方法和构造函数定位到 Rust 符号、框架接线或已知差异。清单用于代码审查，行为证据来自下面的测试。[文件清单](baseline-c1d9bb93.tsv) · [Rust 方法对照](rust-methods.tsv)
 

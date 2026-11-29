@@ -10,9 +10,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
-import wiki.chiu.micro.blog.api.BlogHttpService;
-import wiki.chiu.micro.blog.api.vo.BlogPublicationContentRpcVo;
-import wiki.chiu.micro.blog.api.vo.BlogPublicationRpcVo;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogHttpService;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
 import wiki.chiu.micro.blog.application.port.in.BlogQueryService;
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.common.web.ValidatedRequest;

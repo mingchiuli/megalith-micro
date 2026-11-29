@@ -12,27 +12,15 @@ on:
       - 'micro-gateway-rs/**'
       - 'micro-sync-rs/**'
       - 'micro-frontend-ts/**'
-      - 'common-arch-java/**'
-      - 'common-contract-java/**'
-      - 'common-rpc-java/**'
-      - 'common-web-java/**'
-      - 'common-observability-java/**'
-      - 'common-export-java/**'
-      - 'common-outbox-java/**'
-      - 'common-messaging-java/**'
-      - 'common-native-hints-java/**'
-      - 'common-scheduling-java/**'
-      - 'common-auth-web-java/**'
-      - 'api-base-java/**'
+      - 'libs/java/**'
       - 'docs/sql/base/**'
-      - 'cache-java/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle/**'
       - 'gradlew'
       - 'gradlew.bat'
       - 'gradle.properties'
-      - 'crates/**'
+      - 'libs/rust/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'package.json'
@@ -66,6 +54,10 @@ jobs:
       has-java: ${{ steps.detect.outputs.has-java }}
       has-rust: ${{ steps.detect.outputs.has-rust }}
       has-frontend: ${{ steps.detect.outputs.has-frontend }}
+      check-java: ${{ steps.detect.outputs.check-java }}
+      check-rust: ${{ steps.detect.outputs.check-rust }}
+      check-frontend: ${{ steps.detect.outputs.check-frontend }}
+      base-contract: ${{ steps.detect.outputs.base-contract }}
       has-services: ${{ steps.detect.outputs.has-services }}
     steps:
       - name: Checkout
@@ -73,6 +65,7 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: dtolnay/rust-toolchain@stable
       - name: Test workflow scripts
         run: python3 -m scripts.checks scripts
 
@@ -87,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - changes
-    if: ${{ needs.changes.outputs.has-java == 'true' }}
+    if: ${{ needs.changes.outputs.check-java == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -126,20 +119,37 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Check shared Redis scripts
         run: |
-          for script in cache-java/src/main/resources/script/*.lua; do
-            cmp "$script" "crates/cache-rs/script/$(basename "$script")"
+          for script in libs/java/cache-java/src/main/resources/script/*.lua; do
+            cmp "$script" "libs/rust/cache-rs/script/$(basename "$script")"
           done
       - name: Verify Java and Rust cache wire interoperability
         run: ./gradlew :cache-java:integrationTest --tests '*CacheRustInteropIntegrationTest'
         env:
           CACHE_RUST_INTEROP: '1'
 
+  base-contract:
+    name: Rust client against the Java base HTTP routes
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ needs.changes.outputs.base-contract == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          version: '25i-latest'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify authorization and search snapshot contracts
+        run: python3 -m scripts.checks base-contract
+
   quality-rust:
     name: Rust Quality Gate
     runs-on: ubuntu-latest
     needs:
       - changes
-    if: ${{ needs.changes.outputs.has-rust == 'true' }}
+    if: ${{ needs.changes.outputs.check-rust == 'true' }}
     services:
       redis:
         image: redis:8-alpine
@@ -199,7 +209,7 @@ jobs:
           cargo test --locked -p cache-rs --test replicas -- --ignored
           cargo test --locked -p micro-auth-rs --test code_store -- --ignored
           cargo test --locked -p micro-exhibit-rs --test maintenance -- --ignored
-          cargo test --locked -p megalith-messaging --test shutdown -- --ignored
+          cargo test --locked -p megalith-messaging-rs --test shutdown -- --ignored
         env:
           CACHE_TEST_REDIS_URL: redis://127.0.0.1:6379/
           CACHE_TEST_AMQP_URL: amqp://integration:integration@127.0.0.1:5672/search-test
@@ -212,7 +222,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - changes
-    if: ${{ needs.changes.outputs.has-frontend == 'true' }}
+    if: ${{ needs.changes.outputs.check-frontend == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -225,17 +235,27 @@ jobs:
       - name: Verify frontend quality, SSR build, and smoke tests
         run: python3 -m scripts.checks frontend-quality
 
+  quality-gate:
+    runs-on: ubuntu-latest
+    needs: [changes, quality-java, quality-rust, quality-frontend, cache-interop, base-contract]
+    if: ${{ always() }}
+    steps:
+      - name: Require every selected check to pass
+        env:
+          PASSED: >-
+            ${{ needs.changes.result == 'success' &&
+                (needs.changes.outputs.check-java != 'true' || needs.quality-java.result == 'success') &&
+                (needs.changes.outputs.check-rust != 'true' || needs.quality-rust.result == 'success') &&
+                (needs.changes.outputs.check-frontend != 'true' || needs.quality-frontend.result == 'success') &&
+                (needs.changes.outputs.cache-interop != 'true' || needs.cache-interop.result == 'success') &&
+                (needs.changes.outputs.base-contract != 'true' || needs.base-contract.result == 'success') }}
+        run: test "$PASSED" = true
+
   build-java:
     name: Build Java Service
     runs-on: ubuntu-latest
-    needs:
-      - changes
-      - quality-java
-      - cache-interop
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request' &&
-          needs.changes.outputs.has-java == 'true' && needs.quality-java.result == 'success' &&
-          (needs.changes.outputs.cache-interop != 'true' || needs.cache-interop.result == 'success') }}
+    needs: [changes, quality-gate]
+    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-java == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -269,14 +289,8 @@ jobs:
   build-rust:
     name: Build Rust Service
     runs-on: ubuntu-latest
-    needs:
-      - changes
-      - quality-rust
-      - cache-interop
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request' &&
-          needs.changes.outputs.has-rust == 'true' && needs.quality-rust.result == 'success' &&
-          (needs.changes.outputs.cache-interop != 'true' || needs.cache-interop.result == 'success') }}
+    needs: [changes, quality-gate]
+    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -310,14 +324,8 @@ jobs:
   build-frontend:
     name: Build Frontend Service
     runs-on: ubuntu-latest
-    needs:
-      - changes
-      - quality-frontend
-      - cache-interop
-    if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request' &&
-          needs.changes.outputs.has-frontend == 'true' && needs.quality-frontend.result == 'success' &&
-          (needs.changes.outputs.cache-interop != 'true' || needs.cache-interop.result == 'success') }}
+    needs: [changes, quality-gate]
+    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-frontend == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -349,28 +357,27 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - changes
-      - quality-java
-      - quality-rust
-      - quality-frontend
+      - quality-gate
       - build-java
       - build-rust
       - build-frontend
     if: >-
       ${{
-        always() &&
+        !cancelled() &&
         github.event_name != 'pull_request' &&
+        needs.quality-gate.result == 'success' &&
         needs.changes.outputs.has-services == 'true' &&
         (
           needs.changes.outputs.has-java != 'true' ||
-          (needs.quality-java.result == 'success' && needs.build-java.result == 'success')
+          needs.build-java.result == 'success'
         ) &&
         (
           needs.changes.outputs.has-rust != 'true' ||
-          (needs.quality-rust.result == 'success' && needs.build-rust.result == 'success')
+          needs.build-rust.result == 'success'
         ) &&
         (
           needs.changes.outputs.has-frontend != 'true' ||
-          (needs.quality-frontend.result == 'success' && needs.build-frontend.result == 'success')
+          needs.build-frontend.result == 'success'
         )
       }}
     concurrency:

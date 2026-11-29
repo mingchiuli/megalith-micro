@@ -1,5 +1,8 @@
-use super::Search;
 use super::contract::RecommendationFeed;
+use super::{
+    Search,
+    ports::{SearchIndexes, SearchQueues, SearchState},
+};
 use crate::domain;
 use crate::domain::IndexKind;
 use anyhow::{Context, Result, bail};
@@ -56,7 +59,7 @@ fn page(
         restart,
     })
 }
-impl Search {
+impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     async fn cached_first_page(
         &self,
         index: &str,

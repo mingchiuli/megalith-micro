@@ -23,10 +23,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -37,6 +41,8 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.common.auth.web.AuthPrincipalCodec;
+import wiki.chiu.micro.common.outbox.adapter.out.messaging.OutboxEventPublisher;
+import wiki.chiu.micro.common.scheduling.RedisTaskLock;
 import wiki.chiu.micro.common.security.AuthPrincipal;
 import wiki.chiu.micro.common.security.InternalHttpHeaders;
 
@@ -85,8 +91,37 @@ class BlogApplicationStartupIntegrationTest {
             try (var context = new SpringApplicationBuilder(MicroBaseApplication.class)
                 .run(arguments(downstream.port()))) {
                 assertThat(context.getBeansOfType(RestClient.Builder.class)).isNotEmpty();
+                assertThat(context.getBeansOfType(OutboxEventPublisher.class))
+                    .containsOnlyKeys("userOutboxPublisher", "blogOutboxPublisher");
+                assertThat(context.getBean(RedisTaskLock.class).run("startup-test", () -> true)).isTrue();
                 int port = ((WebServerApplicationContext) context).getWebServer().getPort();
                 verifyEndpoints(port, downstream);
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "MICRO_BASE_CONTRACT_PROBE", matches = ".+")
+    void servesTheRustBaseClientContract() throws Exception {
+        try (var downstream = new Downstream()) {
+            var args = new ArrayList<>(List.of(arguments(downstream.port())));
+            args.add("--megalith.blog.maintenance.read-only=true");
+            try (var context = new SpringApplicationBuilder(MicroBaseApplication.class).run(args.toArray(String[]::new))) {
+                new ResourceDatabasePopulator(new ClassPathResource("contracts/base-reader.sql"))
+                    .execute(context.getBean(DataSource.class));
+                int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+                var command = new ProcessBuilder(System.getenv("MICRO_BASE_CONTRACT_PROBE"),
+                    "--include-ignored").inheritIO();
+                command.environment().put("MICRO_BASE_TEST_URL", "http://127.0.0.1:" + port + "/inner");
+                var probe = command.start();
+                try {
+                    assertThat(probe.waitFor(60, TimeUnit.SECONDS)).isTrue();
+                    assertThat(probe.exitValue()).isZero();
+                } finally {
+                    if (probe.isAlive()) {
+                        probe.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+                    }
+                }
             }
         }
     }

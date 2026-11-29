@@ -1,3 +1,4 @@
+use crate::application::{ports::SearchIndexes, rebuild::IndexWriter};
 use crate::config::Settings;
 use crate::domain::IndexKind;
 use anyhow::{Context, Result, bail};
@@ -52,26 +53,15 @@ impl Meili {
         }
         Ok(Some(value))
     }
-    pub async fn get(&self, path: &str) -> Result<Value> {
+    async fn get(&self, path: &str) -> Result<Value> {
         self.send(Method::GET, path, None, None)
             .await?
             .context("missing response")
     }
-    pub async fn post(&self, path: &str, body: Value) -> Result<Value> {
+    async fn post(&self, path: &str, body: Value) -> Result<Value> {
         self.send(Method::POST, path, Some(&body), None)
             .await?
             .context("missing response")
-    }
-    pub async fn doc(&self, index: &str, id: i64) -> Result<Value> {
-        Ok(self
-            .send(
-                Method::GET,
-                &format!("/indexes/{index}/documents/{id}"),
-                None,
-                Some("document_not_found"),
-            )
-            .await?
-            .unwrap_or(Value::Null))
     }
     async fn wait(&self, id: u64) -> Result<()> {
         tokio::time::timeout(self.timeout, async {
@@ -92,7 +82,7 @@ impl Meili {
         .await
         .with_context(|| format!("Meilisearch task {id} pending"))?
     }
-    pub async fn task(&self, method: Method, path: &str, body: Value) -> Result<()> {
+    async fn task(&self, method: Method, path: &str, body: Value) -> Result<()> {
         let r = self
             .send(method, path, Some(&body), None)
             .await?
@@ -103,7 +93,41 @@ impl Meili {
         }
         self.wait(uid).await
     }
-    pub async fn swap(&self, stages: &[(String, String)]) -> Result<()> {
+}
+impl SearchIndexes for Meili {
+    async fn ready(&self) -> bool {
+        self.get("/health").await.is_ok()
+    }
+    async fn search(&self, index: &str, query: Value) -> Result<Value> {
+        self.post(&format!("/indexes/{index}/search"), query).await
+    }
+    async fn read_counts(&self, index: &str, ids: &[i64]) -> Result<Vec<Value>> {
+        let body = json!({"ids":ids, "filter":"deleted = false", "limit":ids.len(), "fields":["id","readCount"]});
+        let docs = self
+            .post(&format!("/indexes/{index}/documents/fetch"), body)
+            .await?;
+        Ok(crate::domain::rows(&docs["results"])?.to_vec())
+    }
+    async fn update_read_counts(&self, index: &str, updates: Vec<Value>) -> Result<()> {
+        self.task(
+            Method::PUT,
+            &format!("/indexes/{index}/documents"),
+            updates.into(),
+        )
+        .await
+    }
+    async fn doc(&self, index: &str, id: i64) -> Result<Value> {
+        Ok(self
+            .send(
+                Method::GET,
+                &format!("/indexes/{index}/documents/{id}"),
+                None,
+                Some("document_not_found"),
+            )
+            .await?
+            .unwrap_or(Value::Null))
+    }
+    async fn swap(&self, stages: &[(String, String)]) -> Result<()> {
         let swaps: Vec<_> = stages
             .iter()
             .map(|(live, stage)| json!({"indexes":[live,stage]}))
@@ -112,13 +136,7 @@ impl Meili {
         self.task(Method::POST, "/swap-indexes", swaps.into()).await
     }
 
-    pub async fn document_count(&self, index: &str) -> Result<u64> {
-        self.get(&format!("/indexes/{index}/stats")).await?["numberOfDocuments"]
-            .as_u64()
-            .context("missing index count")
-    }
-
-    pub async fn generation(&self, index: &str) -> Result<String> {
+    async fn generation(&self, index: &str) -> Result<String> {
         self.drain(index).await?;
         Ok(self.get(&format!("/indexes/{index}")).await?["updatedAt"]
             .as_str()
@@ -126,7 +144,7 @@ impl Meili {
             .to_owned())
     }
 
-    pub async fn recommendation_candidates(&self, index: &str) -> Result<Vec<Value>> {
+    async fn recommendation_candidates(&self, index: &str) -> Result<Vec<Value>> {
         let mut rows = Vec::new();
         loop {
             let batch = self
@@ -146,7 +164,7 @@ impl Meili {
         }
     }
 
-    pub async fn drain(&self, index: &str) -> Result<()> {
+    async fn drain(&self, index: &str) -> Result<()> {
         let tasks = self
             .get(&format!(
                 "/tasks?indexUids={index}&statuses=enqueued,processing&limit=1"
@@ -162,7 +180,7 @@ impl Meili {
         }
         Ok(())
     }
-    pub async fn delete_stage(&self, index: &str) -> Result<()> {
+    async fn delete_stage(&self, index: &str) -> Result<()> {
         if let Some(task) = self
             .send(
                 Method::DELETE,
@@ -182,7 +200,7 @@ impl Meili {
         Ok(())
     }
 
-    pub async fn delete_history(&self, index: &str, article: i64, generation: i64) -> Result<()> {
+    async fn delete_history(&self, index: &str, article: i64, generation: i64) -> Result<()> {
         self.task(
             Method::POST,
             &format!("/indexes/{index}/documents/delete"),
@@ -190,8 +208,17 @@ impl Meili {
         )
         .await
     }
+}
 
-    pub async fn write(&self, index: &str, rows: Vec<Value>) -> Result<()> {
+#[async_trait::async_trait]
+impl IndexWriter for Meili {
+    async fn document_count(&self, index: &str) -> Result<u64> {
+        self.get(&format!("/indexes/{index}/stats")).await?["numberOfDocuments"]
+            .as_u64()
+            .context("missing index count")
+    }
+
+    async fn write(&self, index: &str, rows: Vec<Value>) -> Result<()> {
         if !rows.is_empty() {
             self.task(
                 Method::POST,
@@ -202,7 +229,7 @@ impl Meili {
         }
         Ok(())
     }
-    pub async fn configure(&self, kind: IndexKind, name: &str, max: usize) -> Result<()> {
+    async fn configure(&self, kind: IndexKind, name: &str, max: usize) -> Result<()> {
         let path = format!("/indexes/{name}");
         if self
             .send(Method::GET, &path, None, Some("index_not_found"))

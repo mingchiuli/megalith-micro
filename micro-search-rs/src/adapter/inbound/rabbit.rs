@@ -1,7 +1,5 @@
-use crate::{
-    adapter::outbound::broker::{QUEUES, topology},
-    application::Search,
-};
+use super::SearchService;
+use crate::adapter::outbound::broker::{QUEUES, topology};
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
 use lapin::{
@@ -13,7 +11,7 @@ use tracing::{Instrument, error, warn};
 
 use megalith_messaging::republish;
 
-pub async fn supervise(app: Search) {
+pub async fn supervise(app: SearchService) {
     loop {
         if let Err(error) = session(&app).await {
             error!(%error, "RabbitMQ session ended; reconnecting");
@@ -23,7 +21,7 @@ pub async fn supervise(app: Search) {
     }
 }
 
-async fn session(app: &Search) -> Result<()> {
+async fn session(app: &SearchService) -> Result<()> {
     let connection = lapin::Connection::connect(app.cfg.amqp.as_str(), Default::default()).await?;
     let channel = connection.create_channel().await?;
     topology(&channel).await?;
@@ -51,7 +49,7 @@ async fn session(app: &Search) -> Result<()> {
     bail!("RabbitMQ channel disconnected")
 }
 
-async fn consume(app: Search, admin: bool, ch: Channel) -> Result<()> {
+async fn consume(app: SearchService, admin: bool, ch: Channel) -> Result<()> {
     let q = QUEUES[admin as usize].0;
     ch.confirm_select(Default::default()).await?;
     ch.basic_qos(1, Default::default()).await?;

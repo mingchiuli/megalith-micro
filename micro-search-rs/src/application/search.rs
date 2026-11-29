@@ -1,19 +1,16 @@
-use super::Search;
 use super::contract::{AdminQuery, RevisionQuery, SearchPage};
+use super::{
+    Search,
+    ports::{SearchIndexes, SearchQueues, SearchState},
+};
 use crate::domain::IndexKind;
 use crate::domain::{self, HIGHLIGHT};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-impl Search {
+impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     async fn query(&self, kind: IndexKind, query: Value) -> Result<(Vec<Value>, u64)> {
-        let result = self
-            .engine
-            .post(
-                &format!("/indexes/{}/search", self.cfg.index_uid(kind)),
-                query,
-            )
-            .await?;
+        let result = self.engine.search(self.cfg.index_uid(kind), query).await?;
         Ok((
             domain::rows(&result["hits"])?.to_vec(),
             result["totalHits"].as_u64().context("missing totalHits")?,

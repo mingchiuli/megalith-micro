@@ -1,3 +1,4 @@
+use crate::application::ports::SearchState;
 use anyhow::{Result, ensure};
 use redis::{AsyncCommands, Script, aio::ConnectionManager};
 use serde_json::Value;
@@ -12,15 +13,17 @@ impl Store {
             redis::Client::open(url)?.get_connection_manager().await?,
         ))
     }
+}
 
-    pub async fn ready(&self) -> bool {
+impl SearchState for Store {
+    async fn ready(&self) -> bool {
         redis::cmd("PING")
             .query_async::<String>(&mut self.0.clone())
             .await
             .is_ok()
     }
 
-    pub async fn locked<T>(
+    async fn locked<T>(
         &self,
         key: String,
         write_lock: bool,
@@ -75,7 +78,7 @@ impl Store {
         result
     }
 
-    pub async fn snapshot_page(
+    async fn snapshot_page(
         &self,
         index: &str,
         id: Uuid,
@@ -115,12 +118,12 @@ impl Store {
         Ok(Some(rows))
     }
 
-    pub async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>> {
+    async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>> {
         let raw: Option<String> = self.0.clone().get(key).await?;
         Ok(raw.map(|id| id.parse()).transpose()?)
     }
 
-    pub async fn save_snapshot(
+    async fn save_snapshot(
         &self,
         index: &str,
         generation_key: &str,
