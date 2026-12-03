@@ -6,7 +6,7 @@ this file records the implementation constraints that are easy to miss.
 
 ## Toolchain
 
-- Java 25 (GraalVM 25.5 Innovation HotSpot), Spring Boot 4.2.0, Hibernate ORM
+- Java 25 (GraalVM 25.6 Innovation HotSpot), Spring Boot 4.2.0, Hibernate ORM
   enhancer plugin 7.4.17.Final, Redisson 4.8.0, and Caffeine. Runtime dependencies use the
   Spring Boot BOM; the Hibernate plugin version is pinned separately in `build.gradle.kts`.
 - Gradle 9.9.1 Kotlin DSL; the root `build.gradle.kts` configures all Java subprojects.
@@ -19,7 +19,7 @@ this file records the implementation constraints that are easy to miss.
 `JAVA_HOME` must point to a GraalVM HotSpot JDK, not the Espresso JVM. On macOS, for example:
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.5.5.0.3+1.1/Contents/Home
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents/Home
 ```
 
 ## Checks and Commands

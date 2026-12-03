@@ -1,6 +1,6 @@
 # Megalith Micro
 
-[![GraalVM](https://img.shields.io/badge/GraalVM-25.5%20Innovation-f29111.svg)](https://www.graalvm.org/)
+[![GraalVM](https://img.shields.io/badge/GraalVM-25.6%20Innovation-f29111.svg)](https://www.graalvm.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6db33f.svg)](https://spring.io/projects/spring-boot)
 [![Rust](https://img.shields.io/badge/Rust-2024-000000.svg)](https://www.rust-lang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.4-000000.svg?logo=bun&logoColor=white)](https://bun.sh/)
@@ -22,7 +22,7 @@ separate JVM, JRE, Bun installation, build toolchain, or source tree.
 
 | Applications | Technology | Production artifact |
 | --- | --- | --- |
-| `micro-base-java` | Java 25, Spring Boot 4.2.0, GraalVM 25.5 Innovation | GraalVM Native Image executable |
+| `micro-base-java` | Java 25, Spring Boot 4.2.0, GraalVM 25.6 Innovation | GraalVM Native Image executable |
 | `micro-gateway-rs`, `micro-sync-rs`, `micro-search-rs`, `micro-auth-rs`, `micro-exhibit-rs` | Rust 2024, Tokio, Axum | Rust release executable |
 | `micro-frontend-ts` | Bun 1.4, Vue 3.5, Vite 8, SSR | Bun standalone executable with embedded assets |
 
@@ -465,7 +465,7 @@ request loses its response, inspect the Meilisearch swap task and serving indexe
 
 ### Requirements
 
-- GraalVM 25.5.5.0.3 innovation release for JDK 25 using the HotSpot JVM, not the
+- GraalVM 25.6 innovation release for JDK 25 using the HotSpot JVM, not the
   Espresso JVM
 - Gradle 9.9.1 through the included Wrapper
 - Rust stable with 2024 edition support
@@ -475,7 +475,7 @@ request loses its response, inspect the Meilisearch swap task and serving indexe
 Example on macOS:
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.5.5.0.3+1.1/Contents/Home
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents/Home
 ```
 
 ### Checks and Tests

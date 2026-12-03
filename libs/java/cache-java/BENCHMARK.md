@@ -78,7 +78,7 @@ GraalVM HotSpot JDK to run the current source; the versions and measurements abo
 original 2026-08-25 run and have not been remeasured for the current toolchain.
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.5.5.0.3+1.1/Contents/Home
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents/Home
 CACHE_LOCAL_MIDDLEWARE=true \
 CACHE_LOCAL_REDIS_PASSWORD='<redis-password>' \
 CACHE_LOCAL_RABBIT_USERNAME='<rabbit-username>' \
