@@ -72,6 +72,6 @@
     "unplugin-vue-components": "^32.1.0",
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
-    "vize": "0.815.0"
+    "vize": "0.817.0"
   }
 }
