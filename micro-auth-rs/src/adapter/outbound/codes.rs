@@ -86,18 +86,7 @@ impl LoginStore for CodeStore {
             .await?)
     }
     async fn record_visit(&self, ip: &str) -> Result<()> {
-        redis::cmd("EVAL")
-            .arg(include_str!("../../../script/multi-pfadd.lua"))
-            .arg(4)
-            .arg(&[
-                "{visit_record}_day",
-                "{visit_record}_week",
-                "{visit_record}_month",
-                "{visit_record}_year",
-            ])
-            .arg(&[ip; 4])
-            .query_async::<()>(&mut self.redis.clone())
-            .await?;
+        megalith_service_runtime::visits::record(&mut self.redis.clone(), ip).await?;
         Ok(())
     }
 }

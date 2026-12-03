@@ -26,7 +26,6 @@ export interface BlogSys {
   updated: string
   content: string
   readCount?: number
-  recentReadCount?: number
   status: Status
   hasDraft?: boolean
   draftNewer?: boolean

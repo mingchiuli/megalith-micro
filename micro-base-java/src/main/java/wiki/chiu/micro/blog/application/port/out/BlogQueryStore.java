@@ -12,7 +12,7 @@ import wiki.chiu.micro.common.model.BlogSnapshot;
 
 public interface BlogQueryStore {
 
-    List<Long> findIdsAfter(Long afterId, int limit);
+    List<BlogReadCount> findReadCountsByIds(List<Long> ids);
 
     List<BlogReadCount> findReadCountsAfter(long afterId, int limit);
 

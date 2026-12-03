@@ -51,8 +51,8 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
     }
 
     @Override
-    public List<Long> findIdsAfter(Long afterId, int limit) {
-        return blogs.findIdsAfter(afterId, PageRequest.of(0, limit));
+    public List<BlogReadCount> findReadCountsByIds(List<Long> ids) {
+        return blogs.findReadCountsByIds(ids);
     }
 
     @Override

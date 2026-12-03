@@ -56,7 +56,6 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
 
         hints
             .resources()
-            .registerPattern("script/hot-blogs.lua")
             .registerPattern("script/blog-delete-list.lua")
             .registerPattern("script/blog-recycle.lua");
     }

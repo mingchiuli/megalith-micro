@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use megalith_api::client::BaseClient;
 use megalith_service_runtime::tasks::BackgroundTasks;
 use megalith_service_runtime::{messaging, settings::Settings, web};
@@ -42,7 +42,7 @@ fn main() -> Result<()> {
                 },
             ),
         };
-        let event_store = store.clone();
+        let event_store = store;
         let event_blogs = blogs.clone();
         let consumer = messaging::consume(
             s.amqp()?,
@@ -64,50 +64,6 @@ fn main() -> Result<()> {
                 }
             },
         );
-        let batch = s.parse("megalith.blog.existence-index.batch-size")?;
-        ensure!(
-            (1..=1000).contains(&batch),
-            "invalid existence index batch size"
-        );
-        let delay = s.duration(
-            "megalith.blog.existence-index.reconcile-delay",
-            Duration::from_secs(30),
-        )?;
-        let initial = s.delay(
-            "megalith.blog.existence-index.initial-delay",
-            Duration::ZERO,
-        )?;
-        let maintenance = store.clone();
-        let catalog = blogs.base.clone();
-        let rebuild = tokio::spawn(async move {
-            tokio::time::sleep(initial).await;
-            loop {
-                if let Err(error) = maintenance.rebuild(&catalog, batch).await {
-                    tracing::warn!(%error,"existence rebuild failed");
-                }
-                tokio::time::sleep(delay).await;
-            }
-        });
-        let statistics = store;
-        let rollover = tokio::spawn(async move {
-            use chrono::{Local, TimeZone};
-            loop {
-                let now = Local::now();
-                let Some(midnight) = now
-                    .date_naive()
-                    .succ_opt()
-                    .and_then(|d| d.and_hms_opt(0, 0, 0))
-                    .and_then(|d| Local.from_local_datetime(&d).earliest())
-                else {
-                    tokio::time::sleep(Duration::from_secs(3600)).await;
-                    continue;
-                };
-                tokio::time::sleep((midnight - now).to_std().unwrap_or_default()).await;
-                if let Err(error) = statistics.rollover().await {
-                    tracing::warn!(%error,"visit rollover failed");
-                }
-            }
-        });
         let health = blogs.cache;
         let result = web::serve(
             port,
@@ -116,9 +72,7 @@ fn main() -> Result<()> {
             consumer.readiness(),
         )
         .await;
-        rebuild.abort();
-        rollover.abort();
-        let _ = tokio::join!(consumer.shutdown(), tasks.shutdown(), rebuild, rollover);
+        tokio::join!(consumer.shutdown(), tasks.shutdown());
         if let Some(cache) = std::sync::Arc::into_inner(health) {
             cache.shutdown().await?;
         }

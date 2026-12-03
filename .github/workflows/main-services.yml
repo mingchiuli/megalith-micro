@@ -208,6 +208,7 @@ jobs:
         run: |
           cargo test --locked -p cache-rs --test replicas -- --ignored
           cargo test --locked -p micro-auth-rs --test code_store -- --ignored
+          cargo test --locked -p megalith-service-runtime-rs visits_deduplicate_and_expire_without_a_rollover_job -- --ignored
           cargo test --locked -p micro-exhibit-rs --test maintenance -- --ignored
           cargo test --locked -p megalith-messaging-rs --test shutdown -- --ignored
         env:

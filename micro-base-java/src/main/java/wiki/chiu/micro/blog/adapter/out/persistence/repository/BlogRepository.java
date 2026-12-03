@@ -15,15 +15,11 @@ import wiki.chiu.micro.blog.application.model.BlogReadCount;
 
 public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonNull Long> {
 
-    record BlogId(Long id) {
-    }
-
-    List<BlogId> findProjectedByIdGreaterThanOrderByIdAsc(Long afterId, Pageable pageable);
-
-    default List<Long> findIdsAfter(Long afterId, Pageable pageable) {
-        return findProjectedByIdGreaterThanOrderByIdAsc(afterId, pageable).stream()
-            .map(BlogId::id).toList();
-    }
+    @Query("""
+        SELECT new wiki.chiu.micro.blog.application.model.BlogReadCount(b.id, COALESCE(b.readCount, 0L))
+        FROM BlogEntity b WHERE b.id IN :ids
+        """)
+    List<BlogReadCount> findReadCountsByIds(@Param("ids") List<Long> ids);
 
     @Modifying
     @Query(

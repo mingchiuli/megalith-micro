@@ -35,7 +35,6 @@ public final class BlogViewConvertor {
             .title(blog.title())
             .description(blog.description())
             .readCount(blog.readCount())
-            .recentReadCount(blog.recentReadCount())
             .status(blog.status())
             .link(blog.link())
             .created(blog.created())

@@ -527,6 +527,11 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     .await?;
     let projected = f.await_doc(&f.public, 1, "revision", 2.into()).await?;
     assert_eq!(projected["readCount"], 150);
+    publish(ch, true, admin_row(1)).await?;
+    f.await_doc(&f.admin, 1, "adminRevision", 8.into()).await?;
+    let query = json!({"userId":42,"allData":false,"page":1,"pageSize":5,"draftOnly":true,"keywords":"草稿"});
+    let page = f.post("/inner/blog/admin/search", query.clone()).await?;
+    assert_eq!(page["content"][0]["readCount"], 150);
     publish(
         ch,
         false,
@@ -548,6 +553,9 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     .await?;
     let removed = f.await_doc(&f.public, 1, "revision", 3.into()).await?;
     assert!(removed.get("title").is_none());
+    let page = f.post("/inner/blog/admin/search", query).await?;
+    assert_eq!(page["content"][0]["id"], 1);
+    assert!(page["content"][0]["readCount"].is_null());
     Ok(())
 }
 

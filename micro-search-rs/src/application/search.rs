@@ -7,6 +7,7 @@ use crate::domain::IndexKind;
 use crate::domain::{self, HIGHLIGHT};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     async fn query(&self, kind: IndexKind, query: Value) -> Result<(Vec<Value>, u64)> {
@@ -72,10 +73,37 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             "filter": filters, "attributesToSearchOn": fields, "sort": ["createdMillis:desc", "id:asc"]
         });
         let (hits, total) = self.query(IndexKind::Admin, params).await?;
-        let content = hits
+        let mut content = hits
             .iter()
             .map(|doc| domain::admin_read(doc, draft))
             .collect::<Vec<_>>();
+        // Visit synchronization updates the public index, not the admin content snapshot.
+        let ids: Vec<_> = content
+            .iter()
+            .filter(|doc| !doc["publishedRevisionId"].is_null())
+            .filter_map(|doc| doc["id"].as_i64())
+            .collect();
+        if !ids.is_empty() {
+            let counts = match self
+                .engine
+                .read_counts(self.cfg.index_uid(IndexKind::Public), &ids)
+                .await
+            {
+                Ok(rows) => rows
+                    .into_iter()
+                    .filter_map(|row| Some((row["id"].as_i64()?, row["readCount"].as_i64()?)))
+                    .collect::<HashMap<_, _>>(),
+                Err(error) => {
+                    tracing::warn!(%error, "public read counts unavailable; using database fallback");
+                    HashMap::new()
+                }
+            };
+            for doc in &mut content {
+                if !doc["publishedRevisionId"].is_null() {
+                    doc["readCount"] = json!(doc["id"].as_i64().and_then(|id| counts.get(&id)));
+                }
+            }
+        }
         Ok(SearchPage {
             total,
             current_page: q.page,

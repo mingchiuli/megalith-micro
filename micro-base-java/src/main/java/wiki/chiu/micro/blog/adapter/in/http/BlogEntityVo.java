@@ -15,7 +15,6 @@ public record BlogEntityVo(
     String content,
     String link,
     Long readCount,
-    Integer recentReadCount,
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime created,
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime updated,
     Integer status,
@@ -33,7 +32,6 @@ public record BlogEntityVo(
         private String content;
         private String link;
         private Long readCount;
-        private Integer recentReadCount;
         private LocalDateTime created;
         private LocalDateTime updated;
         private Integer status;
@@ -70,11 +68,6 @@ public record BlogEntityVo(
             return this;
         }
 
-        public BlogEntityVoBuilder recentReadCount(Integer recentReadCount) {
-            this.recentReadCount = recentReadCount;
-            return this;
-        }
-
         public BlogEntityVoBuilder created(LocalDateTime created) {
             this.created = created;
             return this;
@@ -108,7 +101,6 @@ public record BlogEntityVo(
                 content,
                 link,
                 readCount,
-                recentReadCount,
                 created,
                 updated,
                 status,

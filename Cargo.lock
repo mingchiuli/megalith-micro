@@ -2195,19 +2195,16 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "cache-rs",
- "chrono",
  "lapin",
  "megalith-api-rs",
  "megalith-otel-rs",
  "megalith-service-runtime-rs",
- "opentelemetry",
  "redis",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "uuid",
 ]
 
 [[package]]

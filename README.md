@@ -62,13 +62,13 @@ the target service. Business services use that principal for identity and permis
 | Resource | Owners / clients | Responsibility |
 | --- | --- | --- |
 | MariaDB | `micro-base` | User and blog domain data, working drafts, immutable revisions, and transactional outbox rows |
-| Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, existence indexes, distributed task locks, and collaboration Streams/state |
+| Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, period visitor counts, distributed task locks, and collaboration Streams/state |
 | RabbitMQ | User/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
 | Meilisearch | `micro-search` | Public, admin and revision search projections |
 | OpenObserve | Local Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
 
 `micro-exhibit` reads article details from `micro-base`, recommendations from `micro-search`, and
-author details from `micro-base`. It also calls `micro-base` for visit counting and existence-index scans. `micro-base`
+author details from `micro-base`. It also calls `micro-base` to increment article views. `micro-base`
 uses `micro-search` for search/list projections and batched read-count updates. Search maintenance
 reads authoritative snapshots from `micro-base`. Auth cache misses fetch user access and role
 authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
@@ -145,7 +145,7 @@ publication boundary. The durable fanout exchanges and consumer queues are:
 | `UserDeletedMessage` | `micro-base` | `micro-base` | Delete the user's blogs and emit the corresponding blog events |
 | `BlogChangedMessage` | `micro-base` | `micro-search` | Update the search index |
 | `BlogAdminIndexMessage` | `micro-base` | `micro-search` | Update admin blog and immutable revision projections |
-| `BlogChangedMessage` | `micro-base` | `micro-exhibit` | Evict published content and maintain existence, read tokens, and weekly counts |
+| `BlogChangedMessage` | `micro-base` | `micro-exhibit` | Evict published content and invalidate obsolete read tokens |
 | `BlogChangedMessage` | `micro-base` | `micro-base` | Retain recycle-bin metadata for operator removals |
 
 Domain writes and outbox entries commit in the same database transaction. The publisher removes
@@ -173,9 +173,24 @@ cumulative counts are synchronized to Meilisearch in batches through idempotent 
 Both ordinary and read-token detail requests resolve the current online publication and read count
 in MariaDB through `micro-base`. Exhibit caches the immutable content and its masking spans together
 by article and revision ID, then applies the reader's permissions and adds the author's details.
-The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and maintains
-the existence bitmap, read tokens, and weekly counts.
-Administration exposes per-article weekly counts. Authorization reads use Caffeine L1 and Redis L2; see the
+The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and
+invalidates obsolete read tokens. The admin list displays cumulative reads, not weekly reads.
+Published articles use the periodically synchronized public search count; missing counts are
+filled in a single MariaDB query for IDs already on the authorized page. A zero is a valid count.
+
+Site visitor counts are distinct from article reads. Auth records unique IPs in Redis HyperLogLogs;
+exhibit reads the current UTC+08:00 day, ISO week, month and year using the same keys. Each bucket
+gets a TTL on first write (2, 8, 32 and 367 days respectively); neither reads nor subsequent writes
+extend it. No service has to be online at midnight. Deploy auth and exhibit together: the new buckets
+start empty. If existing visitor totals must be retained, pause visit writes and verify each old
+counter was reset for the current period before copying it into the corresponding period key and
+setting its TTL. Do not import a counter whose period is unknown. After all old replicas are retired,
+operators can `UNLINK` the legacy fixed keys
+`{visit_record}_day`, `{visit_record}_week`, `{visit_record}_month`, `{visit_record}_year`,
+`statisticsFinishKey`, `hot_read` and the five `blog:existence:v1:` keys (`bitmap`, `ready`,
+`rebuild-lock`, `staging`, `rebuild-touched`). Keep `blog:event-revision:*` for token invalidation.
+
+Authorization reads use Caffeine L1 and Redis L2; see the
 [cache module](libs/java/cache-java/README.md) for key generation, locking, and distributed eviction.
 
 ### Stateless collaboration

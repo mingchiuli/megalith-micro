@@ -174,7 +174,7 @@ call the source directly. See the [attribute definition](../../rust/cache-rs/mac
 For tracked-cache upgrades that change registry semantics, stop replicas using the affected
 contracts and let their maximum L1/L2 TTL expire before starting incompatible replicas. Retire old
 registry keys only after no cached value can outlive them. Preserve unrelated Redis data, including
-tokens, existence indexes, visit counters, and collaboration state.
+tokens, visit counters, and collaboration state.
 
 ## Verification
 

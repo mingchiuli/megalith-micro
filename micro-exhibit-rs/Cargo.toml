@@ -19,9 +19,6 @@ serde_json.workspace = true
 tokio.workspace = true
 redis.workspace = true
 tracing.workspace = true
-uuid = { version = "1", features = ["v4"] }
-chrono = "0.4"
-opentelemetry.workspace = true
 async-trait = "0.1.92"
 
 [dev-dependencies]

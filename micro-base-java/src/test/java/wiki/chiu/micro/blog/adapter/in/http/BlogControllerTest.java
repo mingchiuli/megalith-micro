@@ -365,7 +365,7 @@ class BlogControllerTest {
     @Test
     void getAllBlogsReturnsPage() throws Exception {
         BlogListItem item =
-            new BlogListItem(1L, "t", null, null, null, null, null, null, null, null);
+            new BlogListItem(1L, "t", null, null, null, null, null, null, null, false, false);
         Page<BlogListItem> page =
             new Page<>(List.of(item), 1, 1, 10, true, true, false, 1);
         when(blogService.findAllBlogs(any(), anyLong(), anyList())).thenReturn(page);
@@ -545,17 +545,6 @@ class BlogControllerTest {
             .andExpect(jsonPath("$.msg").value("createStart must not be after createEnd"));
 
         verify(blogService, never()).findAllBlogs(any(), anyLong(), anyList());
-    }
-
-    @Test
-    void internalIdQueryUsesLiteralRoute() throws Exception {
-        when(blogInternalHttpHandler.findIdsAfter(any())).thenReturn(ServerResponse.ok().build());
-
-        mockMvc
-            .perform(get("/inner/blog/ids").param("afterId", "0").param("limit", "1000"))
-            .andExpect(status().isOk());
-
-        verify(blogInternalHttpHandler).findIdsAfter(any());
     }
 
     @Test

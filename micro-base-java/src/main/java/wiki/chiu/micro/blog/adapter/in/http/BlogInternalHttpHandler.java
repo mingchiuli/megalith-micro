@@ -2,9 +2,6 @@ package wiki.chiu.micro.blog.adapter.in.http;
 
 import static wiki.chiu.micro.common.web.FunctionalWeb.ok;
 import static wiki.chiu.micro.common.web.FunctionalWeb.pathVariable;
-import static wiki.chiu.micro.common.web.FunctionalWeb.requiredParam;
-
-import java.util.List;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -55,21 +52,9 @@ public class BlogInternalHttpHandler implements BlogHttpService {
         return Result.success(BlogViewConvertor.toPublicationContentRpc(version));
     }
 
-    public ServerResponse findIdsAfter(ServerRequest request) {
-        Long afterId = v.nonNegative(requiredParam(request, "afterId", Long::valueOf), "afterId");
-        Integer limit =
-            v.range(requiredParam(request, "limit", Integer::valueOf), 1, 1000, "limit");
-        return ok(findIdsAfter(afterId, limit));
-    }
-
     public ServerResponse setReadCount(ServerRequest request) {
         Long blogId = v.positive(pathVariable(request, "blogId", Long::valueOf), "blogId");
         return ok(setReadCount(blogId));
-    }
-
-    @Override
-    public Result<List<Long>> findIdsAfter(Long afterId, Integer limit) {
-        return Result.success(() -> blogQueryService.findIdsAfter(afterId, limit));
     }
 
     @Override

@@ -52,7 +52,6 @@ public final class SearchRpcConvertor {
                             blog.content(),
                             blog.link(),
                             blog.readCount(),
-                            0,
                             blog.created(),
                             blog.updated(),
                             blog.status(),

@@ -322,8 +322,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
 
     <el-table-column :label="t('admin.readStats')" align="center" min-width="180">
       <template #default="scope">
-        <div>{{ t('blog.totalReadCount', { count: scope.row.readCount }) }}</div>
-        <div>{{ t('blog.weeklyReadCount', { count: scope.row.recentReadCount }) }}</div>
+        <div>{{ t('blog.totalReadCount', { count: scope.row.readCount ?? '—' }) }}</div>
       </template>
     </el-table-column>
 

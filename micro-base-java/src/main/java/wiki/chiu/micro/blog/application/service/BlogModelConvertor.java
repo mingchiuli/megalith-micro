@@ -107,15 +107,14 @@ public final class BlogModelConvertor {
                 .toList());
     }
 
-    public static BlogListItem withRecentReadCount(BlogListItem item, int recentReadCount) {
+    public static BlogListItem withReadCount(BlogListItem item, Long readCount) {
         return new BlogListItem(
             item.id(),
             item.title(),
             item.description(),
             item.content(),
             item.link(),
-            item.readCount(),
-            recentReadCount,
+            readCount,
             item.created(),
             item.updated(),
             item.status(),

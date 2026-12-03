@@ -16,17 +16,7 @@ public class Const {
 
     public static final String PASSWORD_KEY = "password_failures:";
 
-    public static final String DAY_VISIT = "{visit_record}_day";
-
-    public static final String WEEK_VISIT = "{visit_record}_week";
-
-    public static final String MONTH_VISIT = "{visit_record}_month";
-
-    public static final String YEAR_VISIT = "{visit_record}_year";
-
     public static final String A_WEEK = "604899";
-
-    public static final String HOT_READ = "hot_read";
 
     public static final String QUERY_DELETED = "del_blog_user:";
 

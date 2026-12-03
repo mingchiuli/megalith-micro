@@ -1,7 +1,6 @@
 package wiki.chiu.micro.blog.adapter.out.redis;
 
 import static wiki.chiu.micro.common.constant.Const.A_WEEK;
-import static wiki.chiu.micro.common.constant.Const.HOT_READ;
 import static wiki.chiu.micro.common.constant.Const.QUERY_DELETED;
 import static wiki.chiu.micro.common.constant.Const.READ_TOKEN;
 import static wiki.chiu.micro.common.constant.Const.RECYCLE_EVENT_PREFIX;
@@ -12,11 +11,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -40,7 +36,6 @@ public class RedisBlogRuntimeStore implements BlogRuntimeStore {
     private final StringRedisTemplate redis;
     private final ResourceLoader resources;
     private final JsonMapper jsonMapper;
-    private String hotBlogsScript;
     private String listDeleteScript;
     private String recycleScript;
 
@@ -53,24 +48,8 @@ public class RedisBlogRuntimeStore implements BlogRuntimeStore {
 
     @PostConstruct
     void loadScripts() throws IOException {
-        hotBlogsScript = readScript("hot-blogs.lua");
         listDeleteScript = readScript("blog-delete-list.lua");
         recycleScript = readScript("blog-recycle.lua");
-    }
-
-    @Override
-    @SuppressWarnings("unchecked")
-    public Map<Long, Integer> readCounts(List<Long> blogIds) {
-        List<String> result =
-            redis.execute(
-                RedisScript.of(hotBlogsScript, List.class),
-                Collections.singletonList(HOT_READ),
-                jsonMapper.writeValueAsString(blogIds.stream().map(String::valueOf).toList()));
-        Map<Long, Integer> counts = new HashMap<>();
-        for (int i = 0; i < result.size(); i += 2) {
-            counts.put(Long.valueOf(result.get(i)), Integer.valueOf(result.get(i + 1)));
-        }
-        return counts;
     }
 
     @Override

@@ -202,13 +202,6 @@ impl BaseClient {
             .await
             .map(|_| ())
     }
-    pub async fn blog_ids(&self, after: i64, limit: i64) -> Result<Vec<i64>, RpcError> {
-        required(
-            self.request(Method::GET, "/blog/ids")
-                .query(&[("afterId", after), ("limit", limit)]),
-        )
-        .await
-    }
     pub async fn index_status(&self) -> Result<BlogIndexSourceStatus, RpcError> {
         required(self.request(Method::GET, "/blog/index/status")).await
     }

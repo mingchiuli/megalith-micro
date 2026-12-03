@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
 import wiki.chiu.micro.blog.application.model.BlogDraft;
@@ -17,6 +18,7 @@ import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogQuery;
+import wiki.chiu.micro.blog.application.model.BlogReadCount;
 import wiki.chiu.micro.blog.application.model.BlogSearchQuery;
 import wiki.chiu.micro.blog.application.model.BlogSearchSelection;
 import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
@@ -309,13 +311,18 @@ public class BlogServiceImpl implements BlogService {
                     userId,
                     dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL)));
         Page<BlogListItem> result = blogSearch.searchAdmin(searchQuery);
-        List<Long> ids = result.content().stream().map(BlogListItem::id).toList();
-        Map<Long, Integer> recent = ids.isEmpty() ? Map.of() : runtimeStore.readCounts(ids);
+        List<Long> missing = result.content().stream()
+            .filter(item -> item.readCount() == null).map(BlogListItem::id).distinct().toList();
+        if (missing.isEmpty()) {
+            return result;
+        }
+        Map<Long, Long> counts = blogs.findReadCountsByIds(missing).stream()
+            .collect(Collectors.toMap(BlogReadCount::blogId, BlogReadCount::readCount));
         return result.withContent(
             result.content().stream()
-                .map(
-                    item ->
-                        BlogModelConvertor.withRecentReadCount(item, recent.getOrDefault(item.id(), 0)))
+                .map(item -> item.readCount() == null
+                    ? BlogModelConvertor.withReadCount(item, counts.get(item.id()))
+                    : item)
                 .toList());
     }
 

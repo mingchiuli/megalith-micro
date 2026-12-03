@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +19,7 @@ import wiki.chiu.micro.blog.application.model.BlogDownloadQuery;
 import wiki.chiu.micro.blog.application.model.BlogExportPage;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogQuery;
+import wiki.chiu.micro.blog.application.model.BlogReadCount;
 import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringWriter;
@@ -46,17 +46,31 @@ class BlogSearchReadbackTest {
         mock(BlogAuthoringWriter.class));
 
     @Test
-    void adminListIsServedFromEsAndOnlyDecoratedWithRecentCounts() {
+    void adminListUsesIndexedCountsWithoutDatabaseOrRedisReads() {
         when(search.searchAdmin(any())).thenReturn(adminPage(3L, 2L, 1L));
-        when(runtime.readCounts(List.of(3L, 2L, 1L))).thenReturn(Map.of(3L, 9));
 
         var result = service.findAllBlogs(new BlogQuery(1, 10, "", null, null, null), 42L, List.of());
 
         assertThat(result.content()).extracting(value -> value.id()).containsExactly(3L, 2L, 1L);
-        assertThat(result.content().getFirst().recentReadCount()).isEqualTo(9);
+        assertThat(result.content().getFirst().readCount()).isZero();
         assertThat(result.totalElements()).isEqualTo(3);
         verify(search).searchAdmin(any());
-        verifyNoInteractions(blogs);
+        verifyNoInteractions(blogs, runtime);
+    }
+
+    @Test
+    void fillsOnlyMissingCountsWithoutChangingPageOrderOrReplacingIndexedZero() {
+        var page = adminPage(3L, 2L, 1L);
+        when(search.searchAdmin(any())).thenReturn(page.withContent(page.content().stream()
+            .map(item -> item.id() == 2L ? item : BlogModelConvertor.withReadCount(item, null))
+            .toList()));
+        when(blogs.findReadCountsByIds(List.of(3L, 1L))).thenReturn(List.of(new BlogReadCount(1L, 9L)));
+
+        var result = service.findAllBlogs(new BlogQuery(1, 10, "", null, null, null), 42L, List.of());
+
+        assertThat(result.content()).extracting(BlogListItem::readCount).containsExactly(null, 0L, 9L);
+        verify(blogs).findReadCountsByIds(List.of(3L, 1L));
+        verifyNoInteractions(runtime);
     }
 
     @Test
@@ -103,11 +117,10 @@ class BlogSearchReadbackTest {
                             "description",
                             "content",
                             "",
-                            3L,
-                            0,
+                            0L,
                             date,
                             date,
-                            0))
+                            0, false, false))
                 .toList(),
             (long) ids.length,
             1,

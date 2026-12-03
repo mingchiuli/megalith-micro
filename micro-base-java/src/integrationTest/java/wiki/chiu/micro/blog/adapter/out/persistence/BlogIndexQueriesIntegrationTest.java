@@ -142,11 +142,11 @@ class BlogIndexQueriesIntegrationTest {
                     context.getBean(BlogRevisionSensitiveContentRepository.class));
 
             SqlCapture.clear();
-            assertThat(adapter.findIdsAfter(0L, 1)).containsExactly(ids.getFirst());
+            assertThat(adapter.findReadCountsByIds(ids)).containsExactlyInAnyOrder(
+                new BlogReadCount(ids.getFirst(), 7), new BlogReadCount(ids.getLast(), 0));
             assertThat(SqlCapture.statements()).hasSize(1);
             assertThat(SqlCapture.statements().getFirst().split(" from ")[0])
-                .contains(".id").doesNotContain("user_id", "read_count");
-            assertThat(adapter.findIdsAfter(ids.getFirst(), 500)).containsExactly(ids.getLast());
+                .contains(".id", "read_count").doesNotContain("user_id");
             assertThat(adapter.findReadCountsAfter(0, 1))
                 .containsExactly(new BlogReadCount(ids.get(0), 7));
             assertThat(adapter.findReadCountsAfter(ids.get(0), 500))

@@ -54,7 +54,6 @@ const blog = (status: Status): BlogSys => ({
   updated: '2026-10-28 12:00:00',
   content: 'Content',
   readCount: 1,
-  recentReadCount: 1,
   status,
   hasDraft: false,
   draftNewer: false,
