@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import * as ElIcons from '@element-plus/icons-vue'
+import type { Component } from 'vue'
 import type { PageAdapter } from '@/type/entity'
 
 const mocks = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), DOWNLOAD: vi.fn(), push: vi.fn() }))
@@ -32,7 +33,7 @@ const emptyPage: PageAdapter<never> = {
   pageNumber: 1
 }
 
-const mountView = async (component: typeof UsersView) => {
+const mountView = async (component: Component) => {
   const wrapper = mount(component, {
     global: { plugins: [createPinia(), ElementPlus], components: { ...ElIcons } }
   })
