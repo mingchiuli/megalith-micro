@@ -31,8 +31,11 @@ checks and images. Manual dispatch uses the explicitly requested services.
 Python 3.9+ is required on the Actions runner and the SSH deployment host. The
 deployment preparation step passes the standalone Python source through the
 existing SSH action, so the host needs no checkout or third-party Python packages.
-The application container images do not need Python. The SSH user's working directory must contain
-the deployment Compose files, and the user must have permission to run Docker and Compose.
+The application container images do not need Python. Production deployment changes to `/root/megalith/apps` before running Compose. Keep both
+`docker-compose.yml` and `docker-compose.infrastructure.yml` and their referenced env files there.
+The runner uses `WIREGUARD_CONFIG` to reach `HOST:PORT` over the tunnel, then authenticates as
+`USERNAME` with `DEPLOY_SSH_KEY`. Configure `DEPLOY_SSH_FINGERPRINT` with the server's trusted
+SHA256 SSH host-key fingerprint. The SSH user needs access to the deploy directory and Docker.
 
 Workflow inputs and credentials are passed through environment variables. Build
 tools run as argument lists, and any failed command stops its step. Deployments

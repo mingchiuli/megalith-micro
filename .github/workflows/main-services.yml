@@ -408,10 +408,13 @@ jobs:
         with:
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
-          password: ${{ secrets.PASSWORD }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_SSH_FINGERPRINT }}
           port: ${{ secrets.PORT }}
           command_timeout: 75m
-          script: ${{ steps.deploy-script.outputs.script }}
+          script: |
+            cd /root/megalith/apps || exit 1
+            ${{ steps.deploy-script.outputs.script }}
 
       - name: Disconnect WireGuard
         if: ${{ always() }}
