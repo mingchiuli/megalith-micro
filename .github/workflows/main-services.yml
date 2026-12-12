@@ -323,7 +323,7 @@ jobs:
           context: .
           file: ${{ matrix.directory }}/Dockerfile
           push: true
-          tags: mingchiuli/megalith-${{ matrix.service }}:latest
+          tags: mingchiuli/megalith-${{ matrix.directory }}:latest
 
   build-frontend:
     name: Build Frontend Service

@@ -12,20 +12,13 @@ from pathlib import Path
 from typing import cast
 
 from .common import entrypoint, run, write_outputs
+from .deploy import RUST_MODULES, SERVICE_ORDER
 
 JAVA_MODULES = {"micro-base": "micro-base-java"}
 JAVA_SERVICES = tuple(JAVA_MODULES)
-RUST_MODULES = {
-    "micro-auth": "micro-auth-rs",
-    "micro-exhibit": "micro-exhibit-rs",
-    "micro-search": "micro-search-rs",
-    "micro-sync-rs": "micro-sync-rs",
-    "micro-gateway-rs": "micro-gateway-rs",
-}
 RUST_SERVICES = tuple(RUST_MODULES)
 BACKEND_MODULES = JAVA_MODULES | RUST_MODULES
 FRONTEND = "megalith-frontend"
-SERVICE_ORDER = (*JAVA_SERVICES, *RUST_SERVICES, FRONTEND)
 JAVA_CHECK_ONLY_LIBS = ("libs/java/cache-java/", "libs/java/common-arch-java/")
 RUST_DIRECTORIES = ("libs/rust/", *(directory + "/" for directory in RUST_MODULES.values()))
 RUST_FILES = {"Cargo.toml", "Cargo.lock", ".dockerignore"}

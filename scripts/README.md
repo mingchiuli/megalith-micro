@@ -31,23 +31,66 @@ checks and images. Manual dispatch uses the explicitly requested services.
 Python 3.9+ is required on the Actions runner and the SSH deployment host. The
 deployment preparation step passes the standalone Python source through the
 existing SSH action, so the host needs no checkout or third-party Python packages.
-The application container images do not need Python. Production deployment changes to `/root/megalith/apps` before running Compose. Keep both
-`docker-compose.yml` and `docker-compose.infrastructure.yml` and their referenced env files there.
-The runner uses `WIREGUARD_CONFIG` to reach `HOST:PORT` over the tunnel, then authenticates as
-`USERNAME` with `DEPLOY_SSH_KEY`. Configure `DEPLOY_SSH_FINGERPRINT` with the server's trusted
-SHA256 SSH host-key fingerprint. The SSH user needs access to the deploy directory and Docker.
+The application container images do not need Python.
+
+## Production deployment
+
+The runner installs `wireguard-tools` and passes the `WIREGUARD_CONFIG` secret to `wg-quick`.
+The WireGuard endpoint is distinct from `HOST:PORT`, the SSH destination inside the tunnel.
+Use `USERNAME` and `DEPLOY_SSH_KEY` for SSH and set `DEPLOY_SSH_FINGERPRINT` to the trusted
+SHA256 **server host key** fingerprint. The runner does not rewrite addresses or use wstunnel.
+
+The SSH action changes to `/root/megalith/apps` before running Compose. Provision the following
+on the host, not in Git:
+
+- `docker-compose.yml` for the frontend and five backend services, and
+  `docker-compose.infrastructure.yml` for `micro-gateway-rs` only.
+- The deployment `.env` with `MEGALITH_INFRA_HOST` set to the infrastructure peer's private
+  address, plus the files referenced by `env_file`. Do not log rendered Compose credentials.
+- A shared Docker network for the applications, gateway and independently managed nginx.
+  Deployments use `--no-deps`; they do not start services on the infrastructure peer.
 
 Workflow inputs and credentials are passed through environment variables. Build
 tools run as argument lists, and any failed command stops its step. Deployments
 remain sequential, wait for container health, and remove temporary Compose
 overrides even when a deployment fails.
 
-For the first Meilisearch deployment, a host can stage `megalith-ops/sync_search.py` and
-`megalith-ops/search-cutover.pending` beside its Compose files. When deploying `micro-search`,
-the deployment step pulls the release image, runs the staged synchronizer in maintenance mode
-and clears the marker after the index swap and service checks succeed. The synchronizer starts OpenObserve and the new search consumers,
-which process any queued blog changes before the rebuild. Select `all` in the first workflow dispatch so every exporter picks up the
-OpenObserve settings.
+Rust image tags follow the module directory, not the Compose DNS name. For example dispatch
+`micro-search` to build `mingchiuli/megalith-micro-search-rs:latest`. Keep `micro-auth`,
+`micro-exhibit` and `micro-search` as the service names in Compose and application URLs.
+
+## Search maintenance
+
+Stage `scripts/sync_search.py` on the VPS as `megalith-ops/sync_search.py` beside the Compose
+files. Run it without flags first. It reads the rendered `micro-search` environment, queries
+RabbitMQ's management HTTP API over WireGuard on port `15672` and checks all ten search queues.
+Use a monitoring account with access to the configured vhost via `RABBITMQ_MONITOR_USER`
+and `RABBITMQ_MONITOR_PASSWORD` in the process environment. Otherwise the script uses the
+application's RabbitMQ credentials, which must have management read access. Missing counters,
+authentication errors or unreachable queues stop the procedure; do not assume empty queues.
+
+Only set `megalith-ops/search-cutover.pending` for an intentional maintenance window.
+On `micro-search` deployment the synchronizer checks the remote OpenObserve `/healthz`
+before stopping writes, then starts only local application containers. It drains events and
+checks the three indexes before resuming consumers and writers. A failed run leaves the marker
+in place; inspect the maintenance state and index swap before retrying.
+
+## Router cutover checklist
+
+Keep router Compose files, HAProxy configuration and peer addresses outside this repository.
+
+- [ ] Check WireGuard routing from the application containers. If switching the router to WSS,
+  verify a fresh handshake and bidirectional traffic before retiring the direct path.
+- [ ] Configure dnsmasq so only VPN clients resolve the monitoring hostname to the **application
+  host's** tunnel address. Check HTTPS access through nginx and denial outside the VPN.
+- [ ] Configure HAProxy on the router for MariaDB (`3306`), Redis (`6379`), RabbitMQ (`5672`),
+  Meilisearch (`7700`) and OpenObserve (`5080`). Limit access to the application peer and verify
+  LAN/WAN isolation. Restrict management traffic (`15672`) to GET requests for the search queues.
+- [ ] From the application network, verify authenticated connections, the expected database and
+  gateway route targets, search indexes and telemetry delivery. Roll out services in stages and
+  check VPS memory, swap and request latency before increasing load.
+
+## Pull request checks
 
 Pull requests use their base/head merge base for change selection, falling back to all services when
 commits are unavailable. PRs run quality checks only; image publication and deployment jobs reject

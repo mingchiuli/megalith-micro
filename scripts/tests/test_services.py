@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scripts import services
+from scripts import deploy, services
 
 
 class ServiceSelectionTest(unittest.TestCase):
@@ -81,6 +81,20 @@ class ServiceSelectionTest(unittest.TestCase):
             [{"service": "micro-search", "directory": "micro-search-rs"}],
             json.loads(outputs["rust-services"]),
         )
+
+    def test_rust_image_and_entrypoint_use_module_suffix_but_dns_name_is_stable(self) -> None:
+        workflow = Path(".github/workflows/main-services.yml").read_text()
+        self.assertIn("tags: mingchiuli/megalith-${{ matrix.directory }}:latest", workflow)
+        matrix = services.service_outputs(services.SERVICE_ORDER)["rust-services"]
+        for item in json.loads(matrix):
+            service, module = item["service"], item["directory"]
+            with self.subTest(service=service):
+                self.assertTrue(module.endswith("-rs"))
+                image, override = deploy.compose_override(service, "test")
+                self.assertEqual(f"mingchiuli/megalith-{module}:latest", image)
+                self.assertEqual(image, override["services"][service]["image"])
+                dockerfile = Path(module, "Dockerfile").read_text()
+                self.assertIn(f'CMD ["/app/{module}"]', dockerfile)
 
     def test_pr_cannot_enter_any_publish_or_deploy_job(self) -> None:
         workflow = Path(".github/workflows/main-services.yml").read_text()

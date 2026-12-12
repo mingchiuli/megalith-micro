@@ -17,15 +17,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
-SERVICE_ORDER = (
-    "micro-base",
-    "micro-auth",
-    "micro-exhibit",
-    "micro-search",
-    "micro-sync-rs",
-    "micro-gateway-rs",
-    "megalith-frontend",
-)
+# Compose DNS names stay stable; Rust images use the crate directory name.
+RUST_MODULES = {
+    "micro-auth": "micro-auth-rs",
+    "micro-exhibit": "micro-exhibit-rs",
+    "micro-search": "micro-search-rs",
+    "micro-sync-rs": "micro-sync-rs",
+    "micro-gateway-rs": "micro-gateway-rs",
+}
+SERVICE_ORDER = ("micro-base", *RUST_MODULES, "megalith-frontend")
 HEALTH_FORMAT = (
     '{{if and (eq .State.Status "running") .State.Health}}'
     "{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
@@ -67,7 +67,7 @@ def compose_override(service: str, version: str) -> tuple[str, ComposeOverride]:
     image = (
         "mingchiuli/megalith-frontend:latest"
         if service == "megalith-frontend"
-        else (f"mingchiuli/megalith-{service}:latest")
+        else f"mingchiuli/megalith-{RUST_MODULES.get(service, service)}:latest"
     )
     config: ServiceConfig = {"image": image}
     if service == "megalith-frontend":

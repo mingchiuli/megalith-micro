@@ -14,10 +14,10 @@ FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
-COPY --from=builder /usr/src/app/target/release/micro-search-rs /app/micro-search
+COPY --from=builder /usr/src/app/target/release/micro-search-rs /app/micro-search-rs
 # The existing Compose probe uses the previous Buildpacks health-check path.
 RUN mkdir -p /layers/paketo-buildpacks_health-checker/thc/bin \
-    && ln -s /app/micro-search /layers/paketo-buildpacks_health-checker/thc/bin/thc
-HEALTHCHECK CMD ["/app/micro-search", "health"]
+    && ln -s /app/micro-search-rs /layers/paketo-buildpacks_health-checker/thc/bin/thc
+HEALTHCHECK CMD ["/app/micro-search-rs", "health"]
 EXPOSE 8085
-CMD ["/app/micro-search"]
+CMD ["/app/micro-search-rs"]

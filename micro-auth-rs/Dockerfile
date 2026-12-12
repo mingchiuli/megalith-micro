@@ -18,10 +18,10 @@ FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
-COPY --from=builder /tmp/micro-auth-rs /app/micro-auth
+COPY --from=builder /tmp/micro-auth-rs /app/micro-auth-rs
 # The existing Compose probe uses the previous Buildpacks health-check path.
 RUN mkdir -p /layers/paketo-buildpacks_health-checker/thc/bin \
-    && ln -s /app/micro-auth /layers/paketo-buildpacks_health-checker/thc/bin/thc
-HEALTHCHECK CMD ["/app/micro-auth", "health"]
+    && ln -s /app/micro-auth-rs /layers/paketo-buildpacks_health-checker/thc/bin/thc
+HEALTHCHECK CMD ["/app/micro-auth-rs", "health"]
 EXPOSE 8081
-CMD ["/app/micro-auth"]
+CMD ["/app/micro-auth-rs"]

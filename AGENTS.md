@@ -10,9 +10,9 @@ this file records the implementation constraints that are easy to miss.
   enhancer plugin 7.4.17.Final, Redisson 4.8.0, and Caffeine. Runtime dependencies use the
   Spring Boot BOM; the Hibernate plugin version is pinned separately in `build.gradle.kts`.
 - Gradle 9.9.1 Kotlin DSL; the root `build.gradle.kts` configures all Java subprojects.
-- Java module directories and Gradle subprojects use the `-java` suffix. Rust 2024 service and shared
-  library directories and Cargo packages use `-rs`. The frontend directory and Bun package use
-  `-ts`. Compose service names, image tags, and published Maven coordinates use their release names.
+- Java module directories and Gradle subprojects use the `-java` suffix. Rust 2024 directories,
+  Cargo packages, image names and executable names use `-rs`. The frontend directory and Bun
+  package use `-ts`. Do not infer Compose service names or Maven coordinates from these suffixes.
 - Bun 1.4.5, Vue 3, and Vite for the standalone `micro-frontend-ts` service; `tsrs` with the
   Vize content mapper checks TypeScript and Vue types. The frontend Docker builder uses Bun 1.4.5.
 
@@ -25,6 +25,7 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents
 ## Checks and Commands
 
 ```bash
+python3 -m scripts.checks scripts
 ./gradlew build
 ./gradlew :micro-base-java:test
 # Separate Testcontainers suites; requires Docker, not included in build/check.
@@ -54,12 +55,29 @@ Rust toolchain, Bun runtime, or source tree in a production image.
 | Rust applications | `micro-gateway-rs`, `micro-sync-rs`, `micro-search-rs`, `micro-auth-rs`, `micro-exhibit-rs` | Gateway, collaboration, search projections, authorization and presentation |
 | Frontend | `micro-frontend-ts` | Vue SSR, hydration, and embedded static assets |
 | Shared Java | `common-contract-java`, `common-arch-java`, `common-native-hints-java` | Shared contracts, architecture tests, and native hints |
-| Cache | `cache-java` | Caffeine L1, Redis L2, and distributed eviction |
+| Cache | `cache-rs`, `cache-java` | Moka or Caffeine L1, Redis L2, and distributed eviction |
 
 Keep deployable applications at the root and shared libraries in `libs/java/` and `libs/rust/`.
 The frontend is an independent Bun workspace outside Gradle and Cargo. Dependency versions belong
 in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reintroduce a Bun
 `catalog`, because Dependabot's `bun` ecosystem skips `catalog:` references.
+
+## Deployment boundaries
+
+- Use `scripts/deploy.py` for the Rust module mapping and deployment order. CI builds images
+  from module directories but dispatches and updates Compose services by their stable names.
+  For example, `micro-search-rs` builds `megalith-micro-search-rs` for service `micro-search`.
+  Keep `deploy.py` usable as standalone Python on the SSH host, without a repository checkout.
+- On the application host, only the gateway uses `docker-compose.infrastructure.yml`. Other
+  applications use `docker-compose.yml` and share a Docker network with nginx. Nginx and
+  wstunnel are independent projects. Never start the router's data services as local dependencies.
+- Use host configuration (`MEGALITH_INFRA_HOST`) for remote services and GitHub Actions secrets
+  (`WIREGUARD_CONFIG`, `HOST`, `PORT`) for the runner's tunnel and SSH destination. Do not
+  commit real public or private IPs, peer configurations, credentials or router deployment files.
+  Use `.test` hostnames or documentation addresses for fixtures. Never print rendered secrets.
+- Follow [search maintenance](scripts/README.md#search-maintenance) for index rebuilds. Query
+  remote RabbitMQ via its management API; missing statistics are not empty queues. Check remote
+  OpenObserve on first release. Never retry an ambiguous index swap automatically.
 
 ## Architecture Invariants
 
@@ -73,17 +91,16 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
 3. **Stateless collaboration.** `micro-sync-rs` replicas coordinate through shared Redis Streams and
    state for documents, awareness, snapshots, presence, leases, and compaction. Do not add sticky
    session or room ownership assumptions.
-4. **`@Cache` owns cache keys.** Only `micro-exhibit` and `micro-auth` may annotate business
-   reads with `@Cache`. Data owners publish changes through their transactional outbox. The cache
-   owner consumes those RabbitMQ events and uses `CacheEvictor` for exact L2 eviction and L1
-   invalidation across replicas. Keys are
-   `<namespace>:v<version>:<sha256(canonicalTypedArgs)>` from `CacheKeyFactory`. Cache methods must go
-   through the Spring proxy. Reads are Caffeine L1 then Redis L2; misses execute the method and write
-   both levels with the annotation TTL. Increase the explicit version for incompatible contracts.
-5. **Eviction is exact and broadcast.** `AuthCacheKeys`/`CacheEvictor` use shared
-   `CacheDescriptor` constants, acquire the same distributed key locks as reads, delete exact Redis
-   keys, invalidate local L1, and broadcast through confirmed RabbitMQ fanout or a Redis reliable
-   topic. There are no reflective method lookups in eviction.
+4. **Cache contracts own cache keys.** Only `micro-exhibit` and `micro-auth` annotate business
+   reads with Rust `#[cache]` (Moka L1, Redis L2). Java starter `@Cache` methods must go through
+   the Spring proxy (Caffeine L1, Redis L2). Keep Rust contracts compatible with `CacheKeyFactory`:
+   `<namespace>:v<version>:<sha256(canonicalTypedArgs)>`. Increase the explicit version for
+   incompatible contracts.
+5. **Eviction is exact and broadcast.** Data owners publish changes through their transactional
+   outbox. Cache owners consume those RabbitMQ events. Derive eviction keys from the same
+   descriptors as reads, acquire the same distributed key locks, delete exact Redis keys,
+   invalidate local L1, and broadcast through confirmed RabbitMQ fanout or a Redis reliable
+   topic. Do not use reflective method lookups for eviction.
 6. **Ports and adapters.** Core Java code uses `domain`, `application.model`,
    `application.port.in`, `application.port.out`, `application.service`, `adapter.in.*`,
    `adapter.out.*`, and `config`. `domain` and `application` are framework-free and never name

@@ -38,7 +38,7 @@ separately below so each view remains readable on GitHub.
 flowchart TB
     Browser["Browser<br/>Vue hydration + local drafts"]
     Nginx["nginx"]
-    Frontend["micro-frontend<br/>SSR + static assets"]
+    Frontend["megalith-frontend<br/>SSR + static assets"]
     Gateway["micro-gateway-rs<br/>HTTP / WebSocket proxy"]
     Auth["micro-auth<br/>Authorization + routing"]
     APIs["Business HTTP APIs<br/>micro-base<br/>micro-exhibit<br/>micro-search"]
@@ -65,7 +65,7 @@ the target service. Business services use that principal for identity and permis
 | Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, period visitor counts, distributed task locks, and collaboration Streams/state |
 | RabbitMQ | User/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
 | Meilisearch | `micro-search` | Public, admin and revision search projections |
-| OpenObserve | Local Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
+| OpenObserve | Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
 
 `micro-exhibit` reads article details from `micro-base`, recommendations from `micro-search`, and
 author details from `micro-base`. It also calls `micro-base` to increment article views. `micro-base`
@@ -74,12 +74,19 @@ reads authoritative snapshots from `micro-base`. Auth cache misses fetch user ac
 authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
 Role status, authority codes, and data permissions come from those role authorization snapshots.
 
-### Monitoring
+### Production networking and monitoring
+
+The application host runs nginx, the frontend, the gateway and the business services. They use
+Compose service names on a shared Docker network. The router hosts MariaDB, Redis, RabbitMQ,
+Meilisearch and OpenObserve. The application host's Compose configuration uses
+`MEGALITH_INFRA_HOST` to build the private endpoints for those dependencies over WireGuard.
+Keep actual addresses, peer keys and router configuration outside Git.
 
 ```mermaid
 flowchart LR
-    Services["Local Java / Rust / Bun services"] -->|OTLP| Observe["OpenObserve"]
-    Browser["Local browser"] -->|localhost:5080| Observe
+    Services["Java / Rust / Bun services"] -->|OTLP over WireGuard| Observe["OpenObserve"]
+    Browser["VPN operator"] -->|HTTPS| Nginx["nginx on application host"]
+    Nginx -->|WireGuard| Observe
 ```
 
 All application services export correlated OpenTelemetry traces, metrics, and logs. Browser traffic
@@ -87,23 +94,11 @@ is observed at the gateway; the browser does not export directly to the private 
 Gateway request metrics use the authorized route pattern, with a bounded `unknown` label when the
 auth response omits it.
 
-### Remote administration: WireGuard over WSS
-
-The production Compose configuration binds the OpenObserve UI to the server's WireGuard address
-for remote monitoring and administration.
-
-The project uses [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) to
-address Great Firewall (GFW) interference with cross-border WireGuard UDP connectivity. A
-Dockerized client and server carry WireGuard's encrypted UDP packets over a TLS-protected
-WebSocket connection (WSS), allowing the public connection to use TCP. WireGuard provides VPN
-addressing, peer authentication, and end-to-end encryption; wstunnel provides the transport across
-the filtered network. TCP retransmissions can add latency when packets are lost.
-
-The WSS connection terminates at a dedicated wstunnel listener on TCP `8443`, independently of nginx
-and the application gateway. The client verifies the server's TLS certificate, and the server
-requires a shared access token and restricts forwarding to its local WireGuard listener. Only the
-private subnet is routed through the VPN, where operators can access OpenObserve at
-`http://172.16.0.1:5080`.
+Private DNS should resolve the monitoring hostname to nginx on the application host, not to
+OpenObserve directly. The router can use native WireGuard or carry it over WSS using a separate
+[wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) service. The CI
+runner uses its own native WireGuard peer. A successful handshake alone does not establish that
+the backend services are reachable. See the [router cutover checks](scripts/README.md#router-cutover-checklist).
 
 ### Message and outbox topology
 
@@ -190,8 +185,9 @@ operators can `UNLINK` the legacy fixed keys
 `statisticsFinishKey`, `hot_read` and the five `blog:existence:v1:` keys (`bitmap`, `ready`,
 `rebuild-lock`, `staging`, `rebuild-touched`). Keep `blog:event-revision:*` for token invalidation.
 
-Authorization reads use Caffeine L1 and Redis L2; see the
-[cache module](libs/java/cache-java/README.md) for key generation, locking, and distributed eviction.
+Auth and exhibit use [cache-rs](libs/rust/cache-rs/) with Moka L1 and Redis L2. The
+[Java cache starter](libs/java/cache-java/README.md) uses Caffeine for L1. Both implementations
+share the versioned key format and distributed eviction contract.
 
 ### Stateless collaboration
 
@@ -204,15 +200,15 @@ replica to serve any room without sticky sessions or a dedicated room owner.
 
 ### Deployable Applications
 
-| Application | Responsibility |
-| --- | --- |
-| `micro-gateway-rs` | Streaming HTTP/WebSocket proxy, origin checks, centralized authorization entry point, and dynamic routing |
-| `micro-auth` | JWT, login, route authorization, and authorization snapshot caches |
-| `micro-base` | Users, roles, menus, authorities, data permissions, blog content, versions, recycle bin, and both transactional outboxes |
-| `micro-exhibit` | Content presentation, visit statistics, and presentation state |
-| `micro-search` | Meilisearch full-text search and index event consumption |
-| `micro-sync-rs` | Stateless real-time collaboration backed by YRS CRDT and Redis |
-| `micro-frontend` | Vue 3 SSR, server prefetch, client hydration, and embedded static assets |
+| Module | Compose service / CI input | Responsibility |
+| --- | --- | --- |
+| `micro-gateway-rs` | `micro-gateway-rs` | Streaming HTTP/WebSocket proxy, origin checks, centralized authorization entry point, and dynamic routing |
+| `micro-auth-rs` | `micro-auth` | JWT, login, route authorization, and authorization snapshot caches |
+| `micro-base-java` | `micro-base` | Users, roles, menus, authorities, data permissions, blog content, versions, recycle bin, and both transactional outboxes |
+| `micro-exhibit-rs` | `micro-exhibit` | Content presentation, visit statistics, and presentation state |
+| `micro-search-rs` | `micro-search` | Meilisearch full-text search and index event consumption |
+| `micro-sync-rs` | `micro-sync-rs` | Stateless real-time collaboration backed by YRS CRDT and Redis |
+| `micro-frontend-ts` | `megalith-frontend` | Vue 3 SSR, server prefetch, client hydration, and embedded static assets |
 
 The seven deployable applications live at the repository root. Shared libraries live in
 `libs/java/` and `libs/rust/`. Gradle, Cargo, and Bun use their own root manifests and lockfiles where applicable.
@@ -297,7 +293,8 @@ endpoint select USER or BLOG explicitly. The search source inspects only the BLO
 
 ### Rust application boundaries
 
-`micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
+Rust image names and executable paths use the `-rs` module suffix. Compose service names stay
+stable: `micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
 `micro-exhibit:8083`. Both use the workspace path dependency `libs/rust/cache-rs`, the
 typed contracts in `libs/rust/api-rs`, service wiring in `libs/rust/service-runtime-rs`, and the
 same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
@@ -307,7 +304,7 @@ same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/
 
 `micro-search-rs` runs on Tokio and Axum at port 8085. It owns the search HTTP contract.
 `micro-base` and `micro-exhibit` keep their typed clients in their outbound HTTP adapters.
-The deployment uses `micro-search` as the service name and image suffix. The binary embeds
+The `megalith-micro-search-rs` image serves `micro-search:8085`. The binary embeds
 `micro-search-rs/application.yml`. The Rust services use the `megalith-otel` workspace
 crate in `libs/rust/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
 Compose may supply the existing dotted Spring configuration keys or their uppercase environment
@@ -393,7 +390,7 @@ graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and log
 | `SSR_API_BASE_URL` | `http://127.0.0.1:8088` / `http://micro-gateway-rs:8088` | Gateway used for SSR prefetch |
 | `APP_ORIGIN` | Incoming request origin | Origin forwarded for cookie-authenticated requests |
 | `OTEL_SERVICE_VERSION` | Package version / deployed Git SHA | Frontend release identifier |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://openobserve:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://${MEGALITH_INFRA_HOST}:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
 | `LOG_LEVEL` | `info` | Console and OTLP application log threshold |
 
 See the [SSR architecture](micro-frontend-ts/docs/ssr-architecture.md) for request flow,
@@ -404,8 +401,8 @@ authentication, caching, observability, failure behavior, and deployment details
 - **Single-pass authorization:** the gateway calls `POST /inner/auth/route` once to resolve both
   the target service and trusted principal. Business services use the gateway-injected
   `X-Megalith-Principal` as their identity source.
-- **Two-level caching:** `@Cache` uses explicit versioned namespaces and canonical argument hashes,
-  with Caffeine L1 and Redis L2 storage. Reads and exact eviction share distributed key locks;
+- **Two-level caching:** `#[cache]` in Rust and `@Cache` in Java use explicit versioned namespaces
+  and canonical argument hashes. Reads and exact eviction share distributed key locks;
   invalidations are broadcast to every replica.
 - **Short write transactions:** services perform reads, validation, and input preparation outside
   a transaction. Persistence adapters commit writes and the matching outbox entries in a short
@@ -454,12 +451,13 @@ reject writes in maintenance mode. Visit counting remains available, and the exi
 excludes concurrent read-count synchronization. If a swap response is lost, inspect the Meilisearch task before retrying. A successful swap leaves the previous data under the staging UIDs. Restore consumers and writable replicas only after
 validating all three indexes, including a dataset containing unpublished drafts.
 
-On a single Linux Compose host, run `python3 scripts/sync_search.py` from the deployment directory
-to inspect the source and queues. With the Meilisearch-backed search image configured and available
-locally, `python3 scripts/sync_search.py --apply` recreates the blog and search containers in
-maintenance mode, invokes the rebuild once, checks its counts, and restores consumers before
-writers. The script accepts `--compose` and `--infra` for other Compose filenames. If a rebuild
-request loses its response, inspect the Meilisearch swap task and serving indexes before retrying.
+On the Linux application host, stage `scripts/sync_search.py` as `megalith-ops/sync_search.py`.
+Run `python3 megalith-ops/sync_search.py` from the deployment directory to inspect the local
+source and [remote RabbitMQ queues](scripts/README.md#search-maintenance). With the search image
+available locally, `python3 megalith-ops/sync_search.py --apply` recreates the blog and search
+containers in maintenance mode, invokes the rebuild once, checks its counts, and restores consumers
+before writers. Use `--compose` for a different application Compose filename. If a rebuild request
+loses its response, inspect the Meilisearch swap task and serving indexes before retrying.
 
 ## Build
 
@@ -481,6 +479,7 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents
 ### Checks and Tests
 
 ```bash
+python3 -m scripts.checks scripts
 ./gradlew build
 # Docker is required for these separate Testcontainers suites.
 ./gradlew :micro-base-java:integrationTest :cache-java:integrationTest
@@ -550,9 +549,9 @@ Spring Boot Buildpacks build and publish each Java service as a GraalVM Native I
 The Rust and Bun services use multi-stage Dockerfiles:
 
 ```bash
-docker build -t megalith-micro-auth:latest -f micro-auth-rs/Dockerfile .
-docker build -t megalith-micro-exhibit:latest -f micro-exhibit-rs/Dockerfile .
-docker build -t megalith-micro-search:latest -f micro-search-rs/Dockerfile .
+docker build -t megalith-micro-auth-rs:latest -f micro-auth-rs/Dockerfile .
+docker build -t megalith-micro-exhibit-rs:latest -f micro-exhibit-rs/Dockerfile .
+docker build -t megalith-micro-search-rs:latest -f micro-search-rs/Dockerfile .
 docker build -t megalith-micro-gateway-rs:latest -f micro-gateway-rs/Dockerfile .
 docker build -t megalith-micro-sync-rs:latest -f micro-sync-rs/Dockerfile .
 docker build -t mingchiuli/megalith-frontend:latest -f micro-frontend-ts/Dockerfile .
@@ -562,8 +561,10 @@ CI runs the checks for each language, including Java AOT validation and Redis-ba
 tests, before building release images. Services are published independently and deployed in
 dependency order, with the frontend following the gateway.
 
-GitHub Actions commands live in [`scripts`](scripts/README.md). The runner and
-SSH deployment host require Python 3.9+; application container images do not need Python.
+The [deployment workflow](scripts/README.md#production-deployment) connects over WireGuard
+and uses SSH to run Compose on the application host. The gateway uses the infrastructure
+Compose file; the other six services use the application Compose file. The runner and SSH
+deployment host require Python 3.9+; application container images do not need Python.
 
 ### Development
 

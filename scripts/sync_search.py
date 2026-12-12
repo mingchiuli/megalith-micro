@@ -1,19 +1,23 @@
-"""Rebuild the three search indexes on a single Linux Docker Compose host."""
+"""Rebuild search indexes with local applications and remote infrastructure."""
 
 from __future__ import annotations
 
 import argparse
+import base64
 import fcntl
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from http.client import HTTPResponse
+from dataclasses import dataclass, field
+from http.client import HTTPConnection, HTTPException, HTTPResponse
 from pathlib import Path
 from typing import TypedDict, cast
 from urllib.error import URLError
+from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 HTTP = build_opener(ProxyHandler({}))
@@ -26,7 +30,6 @@ QUEUES = {
 
 class Arguments(argparse.Namespace):
     compose: Path = Path("docker-compose.yml")
-    infra: Path = Path("docker-compose.infrastructure.yml")
     apply: bool = False
     first_release: bool = False
     drain_timeout: int = 300
@@ -100,20 +103,50 @@ def up(compose: Sequence[str], service: str) -> None:
     _ = subprocess.run([*compose, "up", "-d", "--no-deps", "--pull", "never", service], check=True)
 
 
-def queue_counts(broker: str) -> dict[str, tuple[int, int]]:
-    rows = output("docker", "exec", broker, "rabbitmqctl", "-q", "list_queues",
-                  "name", "messages", "consumers").splitlines()
+@dataclass(frozen=True)
+class Broker:
+    host: str
+    vhost: str
+    authorization: str = field(repr=False)
+
+    @classmethod
+    def from_environment(cls, env: dict[str, str]) -> Broker:
+        user = os.environ.get("RABBITMQ_MONITOR_USER")
+        password = os.environ.get("RABBITMQ_MONITOR_PASSWORD")
+        if user is None and password is None:
+            user = env.get("spring.rabbitmq.username")
+            password = env.get("spring.rabbitmq.password")
+        host = env.get("spring.rabbitmq.host")
+        if not host or not user or not password:
+            raise RuntimeError("Missing RabbitMQ host or management credentials")
+        token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
+        return cls(host, env.get("spring.rabbitmq.virtual-host", "/"), "Basic " + token)
+
+
+def queue_counts(broker: Broker) -> dict[str, tuple[int, int]]:
+    # Direct HTTP over WireGuard. Never pass credentials to a shell, proxy or redirect.
+    connection = HTTPConnection(broker.host, 15672, timeout=10)
     queues: dict[str, tuple[int, int]] = {}
-    for row in rows:
-        fields = row.split()
-        if len(fields) == 3 and fields[0] in QUEUES:
-            queues[fields[0]] = (int(fields[1]), int(fields[2]))
-    if set(queues) != QUEUES:
-        raise RuntimeError("Missing search queues: " + ", ".join(sorted(QUEUES - queues.keys())))
+    try:
+        for name in sorted(QUEUES):
+            path = f"/api/queues/{quote(broker.vhost, safe='')}/{name}"
+            connection.request("GET", path, headers={"Authorization": broker.authorization})
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise RuntimeError(f"RabbitMQ queue {name}: HTTP {response.status}")
+                row = json.load(response)
+            messages, consumers = row.get("messages"), row.get("consumers")
+            if (row.get("name") != name or row.get("vhost") != broker.vhost
+                    or type(messages) is not int or messages < 0
+                    or type(consumers) is not int or consumers < 0):
+                raise RuntimeError(f"Missing or invalid RabbitMQ statistics for {name}")
+            queues[name] = messages, consumers
+    finally:
+        connection.close()
     return queues
 
 
-def drain(blog: str, broker: str, timeout: int) -> SourceStatus:
+def drain(blog: str, broker: Broker, timeout: int) -> SourceStatus:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = source_status(blog)
@@ -130,13 +163,20 @@ def drain(blog: str, broker: str, timeout: int) -> SourceStatus:
 
 def synchronize(args: Arguments) -> None:
     base = ["docker", "compose", "-f", str(args.compose.resolve())]
-    infra = ["docker", "compose", "-f", str(args.infra.resolve())]
-    broker = container(infra, "rabbitmq")
+    model = json.loads(output(*base, "config", "--format", "json", "micro-search"))
+    env = model["services"]["micro-search"]["environment"]
+    broker = Broker.from_environment(env)
     blog = wait_ready(base, "micro-base", 8082)
     print("Source:", source_status(blog), flush=True)
     print("Search queues (messages, consumers):", queue_counts(broker), flush=True)
     if not args.apply:
         return
+    if args.first_release:
+        endpoint = urlsplit(env.get("management.opentelemetry.logging.export.otlp.endpoint", ""))
+        if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
+            raise RuntimeError("Missing OpenObserve OTLP endpoint in micro-search")
+        if request(f"{endpoint.scheme}://{endpoint.netloc}/healthz", timeout=5).get("status") != "ok":
+            raise RuntimeError("Remote OpenObserve is not healthy")
     with tempfile.TemporaryDirectory(dir=args.compose.resolve().parent) as temp:
         override = Path(temp) / "maintenance.json"
         _ = override.write_text(json.dumps({"services": {
@@ -147,17 +187,6 @@ def synchronize(args: Arguments) -> None:
         up(maintenance, "micro-base")
         blog = wait_ready(base, "micro-base", 8082)
         if args.first_release:
-            up(infra, "openobserve")
-            observe = address(infra, "openobserve", 5080)
-            for _ in range(60):
-                try:
-                    if request(observe + "/healthz", timeout=3).get("status") == "ok":
-                        break
-                except (URLError, TimeoutError, ConnectionError):
-                    pass
-                time.sleep(1)
-            else:
-                raise RuntimeError("OpenObserve failed to start")
             # Events can accumulate while the legacy search service is offline.
             up(base, "micro-search")
             _ = wait_ready(base, "micro-search", 8085)
@@ -166,7 +195,12 @@ def synchronize(args: Arguments) -> None:
             raise RuntimeError("The blog source must report revisionTotal before the index swap")
         up(maintenance, "micro-search")
         search = wait_ready(base, "micro-search", 8085)
-        if any(consumers or messages for messages, consumers in queue_counts(broker).values()):
+        # RabbitMQ management statistics can lag the consumer shutdown.
+        for _ in range(10):
+            if not any(consumers or messages for messages, consumers in queue_counts(broker).values()):
+                break
+            time.sleep(2)
+        else:
             raise RuntimeError("Search queues must be empty with all consumers stopped")
         # A lost response may follow a successful swap. Never resubmit this POST automatically.
         result = cast(dict[str, list[RebuiltIndex]],
@@ -195,10 +229,9 @@ def synchronize(args: Arguments) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--compose", type=Path, default=Arguments.compose)
-    _ = parser.add_argument("--infra", type=Path, default=Arguments.infra)
     _ = parser.add_argument("--apply", action="store_true", help="enable maintenance and rebuild indexes")
     _ = parser.add_argument("--first-release", action="store_true",
-                        help="start OpenObserve and the new search consumers before draining queued events")
+                        help="check remote OpenObserve and start search consumers before draining events")
     _ = parser.add_argument("--drain-timeout", type=int, default=Arguments.drain_timeout)
     _ = parser.add_argument("--rebuild-timeout", type=int, default=Arguments.rebuild_timeout)
     args = parser.parse_args(namespace=Arguments())
@@ -210,5 +243,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, HTTPException, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

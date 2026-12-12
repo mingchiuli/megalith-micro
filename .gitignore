@@ -23,3 +23,7 @@ target
 
 .claude
 /.secret
+
+# Site-specific router deployment files
+/docs/router/compose.yaml
+/docs/router/haproxy.cfg
