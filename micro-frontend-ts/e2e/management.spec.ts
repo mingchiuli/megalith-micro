@@ -100,11 +100,26 @@ test('user creation, profile edit with an empty password, and deletion', async (
   await remove(page, row)
 })
 
-test('create, edit, and delete one authority route', async ({ page }) => {
-  await login(page, '/sys/authorities')
+test('create a service, bind a route, then remove the route and service', async ({ page }) => {
+  await login(page, '/sys/services')
+  const service = unique()
+  const d = page.getByRole('dialog')
+  await button(page, '新增').click()
+  await d.getByRole('textbox').nth(0).fill(service)
+  await d
+    .getByRole('textbox')
+    .nth(1)
+    .fill(service + '.svc.chiu.wiki')
+  await d.getByRole('spinbutton').fill('9000')
+  await save(page)
+  const serviceRow = page.getByRole('row').filter({ hasText: service })
+  await button(serviceRow, '编辑').click()
+  await d.getByRole('spinbutton').fill('9100')
+  await save(page)
+  await expect(serviceRow).toContainText('9100')
+  await page.goto('/sys/authorities')
   const name = unique()
   await button(page, '新增').click()
-  const d = page.getByRole('dialog')
   await d.getByRole('textbox').nth(0).fill(name)
   await d
     .getByRole('textbox')
@@ -114,7 +129,11 @@ test('create, edit, and delete one authority route', async ({ page }) => {
     .getByRole('textbox')
     .nth(2)
     .fill('/fixture/' + name)
-  for (const [i, option] of ['http', 'GET', 'micro-auth'].entries()) {
+  for (const [i, option] of [
+    'http',
+    'GET',
+    `${service} · ${service}.svc.chiu.wiki:9100`
+  ].entries()) {
     await d.locator('.el-select').nth(i).click()
     await page.getByRole('option', { name: option, exact: true }).click()
   }
@@ -129,6 +148,8 @@ test('create, edit, and delete one authority route', async ({ page }) => {
   await page.reload()
   await expect(row).toContainText(name + ' changed')
   await remove(page, row)
+  await page.goto('/sys/services')
+  await remove(page, serviceRow)
 })
 
 test('create, edit, assign an authority to, and delete a root menu', async ({ page }) => {

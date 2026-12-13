@@ -48,7 +48,6 @@ def prepare(source: str, database: str, target: str, fixture: str, offset: int, 
     query(target, "mysql", f"CREATE DATABASE `{fixture}` CHARACTER SET utf8mb4".encode())
     query(target, fixture, schema + b"\n" + navigation)
     query(target, fixture, f"""
-        UPDATE m_authority SET service_host = '127.0.0.1', service_port = service_port + {offset};
         UPDATE m_authority SET route_pattern = '/public/blog/recommendations'
           WHERE route_pattern = '/public/blog/recommendations/page/*'
           AND NOT EXISTS (SELECT 1 FROM m_authority current_route
@@ -67,12 +66,17 @@ def prepare(source: str, database: str, target: str, fixture: str, offset: int, 
         INSERT INTO m_user_role(user_id,role_id,created,updated) VALUES (1,1,NOW(),NOW()),(2,2,NOW(),NOW());
     """.encode())
     if candidate:
-        migration = Path(__file__).resolve().parents[1] / "docs/sql/base"
-        address = (f"SET @old_user_host='127.0.0.1', @old_user_port={offset + 8086}, "
-                   f"@old_blog_host='127.0.0.1', @old_blog_port={offset + 8082}, "
-                   f"@base_host='127.0.0.1', @base_port={offset + 8082};\n").encode()
-        for operation in ["forward", "rollback", "forward"]:
-            query(target, fixture, address + (migration / f"{operation}.sql").read_bytes())
+        migration = Path(__file__).resolve().parents[1] / "docs/sql"
+        for operation, areas in [("forward", ["base", "services"]), ("rollback", ["services", "base"]),
+                                 ("forward", ["base", "services"])]:
+            for area in areas:
+                query(target, fixture, b"SET @service_admin_role='e2e-admin';\n"
+                      + (migration / area / f"{operation}.sql").read_bytes())
+        query(target, fixture, f"UPDATE m_service SET host='127.0.0.1', port=port+{offset}".encode())
+    else:
+        query(target, fixture, f"""
+            UPDATE m_authority SET service_host='127.0.0.1', service_port=service_port+{offset};
+        """.encode())
 
 
 if __name__ == "__main__":

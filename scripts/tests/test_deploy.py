@@ -6,6 +6,14 @@ from scripts import deploy
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_deployment_leaves_service_discovery_to_host_compose(self) -> None:
+        for service in deploy.SERVICE_ORDER:
+            with self.subTest(service=service):
+                _, override = deploy.compose_override(service, "release")
+                env = override["services"][service].get("environment", {})
+                expected = {"OTEL_SERVICE_VERSION": "release"} if service == "megalith-frontend" else {}
+                self.assertEqual(expected, env)
+
     def test_missing_base_definition_stops_before_image_or_container_changes(self) -> None:
         with patch.object(deploy, "compose_file", return_value="compose.yml"), patch.object(
             deploy, "run", side_effect=subprocess.CalledProcessError(1, "docker")

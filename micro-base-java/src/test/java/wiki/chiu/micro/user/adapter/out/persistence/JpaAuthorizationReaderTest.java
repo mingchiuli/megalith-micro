@@ -196,7 +196,7 @@ class JpaAuthorizationReaderTest {
     }
 
     private AuthorityEntity authority(Long id, String code) {
-        return new AuthorityEntity(id, code, null, null, null, null, null, null, null, null, null, StatusEnum.NORMAL.getCode());
+        return new AuthorityEntity(id, code, null, null, null, null, 5L, null, null, null, StatusEnum.NORMAL.getCode());
     }
 
     private RoleDataPermissionEntity permission(Long roleId, DataPermissionEnum permission) {

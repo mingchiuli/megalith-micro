@@ -186,6 +186,11 @@ export const API_ENDPOINTS = {
   ROLE_ADMIN: ROLE_ADMIN_API,
   MENU_ADMIN: MENU_ADMIN_API,
   AUTHORITY_ADMIN: AUTHORITY_ADMIN_API,
+  SERVICE_ADMIN: {
+    LIST: '/sys/service/list',
+    SAVE: '/sys/service/save',
+    DELETE: (id: number) => `/sys/service/delete/${id}`
+  },
   COLLABORATION: COLLABORATION_API,
   AI: AI_API
 }

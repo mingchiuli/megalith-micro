@@ -34,7 +34,7 @@ WHERE (service_host = @old_user_host AND service_port = @old_user_port)
 ON DUPLICATE KEY UPDATE id = VALUES(id);
 UPDATE m_authority a JOIN m_base_cutover_route old ON a.id = old.id
 SET a.service_host = @base_host, a.service_port = @base_port
-WHERE a.service_host = old.service_host AND a.service_port = old.service_port;
+WHERE BINARY a.service_host = BINARY old.service_host AND a.service_port = old.service_port;
 UPDATE m_menu SET parent_id = NULL WHERE parent_id = 0;
 COMMIT;
 ALTER TABLE m_menu ADD CONSTRAINT fk_menu_parent FOREIGN KEY IF NOT EXISTS (parent_id) REFERENCES m_menu (id);

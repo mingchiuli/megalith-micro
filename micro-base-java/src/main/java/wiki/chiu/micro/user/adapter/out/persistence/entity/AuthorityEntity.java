@@ -21,7 +21,7 @@ import wiki.chiu.micro.common.constant.Const;
 @Table(
     name = Const.AUTHORITY_TABLE,
     uniqueConstraints = {@UniqueConstraint(columnNames = "code")},
-    indexes = {@Index(columnList = "service_host")})
+    indexes = {@Index(name = "idx_authority_service", columnList = "service_id")})
 public class AuthorityEntity {
 
     @Id
@@ -44,11 +44,8 @@ public class AuthorityEntity {
     @Column(name = "route_pattern")
     private String routePattern;
 
-    @Column(name = "service_host")
-    private String serviceHost;
-
-    @Column(name = "service_port")
-    private Integer servicePort;
+    @Column(name = "service_id", nullable = false)
+    private Long serviceId;
 
     @Column(name = "created", updatable = false)
     @CreatedDate
@@ -71,8 +68,7 @@ public class AuthorityEntity {
         String protocol,
         String methodType,
         String routePattern,
-        String serviceHost,
-        Integer servicePort,
+        Long serviceId,
         LocalDateTime created,
         LocalDateTime updated,
         Integer type,
@@ -83,8 +79,7 @@ public class AuthorityEntity {
         this.protocol = protocol;
         this.methodType = methodType;
         this.routePattern = routePattern;
-        this.serviceHost = serviceHost;
-        this.servicePort = servicePort;
+        this.serviceId = serviceId;
         this.created = created;
         this.updated = updated;
         this.type = type;
@@ -122,12 +117,8 @@ public class AuthorityEntity {
         return this.routePattern;
     }
 
-    public String getServiceHost() {
-        return this.serviceHost;
-    }
-
-    public Integer getServicePort() {
-        return this.servicePort;
+    public Long getServiceId() {
+        return serviceId;
     }
 
     public LocalDateTime getCreated() {
@@ -194,8 +185,7 @@ public class AuthorityEntity {
         private String protocol;
         private String methodType;
         private String routePattern;
-        private String serviceHost;
-        private Integer servicePort;
+        private Long serviceId;
         private LocalDateTime created;
         private LocalDateTime updated;
         private Integer type;
@@ -231,13 +221,8 @@ public class AuthorityEntity {
             return this;
         }
 
-        public AuthorityEntityBuilder serviceHost(String serviceHost) {
-            this.serviceHost = serviceHost;
-            return this;
-        }
-
-        public AuthorityEntityBuilder servicePort(Integer servicePort) {
-            this.servicePort = servicePort;
+        public AuthorityEntityBuilder serviceId(Long serviceId) {
+            this.serviceId = serviceId;
             return this;
         }
 
@@ -269,8 +254,7 @@ public class AuthorityEntity {
                 protocol,
                 methodType,
                 routePattern,
-                serviceHost,
-                servicePort,
+                serviceId,
                 created,
                 updated,
                 type,

@@ -8,18 +8,15 @@ import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.user.application.model.AuthorityDraft;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
+import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.port.in.AuthorityService;
 import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorityWriter;
-import wiki.chiu.micro.user.application.port.out.MenuAuthorityReader;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Authority;
-import wiki.chiu.micro.user.domain.MenuAuthority;
 import wiki.chiu.micro.user.domain.Role;
 
 public class AuthorityServiceImpl implements AuthorityService {
-
-    private final MenuAuthorityReader menuAuthorityReader;
 
     private final AuthorityReader authorityRepository;
 
@@ -28,18 +25,16 @@ public class AuthorityServiceImpl implements AuthorityService {
 
     public AuthorityServiceImpl(
         AuthorityReader authorityRepository,
-        MenuAuthorityReader menuAuthorityReader,
         AuthorityWriter menuAuthorityWrapper,
         RoleReader roleRepository) {
         this.authorityRepository = authorityRepository;
-        this.menuAuthorityReader = menuAuthorityReader;
         this.menuAuthorityWrapper = menuAuthorityWrapper;
         this.roleRepository = roleRepository;
     }
 
     @Override
-    public List<Authority> findAllByService() {
-        return authorityRepository.findByStatus(StatusEnum.NORMAL.getCode());
+    public List<ResolvedAuthority> findAllByService() {
+        return authorityRepository.findRoutesByStatus(StatusEnum.NORMAL.getCode());
     }
 
     @Override
@@ -69,10 +64,7 @@ public class AuthorityServiceImpl implements AuthorityService {
 
     @Override
     public AuthorityExport export() {
-        List<Authority> authorities = authorityRepository.findAll();
-        List<MenuAuthority> menuAuthorities = menuAuthorityReader.findAll();
-
-        return new AuthorityExport(authorities, menuAuthorities);
+        return authorityRepository.export();
     }
 
     private List<Long> findAllRoleIds() {

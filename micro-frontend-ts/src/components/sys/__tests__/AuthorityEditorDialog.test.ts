@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { ElFormItem, ElInput, ElOption, ElSelect } from 'element-plus'
+import { ElFormItem, ElOption, ElSelect } from 'element-plus'
 import { AuthStatus, Status } from '@/type/entity'
 import AuthorityEditorDialog from '@/components/sys/AuthorityEditorDialog.vue'
 
@@ -13,7 +13,7 @@ vi.mock('@/utils/permissions', () => ({
 
 enableAutoUnmount(afterEach)
 
-const mountDialog = (serviceHost = '', servicePort = 8081) => {
+const mountDialog = (serviceId?: number) => {
   const form = reactive({
     id: 1,
     code: 'blog-read',
@@ -21,12 +21,15 @@ const mountDialog = (serviceHost = '', servicePort = 8081) => {
     protocol: 'http',
     methodType: 'GET',
     routePattern: '/public/blog/info/*',
-    serviceHost,
-    servicePort,
+    serviceId,
     status: Status.NORMAL,
     type: AuthStatus.NEED_AUTH
   })
-  const props = reactive({ visible: true, form, rules: {} })
+  const services = [
+    { id: 12, name: 'reports', host: 'reports.test', port: 9001 },
+    { id: 34, name: 'sync', host: 'sync.test', port: 9100 }
+  ]
+  const props = reactive({ visible: true, form, rules: {}, services })
   const Host = defineComponent({
     setup: () => () => h(AuthorityEditorDialog, props)
   })
@@ -41,10 +44,10 @@ const mountDialog = (serviceHost = '', servicePort = 8081) => {
     props.visible = visible
     await nextTick()
   }
-  const selectService = async (host: string) => {
-    const select = field('serviceHost').getComponent(ElSelect)
+  const selectService = async (id: number) => {
+    const select = field('serviceId').getComponent(ElSelect)
     await select.get('.el-select__wrapper').trigger('click')
-    const option = select.findAllComponents(ElOption).find((item) => item.props('value') === host)!
+    const option = select.findAllComponents(ElOption).find((item) => item.props('value') === id)!
     await option.trigger('click')
     await flushPromises()
   }
@@ -62,65 +65,28 @@ const mountDialog = (serviceHost = '', servicePort = 8081) => {
 }
 
 describe('authority service selection', () => {
-  it.each([
-    ['micro-base', 8082],
-    ['micro-auth', 8081],
-    ['micro-search', 8085],
-    ['micro-exhibit', 8083],
-    ['micro-sync-rs', 8089]
-  ])('fills the numeric default port for %s', async (host, port) => {
+  it('uses the supplied directory and never offers a per-route port override', async () => {
     const { form, field, selectService } = mountDialog()
 
-    await selectService(host)
-
-    expect(form.serviceHost).toBe(host)
-    expect(form.servicePort).toBe(port)
-    expect(field('servicePort').getComponent(ElInput).props('modelValue')).toBe(port)
+    await selectService(12)
+    expect(form.serviceId).toBe(12)
+    expect(field('servicePort')).toBeUndefined()
     expect(form.protocol).toBe('http')
     expect(form.methodType).toBe('GET')
     expect(form.routePattern).toBe('/public/blog/info/*')
   })
 
-  it.each(['micro-base', 'custom-blog-host'])(
-    'preserves an existing custom port for %s when opening the dialog',
-    async (host) => {
-      const { form, setVisible } = mountDialog(host, 9100)
-      await flushPromises()
-
-      expect(form.serviceHost).toBe(host)
-      expect(form.servicePort).toBe(9100)
-
-      await setVisible(false)
-      Object.assign(form, { serviceHost: 'micro-search', servicePort: 9200 })
-      await setVisible(true)
-      await flushPromises()
-
-      expect(form.serviceHost).toBe('micro-search')
-      expect(form.servicePort).toBe(9200)
-    }
-  )
-
-  it('preserves manual edits until the user selects another service', async () => {
-    const { form, field, setVisible, selectService } = mountDialog('micro-base', 9100)
-    await selectService('micro-auth')
-    expect(form.servicePort).toBe(8081)
-
-    const port = field('servicePort').getComponent(ElInput).get('input')
-    await port.setValue('9300')
-    form.remark = 'Updated remark'
-    await nextTick()
+  it('reflects the next edited route when reopened', async () => {
+    const { form, field, setVisible } = mountDialog(12)
     await setVisible(false)
+    form.serviceId = 34
     await setVisible(true)
-    expect(port.element.value).toBe('9300')
-
-    await selectService('micro-sync-rs')
-    expect(form.servicePort).toBe(8089)
-    expect(port.element.value).toBe('8089')
+    expect(field('serviceId').getComponent(ElSelect).props('modelValue')).toBe(34)
   })
 
   it('emits the selected protocol when saving', async () => {
     const { form, selectProtocol, selectService, wrapper } = mountDialog()
-    await selectService('micro-exhibit')
+    await selectService(34)
     form.protocol = ''
     await selectProtocol('ws')
 
@@ -135,8 +101,7 @@ describe('authority service selection', () => {
       protocol: 'ws',
       methodType: 'GET',
       routePattern: '/public/blog/info/*',
-      serviceHost: 'micro-exhibit',
-      servicePort: 8083,
+      serviceId: 34,
       status: Status.NORMAL,
       type: AuthStatus.NEED_AUTH
     })

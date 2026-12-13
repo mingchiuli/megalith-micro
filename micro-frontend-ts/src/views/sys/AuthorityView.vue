@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { useHttp } from '@/http/http'
-import type { AuthorityForm, AuthoritySys } from '@/type/entity'
+import type { AuthorityForm, AuthoritySys, RouteService } from '@/type/entity'
 import type { FormRules, TableInstance } from 'element-plus'
 import { ButtonAuth, AuthStatus } from '@/type/entity'
 import { downloadSQLData } from '@/utils/download'
@@ -24,6 +24,8 @@ const uploadPercentage = ref(0)
 const showPercentage = ref(false)
 
 const content = ref<AuthoritySys[]>([])
+const services = ref<RouteService[]>([])
+const servicesById = computed(() => new Map(services.value.map((service) => [service.id, service])))
 
 const formRules = computed<FormRules<AuthorityForm>>(() => ({
   code: [
@@ -75,15 +77,12 @@ const formRules = computed<FormRules<AuthorityForm>>(() => ({
       trigger: 'blur'
     }
   ],
-  serviceHost: [
+  serviceId: [
     {
       required: true,
       message: t('validation.select', { field: t('admin.service') }),
       trigger: 'blur'
     }
-  ],
-  servicePort: [
-    { required: true, message: t('validation.enter', { field: t('admin.port') }), trigger: 'blur' }
   ]
 }))
 
@@ -96,8 +95,7 @@ const form = reactive<AuthorityForm>({
   protocol: '',
   methodType: '',
   routePattern: '',
-  serviceHost: '',
-  servicePort: 8081
+  serviceId: undefined
 })
 
 const delBatch = async () => {
@@ -139,7 +137,18 @@ const handleDelete = async (row: AuthoritySys) => {
 
 const handleEdit = async (row: AuthoritySys) => {
   const data = await GET<AuthoritySys>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITY_INFO(row.id))
-  Object.assign(form, data)
+  const { id, code, remark, protocol, methodType, routePattern, serviceId, type, status } = data
+  Object.assign(form, {
+    id,
+    code,
+    remark,
+    protocol,
+    methodType,
+    routePattern,
+    serviceId,
+    type,
+    status
+  })
   dialogVisible.value = true
 }
 
@@ -148,9 +157,14 @@ const handleSelectionChange = (val: AuthoritySys[]) => {
   delBtlStatus.value = val.length === 0
 }
 
-const fetchAuthorities = () => GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES)
-const applyAuthorities = (data: AuthoritySys[]) => {
-  content.value = data
+const fetchAuthorities = () =>
+  Promise.all([
+    GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES),
+    GET<RouteService[]>(API_ENDPOINTS.SERVICE_ADMIN.LIST)
+  ])
+const applyAuthorities = ([rows, directory]: [AuthoritySys[], RouteService[]]) => {
+  content.value = rows
+  services.value = directory
 }
 
 const queryAuthorities = async () => {
@@ -182,8 +196,7 @@ const clearForm = () => {
   form.type = 0
   form.protocol = ''
   form.methodType = ''
-  form.serviceHost = ''
-  form.servicePort = 8081
+  form.serviceId = undefined
   form.routePattern = ''
 }
 
@@ -255,13 +268,12 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
       prop="routePattern"
       min-width="300"
     />
-    <el-table-column
-      :label="t('admin.service')"
-      align="center"
-      prop="serviceHost"
-      min-width="250"
-    />
-    <el-table-column :label="t('admin.port')" align="center" prop="servicePort" min-width="100" />
+    <!-- @vue-generic {AuthoritySys} -->
+    <el-table-column :label="t('admin.service')" align="center" min-width="230">
+      <template #default="{ row }">
+        {{ servicesById.get(row.serviceId)?.name ?? `${t('common.unknown')} #${row.serviceId}` }}
+      </template>
+    </el-table-column>
 
     <el-table-column :label="t('admin.remark')" min-width="300" align="center" prop="remark" />
 
@@ -322,6 +334,7 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
   <AuthorityEditorDialog
     v-model:visible="dialogVisible"
     :form="form"
+    :services="services"
     :rules="formRules"
     @close="handleClose"
     @save="submitForm"

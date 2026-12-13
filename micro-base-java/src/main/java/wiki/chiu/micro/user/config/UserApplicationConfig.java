@@ -12,6 +12,7 @@ import wiki.chiu.micro.user.application.port.in.RegistrationService;
 import wiki.chiu.micro.user.application.port.in.RoleDataPermissionService;
 import wiki.chiu.micro.user.application.port.in.RoleMenuService;
 import wiki.chiu.micro.user.application.port.in.RoleService;
+import wiki.chiu.micro.user.application.port.in.ServiceDirectory;
 import wiki.chiu.micro.user.application.port.in.UserAssetService;
 import wiki.chiu.micro.user.application.port.in.UserExportService;
 import wiki.chiu.micro.user.application.port.in.UserIdentityService;
@@ -30,6 +31,7 @@ import wiki.chiu.micro.user.application.port.out.RoleMenuReader;
 import wiki.chiu.micro.user.application.port.out.RoleMenuWriter;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.application.port.out.RoleWriter;
+import wiki.chiu.micro.user.application.port.out.ServiceStore;
 import wiki.chiu.micro.user.application.port.out.UserAssetStorage;
 import wiki.chiu.micro.user.application.port.out.UserIdentityWriter;
 import wiki.chiu.micro.user.application.port.out.UserReader;
@@ -43,6 +45,7 @@ import wiki.chiu.micro.user.application.service.RoleCodeLookup;
 import wiki.chiu.micro.user.application.service.RoleDataPermissionServiceImpl;
 import wiki.chiu.micro.user.application.service.RoleMenuServiceImpl;
 import wiki.chiu.micro.user.application.service.RoleServiceImpl;
+import wiki.chiu.micro.user.application.service.ServiceDirectoryImpl;
 import wiki.chiu.micro.user.application.service.UserAssetServiceImpl;
 import wiki.chiu.micro.user.application.service.UserDraftPersister;
 import wiki.chiu.micro.user.application.service.UserExportServiceImpl;
@@ -60,10 +63,14 @@ public class UserApplicationConfig {
     @Bean
     AuthorityService authorityService(
         AuthorityReader authorities,
-        MenuAuthorityReader menuAuthorities,
         AuthorityWriter authorityWriter,
         RoleReader roles) {
-        return new AuthorityServiceImpl(authorities, menuAuthorities, authorityWriter, roles);
+        return new AuthorityServiceImpl(authorities, authorityWriter, roles);
+    }
+
+    @Bean
+    ServiceDirectory serviceDirectory(ServiceStore services) {
+        return new ServiceDirectoryImpl(services);
     }
 
     @Bean

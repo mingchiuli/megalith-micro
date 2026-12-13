@@ -72,7 +72,7 @@ test('public recommendations continue from a cursor and the search and article f
   }
 })
 
-test('users and roles accept an explicit page jump and a new route accepts a custom service port', async ({
+test('users and roles accept an explicit page jump and authority targets come from the directory', async ({
   page
 }) => {
   test.setTimeout(90000)
@@ -121,9 +121,9 @@ test('users and roles accept an explicit page jump and a new route accepts a cus
   await page.goto('/sys/authorities')
   await page.getByRole('button', { name: '新增', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  const port = dialog.getByLabel(/^(Port|端口)$/i)
-  await port.fill('18082')
-  await expect(port).toHaveValue('18082')
+  await expect(dialog.getByLabel(/^(Port|请求端口)$/i)).toHaveCount(0)
+  await dialog.locator('.el-select').last().click()
+  await expect(page.getByRole('option', { name: /micro-base/ })).toBeVisible()
   await dialog.locator('.el-dialog__headerbtn').click()
   await expect(dialog).toBeHidden()
 })

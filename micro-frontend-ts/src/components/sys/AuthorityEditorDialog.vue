@@ -1,12 +1,19 @@
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from 'element-plus'
-import { AuthStatus, ButtonAuth, Status, type AuthorityForm } from '@/type/entity'
+import {
+  AuthStatus,
+  ButtonAuth,
+  Status,
+  type AuthorityForm,
+  type RouteService
+} from '@/type/entity'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   visible: boolean
   form: AuthorityForm
+  services: RouteService[]
   rules: FormRules<AuthorityForm>
 }>()
 const emit = defineEmits<{
@@ -17,18 +24,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const formRef = ref<FormInstance>()
 const formModel = reactive(props.form)
-const services = [
-  { host: 'micro-base', port: 8082 },
-  { host: 'micro-auth', port: 8081 },
-  { host: 'micro-search', port: 8085 },
-  { host: 'micro-exhibit', port: 8083 },
-  { host: 'micro-sync-rs', port: 8089 }
-]
-
-const handleServiceChange = (host: string) => {
-  const service = services.find((service) => service.host === host)
-  if (service) formModel.servicePort = service.port
-}
 
 const submit = async () => {
   const valid = await formRef.value?.validate().catch(() => false)
@@ -66,22 +61,15 @@ const submit = async () => {
       <el-form-item :label="t('admin.routePattern')" label-width="100px" prop="routePattern">
         <el-input v-model="formModel.routePattern" maxlength="50" />
       </el-form-item>
-      <el-form-item :label="t('admin.service')" label-width="100px" prop="serviceHost">
-        <el-select
-          v-model="formModel.serviceHost"
-          style="width: 100%"
-          @change="handleServiceChange"
-        >
+      <el-form-item :label="t('admin.service')" label-width="100px" prop="serviceId">
+        <el-select v-model="formModel.serviceId" filterable style="width: 100%">
           <el-option
             v-for="service in services"
-            :key="service.host"
-            :label="service.host"
-            :value="service.host"
+            :key="service.id"
+            :label="`${service.name} · ${service.host}:${service.port}`"
+            :value="service.id"
           />
         </el-select>
-      </el-form-item>
-      <el-form-item :label="t('admin.port')" label-width="100px" prop="servicePort">
-        <el-input v-model="formModel.servicePort" maxlength="50" />
       </el-form-item>
       <el-form-item :label="t('common.status')" label-width="100px" prop="status">
         <el-radio-group v-model="formModel.status">

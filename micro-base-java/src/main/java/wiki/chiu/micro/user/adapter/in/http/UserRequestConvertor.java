@@ -11,6 +11,7 @@ import wiki.chiu.micro.user.application.model.MenuDraft;
 import wiki.chiu.micro.user.application.model.RegistrationDraft;
 import wiki.chiu.micro.user.application.model.RoleDraft;
 import wiki.chiu.micro.user.application.model.UserDraft;
+import wiki.chiu.micro.user.domain.RouteService;
 
 public final class UserRequestConvertor {
 
@@ -93,6 +94,18 @@ public final class UserRequestConvertor {
         return req;
     }
 
+    public static RouteService toRouteService(ServerRequest request) throws Exception {
+        RouteServiceReq req = request.body(RouteServiceReq.class);
+        if (req.id() != null) {
+            v.positive(req.id(), "id");
+        }
+        String name = v.notBlank(req.name(), "name").strip();
+        v.maxLength(name, 100, "name");
+        String host = v.notBlank(req.host(), "host").strip();
+        v.range(v.notNull(req.port(), "port"), 1, 65535, "port");
+        return new RouteService(req.id(), name, host, req.port());
+    }
+
     public static AuthorityEntityReq toAuthorityEntityReq(ServerRequest request) throws Exception {
         AuthorityEntityReq req = request.body(AuthorityEntityReq.class);
 
@@ -104,9 +117,7 @@ public final class UserRequestConvertor {
         v.notBlank(req.methodType(), "methodType");
         v.notBlank(req.routePattern(), "routePattern");
         validateRoutePattern(req.routePattern());
-        v.notBlank(req.serviceHost(), "serviceHost");
-        v.notNull(req.servicePort(), "servicePort");
-        v.range(req.servicePort(), 1, 65535, "servicePort");
+        v.positive(req.serviceId(), "serviceId");
         v.notNull(req.type(), "type");
         v.range(req.type(), 0, 1, "type");
         v.notNull(req.status(), "status");
@@ -190,8 +201,7 @@ public final class UserRequestConvertor {
             req.protocol(),
             req.methodType(),
             req.routePattern(),
-            req.serviceHost(),
-            req.servicePort(),
+            req.serviceId(),
             req.type(),
             req.status());
     }

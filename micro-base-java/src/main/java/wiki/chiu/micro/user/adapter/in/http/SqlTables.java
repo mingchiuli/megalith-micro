@@ -17,6 +17,7 @@ import wiki.chiu.micro.user.domain.Menu;
 import wiki.chiu.micro.user.domain.RoleDataPermission;
 import wiki.chiu.micro.user.domain.Role;
 import wiki.chiu.micro.user.domain.RoleMenu;
+import wiki.chiu.micro.user.domain.RouteService;
 import wiki.chiu.micro.user.domain.User;
 import wiki.chiu.micro.user.domain.UserRole;
 
@@ -96,6 +97,14 @@ public final class SqlTables {
             SqlColumn.of("created", RoleMenu::created),
             SqlColumn.of("updated", RoleMenu::updated));
 
+    public static final SqlTable<RouteService> SERVICE =
+        SqlTable.of(
+            "m_service",
+            SqlColumn.of("id", RouteService::id),
+            SqlColumn.of("name", RouteService::name),
+            SqlColumn.of("host", RouteService::host),
+            SqlColumn.of("port", RouteService::port));
+
     public static final SqlTable<Authority> AUTHORITY =
         SqlTable.of(
             AUTHORITY_TABLE,
@@ -105,8 +114,7 @@ public final class SqlTables {
             SqlColumn.of("prototype", Authority::protocol),
             SqlColumn.of("method_type", Authority::methodType),
             SqlColumn.of("route_pattern", Authority::routePattern),
-            SqlColumn.of("service_host", Authority::serviceHost),
-            SqlColumn.of("service_port", Authority::servicePort),
+            SqlColumn.of("service_id", Authority::serviceId),
             SqlColumn.of("created", Authority::created),
             SqlColumn.of("updated", Authority::updated),
             SqlColumn.of("type", Authority::type),

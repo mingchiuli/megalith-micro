@@ -111,11 +111,11 @@ class SqlExportGoldenTest {
     }
 
     @Test
-    void authorityTablesMatchLegacyOutput() {
+    void authorityTablesReferenceTheServiceDirectory() {
         assertEquals(
             "INSERT INTO m_authority (id, code, remark, prototype, method_type, route_pattern,"
-                + " service_host, service_port, created, updated, type, status) VALUES (6, 'code',"
-                + " 'remark', 'proto', 'GET', '/inner/x', 'micro-user', 8086, '2026-09-19"
+                + " service_id, created, updated, type, status) VALUES (6, 'code',"
+                + " 'remark', 'proto', 'GET', '/inner/x', 5, '2026-09-19"
                 + " 10:11:12', '2026-09-19 11:12:13', 2, 1);",
             SQLUtils.insertSql(
                 List.of(
@@ -126,8 +126,7 @@ class SqlExportGoldenTest {
                         "proto",
                         "GET",
                         "/inner/x",
-                        "micro-user",
-                        8086,
+                        5L,
                         CREATED,
                         UPDATED,
                         2,

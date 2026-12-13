@@ -16,6 +16,16 @@ public class UserRoutes {
     private static final Logger log = LoggerFactory.getLogger(UserRoutes.class);
 
     @Bean
+    RouterFunction<ServerResponse> serviceRouter(ServiceDirectoryHttpHandler services) {
+        return withDefaultErrorHandling(
+            route()
+                .GET("/sys/service/list", services::list)
+                .POST("/sys/service/save", services::save)
+                .POST("/sys/service/delete/{id}", services::delete),
+            log).build();
+    }
+
+    @Bean
     RouterFunction<ServerResponse> userRouter(
         UserHttpHandler userHandler,
         RoleHttpHandler roleHandler,

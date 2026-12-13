@@ -4,11 +4,12 @@ import java.util.List;
 
 import wiki.chiu.micro.user.application.model.AuthorityDraft;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
+import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.domain.Authority;
 
 public interface AuthorityService {
 
-    List<Authority> findAllByService();
+    List<ResolvedAuthority> findAllByService();
 
     List<Authority> findAll();
 

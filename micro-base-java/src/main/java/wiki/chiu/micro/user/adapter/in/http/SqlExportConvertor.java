@@ -67,6 +67,7 @@ public final class SqlExportConvertor {
 
     public static byte[] toAuthoritySql(AuthorityExport export) {
         return SQLUtils.compose(
+                SQLUtils.insertSql(export.services(), SqlTables.SERVICE),
                 SQLUtils.insertSql(export.authorities(), SqlTables.AUTHORITY),
                 SQLUtils.insertSql(export.menuAuthorities(), SqlTables.MENU_AUTHORITY))
             .getBytes(StandardCharsets.UTF_8);

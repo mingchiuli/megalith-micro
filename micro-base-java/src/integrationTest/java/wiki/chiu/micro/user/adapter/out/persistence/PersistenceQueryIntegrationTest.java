@@ -42,6 +42,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.BaseException;
+import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.OutboxStoreAdapter;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.entity.OutboxEventEntity;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.repository.OutboxEventRepository;
@@ -57,6 +58,7 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.MenuEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleDataPermissionEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleMenuEntity;
+import wiki.chiu.micro.user.adapter.out.persistence.entity.RouteServiceEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserRoleEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.AuthorityRepository;
@@ -65,10 +67,13 @@ import wiki.chiu.micro.user.adapter.out.persistence.repository.MenuRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleDataPermissionRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleMenuRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleRepository;
+import wiki.chiu.micro.user.adapter.out.persistence.repository.RouteServiceRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRoleRepository;
+import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorizationReader;
 import wiki.chiu.micro.user.domain.RoleMenu;
+import wiki.chiu.micro.user.domain.RouteService;
 import wiki.chiu.micro.user.domain.User;
 
 @Testcontainers(disabledWithoutDocker = true)
@@ -92,6 +97,7 @@ class PersistenceQueryIntegrationTest {
     private static MenuAuthorityRepository menuAuthorities;
     private static UserRepository users;
     private static AuthorityRepository authorities;
+    private static RouteServiceRepository services;
 
     private static GenericContainer<?> databaseContainer() {
         GenericContainer<?> result = new GenericContainer<>(DockerImageName.parse("mariadb:12.3.2"));
@@ -116,6 +122,7 @@ class PersistenceQueryIntegrationTest {
         menuAuthorities = context.getBean(MenuAuthorityRepository.class);
         users = context.getBean(UserRepository.class);
         authorities = context.getBean(AuthorityRepository.class);
+        services = context.getBean(RouteServiceRepository.class);
     }
 
     @AfterAll
@@ -321,6 +328,82 @@ class PersistenceQueryIntegrationTest {
     }
 
     @Test
+    void serviceChangesRefreshRoutesAndGuardLogicalReferences() {
+        var events = new OutboxServiceImpl(outboxStore, event -> {
+            var eviction = (AuthCacheEvictMessage) event;
+            assertThat(eviction.evictRoutes()).isTrue();
+            assertThat(eviction.evictMenus()).isFalse();
+            return "{}";
+        });
+        var cache = new AuthCacheEvictionOutbox(events);
+        var store = new JpaServiceStore(services, cache);
+        var reader = context.getBean(AuthorityReader.class);
+        var writer = new MenuAuthorityWrapper(menuAuthorities, authorities, services, cache);
+        long before = outbox.count();
+        transaction.executeWithoutResult(tx ->
+            store.saveOrUpdate(new RouteService(null, "chat", "old.test", 9000)));
+        Long id = store.findAll().stream().filter(s -> s.name().equals("chat")).findFirst().orElseThrow().id();
+        var authority = UserPersistenceConvertor.toDomain(new AuthorityEntity(
+            null, "chat-room", "", "ws", "GET", "/chat/*", id, NOW, NOW, 1, 0));
+        transaction.executeWithoutResult(tx -> writer.saveAuthorityEntity(authority, List.of()));
+        assertThatThrownBy(() -> transaction.executeWithoutResult(tx -> store.deleteUnused(id)))
+            .isInstanceOf(BaseException.class);
+        var changed = new RouteService(id, "chat", "new.test", 9100);
+        transaction.executeWithoutResult(tx -> store.saveOrUpdate(changed));
+        assertThat(outbox.count()).isEqualTo(before + 3);
+
+        SqlCapture.clear();
+        var routes = reader.findRoutesByStatus(0);
+        assertThat(SqlCapture.statements()).hasSize(2);
+        var route = routes.stream().filter(r -> r.authority().code().equals("chat-room")).findFirst().orElseThrow();
+        assertThat(route.service()).isEqualTo(changed);
+        assertThat(count("""
+            SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema = DATABASE()
+            AND table_name = 'm_authority' AND referenced_table_name = 'm_service'
+            """)).isZero();
+        transaction.executeWithoutResult(tx -> writer.deleteAuthorities(List.of(route.authority().id()), List.of()));
+        transaction.executeWithoutResult(tx -> store.deleteUnused(id));
+        assertThatThrownBy(() -> transaction.executeWithoutResult(tx ->
+            writer.saveAuthorityEntity(authority, List.of()))).isInstanceOf(BaseException.class);
+        assertThat(outbox.count()).isEqualTo(before + 5);
+    }
+
+    @Test
+    void concurrentDeleteAndRouteCreationCannotLeaveAnOrphan() throws Exception {
+        var cache = new AuthCacheEvictionOutbox(new OutboxServiceImpl(outboxStore, event -> "{}"));
+        var store = new JpaServiceStore(services, cache);
+        var writer = new MenuAuthorityWrapper(menuAuthorities, authorities, services, cache);
+        Long id = services.save(new RouteServiceEntity("race", "race.test", 9000)).getId();
+        var authority = UserPersistenceConvertor.toDomain(new AuthorityEntity(
+            null, "race", "", "http", "GET", "/race", id, NOW, NOW, 1, 0));
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var create = executor.submit(() -> {
+                start.await();
+                return attemptWrite(() -> writer.saveAuthorityEntity(authority, List.of()));
+            });
+            var delete = executor.submit(() -> {
+                start.await();
+                return attemptWrite(() -> store.deleteUnused(id));
+            });
+            start.countDown();
+            assertThat(create.get(10, TimeUnit.SECONDS)).isNotEqualTo(delete.get(10, TimeUnit.SECONDS));
+            assertThat(services.existsById(id)).isEqualTo(create.get());
+            assertThat(count("SELECT COUNT(*) FROM m_authority WHERE service_id = ?", id))
+                .isEqualTo(create.get() ? 1 : 0);
+        }
+    }
+
+    private static boolean attemptWrite(Runnable write) {
+        try {
+            transaction.executeWithoutResult(tx -> write.run());
+            return true;
+        } catch (BaseException conflict) {
+            return false;
+        }
+    }
+
+    @Test
     void preparedUpdatesOnlyWritePreserveCreatedAndDoNotOverwriteNewLoginTime() {
         UserEntity stored = users.save(user("update", NOW));
         User prepared = new User(stored.getId(), "updated-user", "edited", stored.getAvatar(),
@@ -328,15 +411,16 @@ class PersistenceQueryIntegrationTest {
             NOW.minusYears(1), NOW.minusYears(1), NOW.minusYears(1));
         RoleEntity role = roles.save(role("update-role"));
         MenuEntity menu = menus.save(menu(null, "update-menu"));
+        Long serviceId = services.save(new RouteServiceEntity("update", "update.test", 8080)).getId();
         AuthorityEntity authority = authorities.save(new AuthorityEntity(null, "update-authority",
-            "remark", "http", "GET", "/test", "localhost", 8080, NOW, NOW, 0, 0));
+            "remark", "http", "GET", "/test", serviceId, NOW, NOW, 0, 0));
         transaction.executeWithoutResult(status -> users.updateLoginTime("update", NOW.plusHours(1)));
         var events = new OutboxServiceImpl(outboxStore, event -> "{}");
         var cache = new AuthCacheEvictionOutbox(events);
         var userWriter = new UserRoleWrapper(users, userRoles, cache, mock(UserDeletionOutbox.class));
         var roleWriter = new RoleWrapper(roles, roleMenus, userRoles, dataPermissions, cache);
         var menuWriter = new RoleMenuAuthorityWrapper(menus, menuAuthorities, roleMenus, cache);
-        var authorityWriter = new MenuAuthorityWrapper(menuAuthorities, authorities, cache);
+        var authorityWriter = new MenuAuthorityWrapper(menuAuthorities, authorities, services, cache);
         SqlCapture.clear();
 
         transaction.executeWithoutResult(status -> {
@@ -612,7 +696,7 @@ class PersistenceQueryIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
-    @Import(JpaAuthorizationReader.class)
+    @Import({JpaAuthorizationReader.class, JpaAuthorityReader.class})
     @EnableJpaRepositories(
         basePackages = {
             "wiki.chiu.micro.user.adapter.out.persistence.repository",

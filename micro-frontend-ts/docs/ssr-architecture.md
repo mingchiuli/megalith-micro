@@ -48,7 +48,11 @@ On `SIGTERM` or `SIGINT`, readiness changes to 503, `Bun.serve` stops accepting 
 
 ## Deployment
 
-The multi-stage Docker build runs Vite under Bun and compiles `dist/bin/megalith-frontend`, a standalone executable containing the Bun runtime, server code, SSR bundle, and client assets. The Debian runtime image copies only that executable and contains no Node, Bun CLI, `node_modules`, or server source. Deployment injects `SSR_API_BASE_URL=http://micro-gateway-rs:8088` and `OTEL_SERVICE_VERSION=<git-sha>`. The production Compose file supplies `OTEL_EXPORTER_OTLP_ENDPOINT=http://openobserve:5080/api/default` and the ingestion authorization header. The frontend, gateway, and OpenObserve services share a Docker network. CI verifies lint, unit tests, type checking, both Vite builds, standalone SSR behavior, all three OTLP signals, W3C propagation, Bun runtime metrics, and graceful shutdown before publishing `mingchiuli/megalith-frontend:latest`.
+The multi-stage Docker build runs Vite under Bun and compiles `dist/bin/megalith-frontend`, a standalone executable containing the Bun runtime, server code, SSR bundle, and client assets. The Debian runtime image copies only that executable and contains no Node, Bun CLI, `node_modules`, or server source.
+
+CI injects `OTEL_SERVICE_VERSION=<git-sha>`. Production Compose supplies `SSR_API_BASE_URL=http://gateway.svc.chiu.wiki:8088`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://observe.infra.chiu.wiki:5080/api/default` and the ingestion authorization header. The frontend resolves the gateway through a Docker network alias and reaches OpenObserve over WireGuard.
+
+CI verifies lint, unit tests, type checking, both Vite builds, standalone SSR behavior, all three OTLP signals, W3C propagation, Bun runtime metrics, and graceful shutdown before publishing `mingchiuli/megalith-frontend:latest`.
 
 Deployment records the previous local image ID, pulls `latest`, recreates the Compose service, and waits for its container health check. If the health check fails or times out, the workflow prints the container logs and exits with a failure; it does not restore the previous image or container. After a successful health check, the previous local image is removed when its ID differs from the current image. No SHA image tag is pushed.
 

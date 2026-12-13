@@ -38,7 +38,11 @@ describe('authority editor', () => {
   afterEach(() => vi.clearAllMocks())
 
   it('submits the selected protocol from the real parent form', async () => {
-    mocks.GET.mockResolvedValue([] satisfies AuthoritySys[])
+    mocks.GET.mockImplementation(async (url: string) =>
+      url === '/sys/service/list'
+        ? [{ id: 41, name: 'fixture', host: 'fixture.test', port: 8082 }]
+        : ([] satisfies AuthoritySys[])
+    )
     mocks.POST.mockResolvedValue(null)
 
     const wrapper = mount(AuthorityView, {
@@ -59,7 +63,7 @@ describe('authority editor', () => {
     const fillInput = async (prop: string, value: string) => {
       await field(prop).getComponent(ElInput).get('input').setValue(value)
     }
-    const selectOption = async (prop: string, value: string) => {
+    const selectOption = async (prop: string, value: string | number) => {
       const select = field(prop).getComponent(ElSelect)
       await select.get('.el-select__wrapper').trigger('click')
       const option = select
@@ -74,7 +78,7 @@ describe('authority editor', () => {
     await selectOption('protocol', 'http')
     await selectOption('methodType', 'POST')
     await fillInput('routePattern', '/sys/blog/deleted')
-    await selectOption('serviceHost', 'micro-base')
+    await selectOption('serviceId', 41)
 
     const save = wrapper
       .findAll('button')
@@ -91,8 +95,7 @@ describe('authority editor', () => {
       protocol: 'http',
       methodType: 'POST',
       routePattern: '/sys/blog/deleted',
-      serviceHost: 'micro-base',
-      servicePort: 8082,
+      serviceId: 41,
       status: 0,
       type: 0
     })

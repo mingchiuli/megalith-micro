@@ -207,11 +207,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_url_preserves_query() {
-        let uri = "/path?x=1".parse::<Uri>().unwrap();
-        assert_eq!(
-            parse_url(&route(), &uri, "http").unwrap().to_string(),
-            "http://example.com:8080/path?x=1"
-        );
+    fn http_and_websocket_use_the_resolved_endpoint_and_preserve_query() {
+        let target: AuthorizedRoute = serde_json::from_str(
+            r#"{"serviceHost":"backend.svc.test","servicePort":9100,"principal":{"userId":42,"roles":[]}}"#,
+        )
+        .unwrap();
+        let uri = "/rooms/42?x=1".parse::<Uri>().unwrap();
+        for scheme in ["http", "ws"] {
+            assert_eq!(
+                parse_url(&target, &uri, scheme).unwrap().to_string(),
+                format!("{scheme}://backend.svc.test:9100/rooms/42?x=1")
+            );
+        }
     }
 }

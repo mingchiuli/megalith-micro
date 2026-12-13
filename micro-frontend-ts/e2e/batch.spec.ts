@@ -12,6 +12,10 @@ for (const [view, resource] of [
     const origin = new URL(page.url()).origin
     const prefix = 'batch' + randomUUID().slice(0, 6)
     const names = [prefix + 'a', prefix + 'b']
+    const serviceId =
+      resource === 'authority'
+        ? (await (await page.request.get(origin + '/api/sys/service/list')).json()).data[0].id
+        : undefined
     for (const name of names) {
       const data =
         resource === 'user'
@@ -40,8 +44,7 @@ for (const [view, resource] of [
                 protocol: 'http',
                 methodType: 'GET',
                 routePattern: '/fixture/' + name,
-                serviceHost: 'micro-base',
-                servicePort: 8082
+                serviceId
               }
       expect(
         (

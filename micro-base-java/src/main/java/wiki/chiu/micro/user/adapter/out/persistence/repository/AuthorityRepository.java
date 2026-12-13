@@ -21,8 +21,7 @@ public interface AuthorityRepository extends JpaRepository<AuthorityEntity, Long
             entity.protocol = :protocol,
             entity.methodType = :methodType,
             entity.routePattern = :routePattern,
-            entity.serviceHost = :serviceHost,
-            entity.servicePort = :servicePort,
+            entity.serviceId = :serviceId,
             entity.type = :type,
             entity.status = :status,
             entity.updated = :updated
@@ -35,8 +34,7 @@ public interface AuthorityRepository extends JpaRepository<AuthorityEntity, Long
         @Param("protocol") String protocol,
         @Param("methodType") String methodType,
         @Param("routePattern") String routePattern,
-        @Param("serviceHost") String serviceHost,
-        @Param("servicePort") Integer servicePort,
+        @Param("serviceId") Long serviceId,
         @Param("type") Integer type,
         @Param("status") Integer status,
         @Param("updated") LocalDateTime updated);
@@ -49,8 +47,7 @@ public interface AuthorityRepository extends JpaRepository<AuthorityEntity, Long
             entity.getProtocol(),
             entity.getMethodType(),
             entity.getRoutePattern(),
-            entity.getServiceHost(),
-            entity.getServicePort(),
+            entity.getServiceId(),
             entity.getType(),
             entity.getStatus(),
             updated);

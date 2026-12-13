@@ -74,19 +74,46 @@ reads authoritative snapshots from `micro-base`. Auth cache misses fetch user ac
 authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
 Role status, authority codes, and data permissions come from those role authorization snapshots.
 
+### Route service directory
+
+Manage shared route targets under **服务管理** (`/sys/services`). Each `m_authority.service_id`
+refers to one `m_service` row without a database foreign key. Select the service in the authority
+editor; its host and port are no longer copied into each route. Only register trusted Docker
+aliases under `svc.chiu.wiki`, never the gateway itself. Changing a target moves **all** linked
+routes. A referenced service cannot be deleted, even when its routes are disabled.
+
+On a route-cache miss, Base reads enabled authorities and their services in two bulk queries
+within one repeatable-read snapshot. `/inner/authority/list` still returns resolved
+`serviceHost` and `servicePort`. Auth caches that result in Moka and Redis; service writes
+enqueue route invalidation in the same transaction. HTTP and WebSocket requests still need
+only one gateway authorization call. Before upgrading, follow the
+[database and cache cutover](docs/migration/cutover.md#maintenance-window).
+
 ### Production networking and monitoring
 
-The application host runs nginx, the frontend, the gateway and the business services. They use
-Compose service names on a shared Docker network. The router hosts MariaDB, Redis, RabbitMQ,
-Meilisearch and OpenObserve. The application host's Compose configuration uses
-`MEGALITH_INFRA_HOST` to build the private endpoints for those dependencies over WireGuard.
-Keep actual addresses, peer keys and router configuration outside Git.
+The application host runs nginx, the frontend, the gateway and the business services.
+The router hosts MariaDB, Redis, RabbitMQ, Meilisearch and OpenObserve. Each side resolves
+its own private names; ordinary application DNS lookups do not travel across the tunnel.
+
+| Namespace | Resolver | Records |
+| --- | --- | --- |
+| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend` |
+| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `redis`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
+| `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor` and `mq` point to the operator-only HTTPS listener |
+
+Compose service names remain valid for deployment and existing routes. Application URLs use
+the aliases, so `search.svc.chiu.wiki` identifies the search application, whereas
+`search.infra.chiu.wiki` identifies Meilisearch. The latter resolves on the host as well as
+in containers. Keep actual addresses, peer keys and router configuration outside Git.
 
 ```mermaid
 flowchart LR
-    Services["Java / Rust / Bun services"] -->|OTLP over WireGuard| Observe["OpenObserve"]
-    Browser["VPN operator"] -->|HTTPS| Nginx["nginx on application host"]
-    Nginx -->|WireGuard| Observe
+    Services["Application containers"] -->|WireGuard over WSS| Infra["Router nginx - service ports"]
+    Infra -->|OTLP| Observe["OpenObserve"]
+    Infra -->|AMQP and scoped queue queries| MQ["RabbitMQ"]
+    Operator["Operator device"] -->|Home WireGuard| Admin["Router nginx - HTTPS 9443"]
+    Admin -->|Monitoring UI| Observe
+    Admin -->|Management UI| MQ
 ```
 
 All application services export correlated OpenTelemetry traces, metrics, and logs. Browser traffic
@@ -94,11 +121,19 @@ is observed at the gateway; the browser does not export directly to the private 
 Gateway request metrics use the authorized route pattern, with a bounded `unknown` label when the
 auth response omits it.
 
-Private DNS should resolve the monitoring hostname to nginx on the application host, not to
-OpenObserve directly. The router can use native WireGuard or carry it over WSS using a separate
-[wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) service. The CI
-runner uses its own native WireGuard peer. A successful handshake alone does not establish that
-the backend services are reachable. See the [router cutover checks](scripts/README.md#router-cutover-checklist).
+The application tunnel uses [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard)
+as its WSS transport. GitHub Actions uses a separate native WireGuard peer on the application
+host. Neither path grants access to the router's full RabbitMQ management API.
+
+For direct administration, the operator connects to a separate WireGuard listener on the router.
+Public DDNS identifies the tunnel endpoint only. The home resolver answers the two management
+names locally and forwards other queries to its WAN resolvers. The application host no longer
+proxies the monitoring UI.
+The router's nginx serves both UIs only over the operator tunnel on `9443` with an ACME DNS-01
+certificate. LuCI runs separately on uhttpd and is available over the operator tunnel on `443`
+or directly from the home LAN at the router's LAN address on `80` and `443`. No management UI
+is exposed on the WAN. See the [router cutover checks](scripts/README.md#router-cutover-checklist)
+for DNS, certificate and access requirements.
 
 ### Message and outbox topology
 
@@ -387,10 +422,10 @@ graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and log
 | Variable | Default / production value | Purpose |
 | --- | --- | --- |
 | `PORT` | `1919` | Bun SSR listen port |
-| `SSR_API_BASE_URL` | `http://127.0.0.1:8088` / `http://micro-gateway-rs:8088` | Gateway used for SSR prefetch |
+| `SSR_API_BASE_URL` | `http://127.0.0.1:8088` / `http://gateway.svc.chiu.wiki:8088` | Gateway used for SSR prefetch |
 | `APP_ORIGIN` | Incoming request origin | Origin forwarded for cookie-authenticated requests |
 | `OTEL_SERVICE_VERSION` | Package version / deployed Git SHA | Frontend release identifier |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://${MEGALITH_INFRA_HOST}:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://observe.infra.chiu.wiki:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
 | `LOG_LEVEL` | `info` | Console and OTLP application log threshold |
 
 See the [SSR architecture](micro-frontend-ts/docs/ssr-architecture.md) for request flow,
@@ -428,8 +463,9 @@ a coordinated maintenance window when old and new replicas are incompatible:
    application assigns epochs to new articles and does not backfill existing rows at startup.
    Preserve Redis and IndexedDB data: room names isolate collaboration epochs, local drafts remain
    available as recovery copies, and old Redis rooms expire under their retention policy.
-3. Deploy auth, blog, sync, gateway, and frontend together. The deployment workflow sets
-   `MEGALITH_BLOG_SYNC_URL=http://micro-sync-rs:8089` for blog containers; set the same value for manual deployments. The sync initialization route
+3. Deploy auth, blog, sync, gateway, and frontend together. Set
+   `MEGALITH_BLOG_SYNC_URL=http://sync.svc.chiu.wiki:8089` in the application host's Compose
+   environment for `micro-base`. The sync initialization route
    `/inner/rooms/{roomId}/initialize` is internal-only and must never be added to external gateway routes.
    Keep service clocks synchronized, as with JWT validation.
 4. Verify independent new drafts, cross-replica collaboration, historical restoration, 409 on old-epoch

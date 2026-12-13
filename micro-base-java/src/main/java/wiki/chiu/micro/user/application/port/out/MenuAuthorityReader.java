@@ -6,8 +6,6 @@ import wiki.chiu.micro.user.domain.MenuAuthority;
 
 public interface MenuAuthorityReader {
 
-    List<MenuAuthority> findAll();
-
     List<MenuAuthority> findByMenuId(Long menuId);
 
     List<MenuAuthority> findByMenuIdIn(List<Long> menuIds);

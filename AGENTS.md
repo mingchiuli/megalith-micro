@@ -71,9 +71,12 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
 - On the application host, only the gateway uses `docker-compose.infrastructure.yml`. Other
   applications use `docker-compose.yml` and share a Docker network with nginx. Nginx and
   wstunnel are independent projects. Never start the router's data services as local dependencies.
-- Use host configuration (`MEGALITH_INFRA_HOST`) for remote services and GitHub Actions secrets
-  (`WIREGUARD_CONFIG`, `HOST`, `PORT`) for the runner's tunnel and SSH destination. Do not
-  commit real public or private IPs, peer configurations, credentials or router deployment files.
+- Compose owns service URLs. Use Docker aliases under `svc.chiu.wiki` for application calls and
+  the host's private DNS under `infra.chiu.wiki` for remote dependencies. Set `MEGALITH_DNS` on
+  the host for container DNS; do not overwrite endpoint variables in `scripts/deploy.py`.
+  Use GitHub Actions secrets (`WIREGUARD_CONFIG`, `HOST`, `PORT`) for the runner's tunnel and
+  SSH destination. Do not commit real public or private IPs, peer configurations, credentials
+  or router deployment files.
   Use `.test` hostnames or documentation addresses for fixtures. Never print rendered secrets.
 - Follow [search maintenance](scripts/README.md#search-maintenance) for index rebuilds. Query
   remote RabbitMQ via its management API; missing statistics are not empty queues. Check remote

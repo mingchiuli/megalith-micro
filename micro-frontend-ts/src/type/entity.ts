@@ -46,6 +46,13 @@ export interface BlogDelSys {
   readCount: number
 }
 
+export interface RouteService {
+  id: number
+  name: string
+  host: string
+  port: number
+}
+
 export interface AuthoritySys {
   id: number
   code: string
@@ -57,8 +64,7 @@ export interface AuthoritySys {
   protocol: string
   methodType: string
   routePattern: string
-  serviceHost: string
-  servicePort: number
+  serviceId: number
 }
 
 export interface AuthorityForm {
@@ -70,8 +76,7 @@ export interface AuthorityForm {
   protocol: string
   methodType: string
   routePattern: string
-  serviceHost: string
-  servicePort: number
+  serviceId?: number
 }
 
 export interface UserSys {
@@ -292,6 +297,10 @@ export enum ButtonAuth {
   SYS_EDIT_STATUS = 'system-edit-status',
   SYS_EDIT_RESTORE_VERSION = 'system-edit-restore-version',
 
+  SYS_SERVICE_CREATE = 'system-services-create',
+  SYS_SERVICE_EDIT = 'system-services-edit',
+  SYS_SERVICE_SAVE = 'system-services-save',
+  SYS_SERVICE_DELETE = 'system-services-delete',
   SYS_AUTHORITY_CREATE = 'system-authorities-create',
   SYS_AUTHORITY_BATCH_DEL = 'system-authorities-batch-del',
   SYS_AUTHORITY_DOWNLOAD = 'system-authorities-download',

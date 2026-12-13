@@ -13,9 +13,11 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.MenuEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleDataPermissionEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleMenuEntity;
+import wiki.chiu.micro.user.adapter.out.persistence.entity.RouteServiceEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserRoleEntity;
 import wiki.chiu.micro.user.application.model.Page;
+import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleAuthorization;
 import wiki.chiu.micro.user.application.model.UserAccess;
 import wiki.chiu.micro.user.domain.Authority;
@@ -24,6 +26,7 @@ import wiki.chiu.micro.user.domain.MenuAuthority;
 import wiki.chiu.micro.user.domain.Role;
 import wiki.chiu.micro.user.domain.RoleDataPermission;
 import wiki.chiu.micro.user.domain.RoleMenu;
+import wiki.chiu.micro.user.domain.RouteService;
 import wiki.chiu.micro.user.domain.User;
 import wiki.chiu.micro.user.domain.UserRole;
 
@@ -133,6 +136,28 @@ public final class UserPersistenceConvertor {
             menu.updated());
     }
 
+    public static RouteService toDomain(RouteServiceEntity entity) {
+        return new RouteService(entity.getId(), entity.getName(), entity.getHost(), entity.getPort());
+    }
+
+    public static RouteServiceEntity toNewEntity(RouteService service) {
+        return new RouteServiceEntity(service.name(), service.host(), service.port());
+    }
+
+    public static List<ResolvedAuthority> toRoutes(
+        List<AuthorityEntity> rows, List<RouteServiceEntity> services) {
+        var targets = services.stream().collect(
+            Collectors.toMap(RouteServiceEntity::getId, UserPersistenceConvertor::toDomain));
+        return rows.stream().map(row -> {
+            var target = targets.get(row.getServiceId());
+            if (target == null) {
+                // 不缓存残缺快照，避免缺失的精确路由落入宽泛的通配规则。
+                throw new IllegalStateException("Missing service for authority " + row.getId());
+            }
+            return new ResolvedAuthority(toDomain(row), target);
+        }).toList();
+    }
+
     public static Authority toDomain(AuthorityEntity entity) {
         return new Authority(
             entity.getId(),
@@ -141,8 +166,7 @@ public final class UserPersistenceConvertor {
             entity.getProtocol(),
             entity.getMethodType(),
             entity.getRoutePattern(),
-            entity.getServiceHost(),
-            entity.getServicePort(),
+            entity.getServiceId(),
             entity.getCreated(),
             entity.getUpdated(),
             entity.getType(),
@@ -161,8 +185,7 @@ public final class UserPersistenceConvertor {
             authority.protocol(),
             authority.methodType(),
             authority.routePattern(),
-            authority.serviceHost(),
-            authority.servicePort(),
+            authority.serviceId(),
             authority.created(),
             authority.updated(),
             authority.type(),

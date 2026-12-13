@@ -10,8 +10,7 @@ public record AuthorityDraft(
     String protocol,
     String methodType,
     String routePattern,
-    String serviceHost,
-    Integer servicePort,
+    Long serviceId,
     Integer type,
     Integer status) {
 

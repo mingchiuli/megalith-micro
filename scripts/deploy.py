@@ -71,12 +71,7 @@ def compose_override(service: str, version: str) -> tuple[str, ComposeOverride]:
     )
     config: ServiceConfig = {"image": image}
     if service == "megalith-frontend":
-        config["environment"] = {
-            "SSR_API_BASE_URL": "http://micro-gateway-rs:8088",
-            "OTEL_SERVICE_VERSION": version,
-        }
-    elif service == "micro-base":
-        config["environment"] = {"MEGALITH_BLOG_SYNC_URL": "http://micro-sync-rs:8089"}
+        config["environment"] = {"OTEL_SERVICE_VERSION": version}
     # JSON is also YAML and safely preserves values without a YAML dependency.
     return image, {"services": {service: config}}
 

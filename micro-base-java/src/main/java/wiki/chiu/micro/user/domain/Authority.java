@@ -12,8 +12,7 @@ public record Authority(
     String protocol,
     String methodType,
     String routePattern,
-    String serviceHost,
-    Integer servicePort,
+    Long serviceId,
     LocalDateTime created,
     LocalDateTime updated,
     Integer type,
@@ -22,18 +21,18 @@ public record Authority(
     /** A transient authority that has not been stored yet. */
     public static Authority blank() {
         return new Authority(
-            null, null, null, null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public Authority withId(Long newId) {
         return new Authority(
-            newId, code, remark, protocol, methodType, routePattern, serviceHost, servicePort,
+            newId, code, remark, protocol, methodType, routePattern, serviceId,
             created, updated, type, status);
     }
 
     public Authority withCreated(LocalDateTime newCreated) {
         return new Authority(
-            id, code, remark, protocol, methodType, routePattern, serviceHost, servicePort,
+            id, code, remark, protocol, methodType, routePattern, serviceId,
             newCreated, updated, type, status);
     }
 }

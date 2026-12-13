@@ -19,11 +19,6 @@ public class JpaMenuAuthorityReader implements MenuAuthorityReader {
     }
 
     @Override
-    public List<MenuAuthority> findAll() {
-        return UserPersistenceConvertor.toMenuAuthorities(menuAuthorities.findAll());
-    }
-
-    @Override
     public List<MenuAuthority> findByMenuId(Long menuId) {
         return UserPersistenceConvertor.toMenuAuthorities(menuAuthorities.findByMenuId(menuId));
     }

@@ -162,3 +162,20 @@ impl AuthCacheEvictMessage {
         keys
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_change_evicts_only_the_shared_route_snapshot() {
+        let event: AuthCacheEvictMessage = serde_json::from_str(
+            r#"{"userIds":[],"roleIds":[],"roleCodes":[],"evictMenus":false,"evictRoutes":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            event.keys(),
+            BTreeSet::from([AUTHORITIES.descriptor.key(&[])])
+        );
+    }
+}

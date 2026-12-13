@@ -11,7 +11,7 @@ The original implementation and file inventory are identified by Git revision `c
   test fixtures. Each stack needs a separate Redis, RabbitMQ vhost, and Meilisearch indexes.
 - Use the base Native Image when exercising menus containing a parent and child. The build-time
   Hibernate enhancer supplies lazy associations used by the two database foreign keys.
-- Inspect the recommendation routing rows in the target database. The navigation snapshot used for
+- Before the service directory migration, inspect the recommendation routing rows. The navigation snapshot used for
   the browser run contained the older paged route. Confirm that an anonymous GET to the current
   route reaches exhibit through the gateway before reopening ingress.
 
@@ -54,19 +54,39 @@ The original implementation and file inventory are identified by Git revision `c
    and new host/port session variables where the installation uses different addresses. The
    preflight returns the IDs of existing orphans and aborts before modifying rows if any exist.
    The script converts root menu parent IDs to SQL NULL, adds both foreign keys, and records
-   the previous targets in `m_base_cutover_route`.
-3. While auth replicas are stopped, delete the exact v1 route-cache key. Its suffix is the
-   SHA-256 of the two raw bytes `[]`:
-   `auth-system-authorities:v1:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`.
-   This preserves session cookies, read tokens, counters, unrelated caches and collaboration rooms.
-4. Start base, auth and exhibit, then the direct consumers and gateway with their release
+   the previous targets in `m_base_cutover_route`. Skip this step if Base already owns these routes.
+3. In the same MariaDB session as `SET @service_admin_role = '<approved role code>';`, run
+   [services/forward.sql](../sql/services/forward.sql) **without `--force`**. Choose an enabled
+   role with the `system-authorities` menu. Only this role gets the new service menu and write
+   buttons. Authority editors get list access for the selector. Check `service_map` against
+   the Compose aliases and ports; unknown pairs stop the migration before persistent DDL.
+   MariaDB DDL commits implicitly: restore the backup on partial failure. Do not rely on
+   Hibernate schema update to backfill the new column.
+
+   ```sql
+   SELECT s.host, s.port, a.prototype, COUNT(*) AS routes
+   FROM m_authority a LEFT JOIN m_service s ON s.id = a.service_id
+   GROUP BY s.host, s.port, a.prototype;
+   ```
+
+   Expect no null targets. The original 69-route installation gains three authenticated
+   service endpoints: 52 former user/blog routes plus three new ones target Base. Both
+   WebSocket routes target sync. Verify these counts against the actual preflight inventory.
+4. While all Auth replicas are stopped, invalidate only the v1 `auth-system-authorities`
+   and `auth-role-authorization` keys (both use SHA-256 of `[]`), and the `auth-role-navigation`
+   key for the selected role. Use the [Auth descriptors](../../micro-auth-rs/src/adapter/outbound/directory.rs)
+   with `Argument::string(roleCode)` for navigation. Do not flush the Redis database. If exact
+   eviction is unavailable, keep Auth stopped until the 30-minute cache TTL has elapsed.
+5. Start base, auth and exhibit, then the direct consumers and gateway with their release
    configuration. Check health and both outbox backlogs. Before opening ingress, use a dedicated
    browser session to verify an existing login, refresh, admin menu and protected article.
    Use independent browser sessions for public reads and collaboration.
-5. If a check fails before reopening ingress, stop the new workers, execute
-   [rollback.sql](../sql/base/rollback.sql), restore the previous Compose file and digests,
-   invalidate the same route key, and rerun the browser checks. Retain the route snapshot and
-   backups until release acceptance.
+6. For rollback **before reopening writes**, stop workers, run
+   [services/rollback.sql](../sql/services/rollback.sql) first, then
+   [base/rollback.sql](../sql/base/rollback.sql) only if step 2 ran. Restore the previous Compose
+   file and digests, invalidate the same keys, and rerun the browser checks. Keep the snapshots
+   and backups until release acceptance. After new writes, reconcile changes against the backup
+   instead of running snapshot rollback.
 
 ## Live integration fixtures
 
@@ -91,7 +111,8 @@ and reads the Rust refill through Java. Run it from the workspace with
 ## Repeatable database and browser evidence
 
 With a disposable MariaDB fixture container running, prepare a fresh, named database for each
-release. The preparation tool copies table definitions and the three navigation and routing tables.
+release. Use a pre-cutover source with the original service names and ports. The preparation tool
+copies table definitions and the three navigation and routing tables.
 Users, credentials, content and outbox rows are generated or exercised in the fixture. Set
 `E2E_PASSWORD` in the environment before running the command. The resulting admin login is
 `e2e-admin`.

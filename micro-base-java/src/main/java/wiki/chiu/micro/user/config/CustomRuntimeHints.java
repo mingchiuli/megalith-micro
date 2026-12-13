@@ -18,6 +18,8 @@ import wiki.chiu.micro.user.adapter.in.http.RegisterImageDeleteReq;
 import wiki.chiu.micro.user.adapter.in.http.RoleEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.RoleEntityVo;
 import wiki.chiu.micro.user.adapter.in.http.RoleMenuVo;
+import wiki.chiu.micro.user.adapter.in.http.RouteServiceReq;
+import wiki.chiu.micro.user.adapter.in.http.RouteServiceVo;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityRegisterReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityVo;
@@ -37,6 +39,8 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
                 RoleEntityReq.class,
                 MenuEntityReq.class,
                 AuthorityEntityReq.class,
+                RouteServiceReq.class,
+                RouteServiceVo.class,
                 UserEntityVo.class,
                 RoleEntityVo.class,
                 RoleMenuVo.class,

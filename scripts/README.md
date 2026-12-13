@@ -35,6 +35,11 @@ The application container images do not need Python.
 
 ## Production deployment
 
+The first release with the service directory requires the
+[Base and service migrations](../docs/migration/cutover.md#maintenance-window) and exact Auth
+cache invalidation before reopening traffic. The deployment workflow does not run these SQL
+scripts. Do not roll out the new Base and authority editor against the legacy route schema.
+
 The runner installs `wireguard-tools` and passes the `WIREGUARD_CONFIG` secret to `wg-quick`.
 The WireGuard endpoint is distinct from `HOST:PORT`, the SSH destination inside the tunnel.
 Use `USERNAME` and `DEPLOY_SSH_KEY` for SSH and set `DEPLOY_SSH_FINGERPRINT` to the trusted
@@ -45,10 +50,21 @@ on the host, not in Git:
 
 - `docker-compose.yml` for the frontend and five backend services, and
   `docker-compose.infrastructure.yml` for `micro-gateway-rs` only.
-- The deployment `.env` with `MEGALITH_INFRA_HOST` set to the infrastructure peer's private
+- The deployment `.env` with `MEGALITH_DNS` set to the application bridge's private resolver
   address, plus the files referenced by `env_file`. Do not log rendered Compose credentials.
 - A shared Docker network for the applications, gateway and independently managed nginx.
   Deployments use `--no-deps`; they do not start services on the infrastructure peer.
+
+Compose owns the service URLs, including `SSR_API_BASE_URL` and `MEGALITH_BLOG_SYNC_URL`.
+The CI override selects the image and, for the frontend, sets `OTEL_SERVICE_VERSION` only.
+Docker resolves the `svc.chiu.wiki` aliases on the shared network. Explicitly set the services'
+`dns` to the private resolver for `infra.chiu.wiki`; a host loopback address is not a container
+DNS server. The host must resolve these names too, since maintenance runs outside Docker.
+
+The application host runs `megalith-dns.service` with `/etc/megalith-dns/dnsmasq.conf` and
+`guard.nft`. Keep the listener and input rules aligned with the WireGuard and bridge interfaces
+if the network is recreated. Test a known infrastructure record from a container, a public name,
+and a missing internal name (NXDOMAIN). Do not forward unresolved private zones to public DNS.
 
 Workflow inputs and credentials are passed through environment variables. Build
 tools run as argument lists, and any failed command stops its step. Deployments
@@ -77,18 +93,37 @@ in place; inspect the maintenance state and index swap before retrying.
 
 ## Router cutover checklist
 
-Keep router Compose files, HAProxy configuration and peer addresses outside this repository.
+Keep Compose files, nginx configuration, DNS provider credentials, certificates and WireGuard
+profiles on their respective hosts. These are deployment checks, not CI provisioning steps.
 
-- [ ] Check WireGuard routing from the application containers. If switching the router to WSS,
-  verify a fresh handshake and bidirectional traffic before retiring the direct path.
-- [ ] Configure dnsmasq so only VPN clients resolve the monitoring hostname to the **application
-  host's** tunnel address. Check HTTPS access through nginx and denial outside the VPN.
-- [ ] Configure HAProxy on the router for MariaDB (`3306`), Redis (`6379`), RabbitMQ (`5672`),
-  Meilisearch (`7700`) and OpenObserve (`5080`). Limit access to the application peer and verify
-  LAN/WAN isolation. Restrict management traffic (`15672`) to GET requests for the search queues.
-- [ ] From the application network, verify authenticated connections, the expected database and
-  gateway route targets, search indexes and telemetry delivery. Roll out services in stages and
-  check VPS memory, swap and request latency before increasing load.
+**Application tunnel**
+
+- Verify a fresh WireGuard handshake through the WSS client and bidirectional traffic. The
+  router watchdog checks reachability and handshake age before a rate-limited WSS client
+  restart. Do not restart databases or the operator tunnel in response to a failed probe.
+- Use nginx stream for MariaDB (`3306`), Redis (`6379`) and RabbitMQ (`5672`), and HTTP for
+  Meilisearch (`7700`) and OpenObserve (`5080`). Only the application peer should reach these
+  listeners. The RabbitMQ HTTP listener (`15672`) permits only GET for the search queues.
+- Verify credentials from the application network, database route targets, search indexes and
+  telemetry ingestion before rollout. A ping or a successful Compose parse is not sufficient.
+
+**Direct administration**
+
+- Point the DDNS A record at the PPPoE WAN address, not a proxy's egress IP. Verify that the
+  DNS provider authorizes the actual API egress, and that DNS checks do not return synthetic
+  addresses. Publish only the home WireGuard UDP listener on the WAN.
+- Use a dedicated operator peer and route only the home tunnel address to it. The public
+  endpoint must resolve before connection. During a session the home dnsmasq can serve as
+  the client's resolver: it answers both management names and forwards other queries to WAN DNS.
+- Use ACME DNS-01 for the management certificate. Verify the chain, both hostnames and the
+  key pair before reloading nginx. Check the served certificate after reload. Keep the HTTPS
+  listener closed to application traffic until a trusted certificate is available.
+- Verify both UIs over the home tunnel on `9443`, and verify denial from the WAN, LAN and the
+  application peer. Test LuCI separately on the router's LAN address from the home LAN (`80`
+  and `443`) and on the operator tunnel address (`443`). Verify denial from the WAN and the
+  application peer. Keep a tested LAN SSH recovery path when changing tunnel or firewall rules.
+- Check the authoritative DDNS record separately from local DNS caches and the active client
+  profile. Editing an exported WireGuard file does not change a previously imported tunnel.
 
 ## Pull request checks
 

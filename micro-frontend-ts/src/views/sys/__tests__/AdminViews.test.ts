@@ -24,6 +24,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 import AuthorityView from '@/views/sys/AuthorityView.vue'
 import BlogsView from '@/views/sys/BlogsView.vue'
 import MenusView from '@/views/sys/MenusView.vue'
+import ServicesView from '@/views/sys/ServicesView.vue'
 import UsersView from '@/views/sys/UsersView.vue'
 
 const emptyPage: PageAdapter<never> = {
@@ -57,6 +58,7 @@ describe('admin list views', () => {
   it.each([
     ['users', UsersView, '/sys/user/page/1?size=5'],
     ['authorities', AuthorityView, '/sys/authority/list'],
+    ['services', ServicesView, '/sys/service/list'],
     ['menus', MenusView, '/sys/menu/list'],
     ['blogs', BlogsView, '/sys/blog/blogs?currentPage=1&size=5']
   ])('loads the %s list through its dedicated endpoint', async (_, view, endpoint) => {

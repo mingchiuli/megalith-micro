@@ -11,8 +11,7 @@ public record AuthorityVo(
     String protocol,
     String methodType,
     String routePattern,
-    String serviceHost,
-    Integer servicePort,
+    Long serviceId,
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime created,
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime updated,
     Integer type,
@@ -29,8 +28,7 @@ public record AuthorityVo(
         private String protocol;
         private String methodType;
         private String routePattern;
-        private String serviceHost;
-        private Integer servicePort;
+        private Long serviceId;
         private LocalDateTime created;
         private LocalDateTime updated;
         private Integer type;
@@ -66,13 +64,8 @@ public record AuthorityVo(
             return this;
         }
 
-        public AuthorityVoBuilder serviceHost(String serviceHost) {
-            this.serviceHost = serviceHost;
-            return this;
-        }
-
-        public AuthorityVoBuilder servicePort(Integer servicePort) {
-            this.servicePort = servicePort;
+        public AuthorityVoBuilder serviceId(Long serviceId) {
+            this.serviceId = serviceId;
             return this;
         }
 
@@ -104,8 +97,7 @@ public record AuthorityVo(
                 protocol,
                 methodType,
                 routePattern,
-                serviceHost,
-                servicePort,
+                serviceId,
                 created,
                 updated,
                 type,

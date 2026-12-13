@@ -12,6 +12,7 @@ import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;
 import wiki.chiu.micro.user.application.model.Page;
+import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleAuthorization;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserAccess;
@@ -19,6 +20,7 @@ import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.domain.Authority;
 import wiki.chiu.micro.user.domain.Menu;
 import wiki.chiu.micro.user.domain.Role;
+import wiki.chiu.micro.user.domain.RouteService;
 import wiki.chiu.micro.user.domain.User;
 
 /**
@@ -29,14 +31,19 @@ public final class UserViewConvertor {
     private UserViewConvertor() {
     }
 
+    public static List<RouteServiceVo> toServiceVos(List<RouteService> services) {
+        return services.stream()
+            .map(s -> new RouteServiceVo(s.id(), s.name(), s.host(), s.port()))
+            .toList();
+    }
+
     public static AuthorityVo toVo(Authority authority) {
         return AuthorityVo.builder()
             .id(authority.id())
             .code(authority.code())
             .protocol(authority.protocol())
             .methodType(authority.methodType())
-            .serviceHost(authority.serviceHost())
-            .servicePort(authority.servicePort())
+            .serviceId(authority.serviceId())
             .routePattern(authority.routePattern())
             .created(authority.created())
             .updated(authority.updated())
@@ -176,14 +183,15 @@ public final class UserViewConvertor {
         return authorizations.stream().map(UserViewConvertor::toRpc).toList();
     }
 
-    public static AuthorityRpcVo toRpc(Authority authority) {
+    public static AuthorityRpcVo toRpc(ResolvedAuthority route) {
+        Authority authority = route.authority();
         return AuthorityRpcVo.builder()
             .id(authority.id())
             .code(authority.code())
             .protocol(authority.protocol())
             .methodType(authority.methodType())
-            .serviceHost(authority.serviceHost())
-            .servicePort(authority.servicePort())
+            .serviceHost(route.service().host())
+            .servicePort(route.service().port())
             .routePattern(authority.routePattern())
             .type(authority.type())
             .status(authority.status())
@@ -191,7 +199,7 @@ public final class UserViewConvertor {
             .build();
     }
 
-    public static List<AuthorityRpcVo> toAuthorityRpcs(List<Authority> authorities) {
+    public static List<AuthorityRpcVo> toAuthorityRpcs(List<ResolvedAuthority> authorities) {
         return authorities.stream().map(UserViewConvertor::toRpc).toList();
     }
 
