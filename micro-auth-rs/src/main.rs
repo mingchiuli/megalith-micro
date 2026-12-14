@@ -11,7 +11,7 @@ use micro_auth_rs::{
             directory::{CONTRACTS, Directory},
         },
     },
-    application::{Auth, CookiePolicy},
+    application::{Auth, CookiePolicy, ports::UserDirectory},
     domain::token::Tokens,
 };
 use std::{sync::Arc, time::Duration};
@@ -74,6 +74,13 @@ fn main() -> Result<()> {
                 async move { app.evict(&serde_json::from_slice(&bytes)?).await }
             },
         );
+        // Use the normal cache path so eviction and concurrent requests share the same lock.
+        let warmup = directory.clone();
+        tasks.spawn(async move {
+            if let Err(error) = warmup.authorities(false).await {
+                tracing::warn!(%error, "route cache warmup failed");
+            }
+        });
         let health = directory.cache.clone();
         let result = web::serve(
             port,

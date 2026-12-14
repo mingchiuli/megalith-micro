@@ -7,6 +7,7 @@ use url::Url;
 pub struct Settings {
     pub bind: SocketAddr,
     pub redis: Url,
+    pub redis_timeout: Duration,
     pub amqp: Url,
     pub blog: String,
     pub engine: String,
@@ -89,6 +90,7 @@ impl Settings {
                 read("server.port")?.parse()?,
             ),
             redis,
+            redis_timeout: duration(&read("spring.data.redis.timeout")?)?,
             amqp,
             indexes,
             batch,

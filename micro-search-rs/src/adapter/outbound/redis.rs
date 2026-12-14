@@ -1,6 +1,9 @@
 use crate::application::ports::SearchState;
-use anyhow::{Result, ensure};
-use redis::{AsyncCommands, Script, aio::ConnectionManager};
+use anyhow::{Context, Result, ensure};
+use redis::{
+    AsyncCommands, Script,
+    aio::{ConnectionManager, ConnectionManagerConfig},
+};
 use serde_json::Value;
 use std::{future::Future, time::Duration};
 use uuid::Uuid;
@@ -8,9 +11,12 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Store(ConnectionManager);
 impl Store {
-    pub async fn connect(url: &str) -> Result<Self> {
+    pub async fn connect(url: &str, timeout: Duration) -> Result<Self> {
+        let config = ConnectionManagerConfig::new().set_response_timeout(Some(timeout));
         Ok(Self(
-            redis::Client::open(url)?.get_connection_manager().await?,
+            redis::Client::open(url)?
+                .get_connection_manager_with_config(config)
+                .await?,
         ))
     }
 }
@@ -98,7 +104,8 @@ impl SearchState for Store {
             .arg(ttl.as_millis() as u64)
             .ignore()
             .query_async(&mut self.0.clone())
-            .await?;
+            .await
+            .with_context(|| format!("read recommendation page at offset {offset}"))?;
         if raw.is_empty() {
             return Ok(None);
         }
@@ -139,31 +146,70 @@ impl SearchState for Store {
             Uuid::new_v4()
         };
         let list = format!("megalith:search:{index}:feed:{id}");
-        let mut expected = 0;
+        if rows.is_empty() {
+            conn.pset_ex::<_, _, ()>(generation_key, id.to_string(), ttl)
+                .await
+                .context("cache empty recommendation generation")?;
+            return Ok(id);
+        }
+        let mut staged = 0;
         for chunk in rows.chunks(128) {
             let values = chunk
                 .iter()
                 .map(serde_json::to_string)
                 .collect::<Result<Vec<_>, _>>()?;
-            let (length,): (usize,) = redis::pipe()
-                .atomic()
-                .cmd("RPUSH")
+            // EVAL avoids resending an entire chunk after a cold EVALSHA miss.
+            let length: usize = redis::cmd("EVAL")
+                .arg(include_str!("redis/scripts/append_snapshot.lua"))
+                .arg(2)
                 .arg(&list)
-                .arg(values)
-                .cmd("PEXPIRE")
-                .arg(&list)
+                .arg(generation_key)
+                .arg(staged)
+                .arg(rows.len())
                 .arg(ttl)
-                .ignore()
+                .arg(id.to_string())
+                .arg(values)
                 .query_async(&mut conn)
-                .await?;
-            expected += chunk.len();
+                .await
+                .with_context(|| format!("stage recommendation snapshot at offset {staged}"))?;
+            staged += chunk.len();
             ensure!(
-                length == expected,
+                length == staged,
                 "recommendation list expired during staging"
             );
         }
-        conn.pset_ex::<_, _, ()>(generation_key, id.to_string(), ttl)
-            .await?;
         Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    #[ignore = "requires an isolated Redis"]
+    async fn recommendation_snapshot_spans_multiple_batches() -> Result<()> {
+        let port = std::env::var("SEARCH_TEST_REDIS_PORT").unwrap_or_else(|_| "6379".into());
+        let store = Store::connect(
+            &format!("redis://127.0.0.1:{port}/"),
+            crate::config::Settings::load()?.redis_timeout,
+        )
+        .await?;
+        let index = Uuid::new_v4().to_string();
+        let key = format!("megalith:search:{index}:cards:test");
+        let ttl = Duration::from_secs(60);
+        let rows: Vec<_> = (0..202)
+            .map(|id| json!({"id":id,"title":"x".repeat(256)}))
+            .collect();
+        let id = store.save_snapshot(&index, &key, &rows, ttl).await?;
+        assert_eq!(store.snapshot_id(&key).await?, Some(id));
+        let page = store.snapshot_page(&index, id, 125, 5, ttl).await?.unwrap();
+        assert_eq!(page, rows[125..131]);
+        let last = store.snapshot_page(&index, id, 200, 5, ttl).await?.unwrap();
+        assert_eq!(last, rows[200..]);
+        assert!(store.save_snapshot(&index, &key, &[], ttl).await?.is_nil());
+        assert_eq!(store.snapshot_id(&key).await?, Some(Uuid::nil()));
+        Ok(())
     }
 }

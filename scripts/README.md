@@ -106,6 +106,18 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
   listeners. The RabbitMQ HTTP listener (`15672`) permits only GET for the search queues.
 - Verify credentials from the application network, database route targets, search indexes and
   telemetry ingestion before rollout. A ping or a successful Compose parse is not sufficient.
+- For `micro-base`, use the three Spring `MANAGEMENT_*_HEADERS_AUTHORIZATION` settings
+  without `OTEL_EXPORTER_OTLP_HEADERS`. If a shared `env_file` supplies both, unset the
+  generic header for Base only. Duplicate Authorization headers cause nginx to reject OTLP
+  with HTTP 400. Leave the generic header available to clients that depend on it.
+- Auth, exhibit and search declare their Redis response timeouts in `application.yml`
+  (`spring.data.redis.timeout`): auth and exhibit `2s`, search `3s`. Override with
+  `SPRING_DATA_REDIS_TIMEOUT` (`3s` or milliseconds). Size this client timeout for a
+  full batch transfer over the tunnel, not just the round-trip time.
+  Test with a cold recommendation page and a second cursor page; a small PING does not
+  exercise snapshot writes. The gateway allows 5s for the single authorization request
+  (`megalith.blog.auth.timeout_ms` in its `application.yml`, `MEGALITH__BLOG__AUTH__TIMEOUT_MS`
+  to override).
 
 **Direct administration**
 

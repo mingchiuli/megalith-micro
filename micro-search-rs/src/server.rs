@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 
 pub async fn serve(cfg: Settings) -> Result<()> {
     let cfg = Arc::new(cfg);
-    let store = Store::connect(cfg.redis.as_str()).await?;
+    let store = Store::connect(cfg.redis.as_str(), cfg.redis_timeout).await?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(60))

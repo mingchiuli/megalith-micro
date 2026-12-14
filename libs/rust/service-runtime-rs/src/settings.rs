@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use cache_rs::{Cache, CacheConfig, Contract, EvictionConfig, RabbitConfig, TransportMode};
 use config::{Config, File, FileFormat};
-use redis::aio::ConnectionManager;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use std::{env, sync::Arc, time::Duration};
 use url::Url;
 
@@ -54,7 +54,11 @@ impl Settings {
             url.set_password(Some(&password))
                 .map_err(|_| anyhow::anyhow!("invalid Redis password"))?;
         }
-        Ok(ConnectionManager::new(redis::Client::open(url)?).await?)
+        let timeout = self.duration("spring.data.redis.timeout", Duration::from_secs(2))?;
+        let config = ConnectionManagerConfig::new().set_response_timeout(Some(timeout));
+        Ok(redis::Client::open(url)?
+            .get_connection_manager_with_config(config)
+            .await?)
     }
     pub fn amqp(&self) -> Result<String> {
         let mut url = Url::parse("amqp://localhost")?;

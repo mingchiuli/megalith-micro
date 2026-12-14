@@ -11,7 +11,7 @@ use crate::exception::{ClientError, handle_api_error};
 use crate::proxy::{AuthRouteRequest, AuthorizedRoute};
 use crate::result::ApiResult;
 
-const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_millis(1200);
+const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_AUTH_MAX_INFLIGHT: usize = 512;
 const AUTH_FAILURE_THRESHOLD: u32 = 10;
 const AUTH_CIRCUIT_OPEN: Duration = Duration::from_secs(3);

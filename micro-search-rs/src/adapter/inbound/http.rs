@@ -99,7 +99,7 @@ impl From<anyhow::Error> for Error {
         if let Some(c) = e.downcast_ref::<Conflict>() {
             Self(StatusCode::CONFLICT, 2000, c.to_string())
         } else {
-            tracing::error!(error=%e,"search operation failed");
+            tracing::error!(error = %format_args!("{e:#}"), "search operation failed");
             Self(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 9999,

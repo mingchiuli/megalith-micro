@@ -30,7 +30,9 @@ COMMANDS = {
         ("cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"),
     ),
     "rust-test": (("cargo", "test", "--workspace"),),
-    "search-integration": (("cargo", "test", "-p", "micro-search-rs", "--test", "service", "--", "--ignored"),),
+    "search-integration": (
+        ("cargo", "test", "-p", "micro-search-rs", "--lib", "--test", "service", "--", "--ignored"),
+    ),
     "rust-redis": (
         (
             "cargo",
