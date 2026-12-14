@@ -12,7 +12,7 @@ plugins {
     // Only declare plugin versions, don't apply to root project
     id("io.spring.dependency-management") version "1.1.7" apply false
     id("org.springframework.boot") version "4.2.0" apply false
-    id("org.graalvm.buildtools.native") version "1.1.20" apply false
+    id("org.graalvm.buildtools.native") version "1.1.21" apply false
     id("org.hibernate.orm") version "7.4.18.Final" apply false
 }
 
@@ -154,7 +154,7 @@ subprojects {
             // module can declare them without a version.
             dependency("com.tngtech.archunit:archunit:1.5.1")
             dependency("com.tngtech.archunit:archunit-junit5:1.5.1")
-            dependency("org.redisson:redisson:4.8.0")
+            dependency("org.redisson:redisson:4.9.0")
         }
     }
 
