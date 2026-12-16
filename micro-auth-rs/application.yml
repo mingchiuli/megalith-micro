@@ -23,6 +23,7 @@ megalith:
         queue-prefix: cache.user.evict.queue.
         exchange: cache.user.evict.fanout.exchange
   auth:
+    route-warmup-interval: 15s
     code:
       max-attempts: 3
     password-failures:

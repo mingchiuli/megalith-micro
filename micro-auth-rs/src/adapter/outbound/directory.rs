@@ -56,12 +56,19 @@ impl crate::application::ports::UserDirectory for Directory {
             .context("missing user access")
     }
     async fn authorities(&self, fresh: bool) -> Result<Vec<Authority>> {
-        if fresh {
-            return self.load_authorities().await;
+        let started = std::time::Instant::now();
+        let result = if fresh {
+            self.load_authorities().await
+        } else {
+            self.cached_authorities()
+                .await
+                .and_then(|routes| routes.context("missing authorities"))
+        };
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_secs(1) {
+            tracing::warn!(fresh, elapsed_ms = elapsed.as_millis(), "slow route lookup");
         }
-        self.cached_authorities()
-            .await?
-            .context("missing authorities")
+        result
     }
     async fn roles(&self, ids: &[i64], fresh: bool) -> Result<Vec<RoleAuthorizationRpcVo>> {
         if ids.is_empty() {

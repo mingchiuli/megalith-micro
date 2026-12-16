@@ -1,4 +1,5 @@
 pub mod ports;
+pub mod route_warmup;
 
 use crate::domain::{
     Channel, authorization,

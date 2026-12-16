@@ -11,14 +11,19 @@ use micro_auth_rs::{
             directory::{CONTRACTS, Directory},
         },
     },
-    application::{Auth, CookiePolicy, ports::UserDirectory},
+    application::{Auth, CookiePolicy, route_warmup},
     domain::token::Tokens,
 };
 use std::{sync::Arc, time::Duration};
+use tokio::sync::oneshot;
 
 fn main() -> Result<()> {
     let s = Settings::load(include_str!("../application.yml"))?;
     let port = s.parse("server.port")?;
+    let warmup_interval = s.duration(
+        "megalith.auth.route-warmup-interval",
+        Duration::from_secs(15),
+    )?;
     web::run("micro-auth", port, async move {
         let tasks = BackgroundTasks::default();
         let http = reqwest::Client::builder()
@@ -26,10 +31,10 @@ fn main() -> Result<()> {
             .build()?;
         let redis = s.redis().await?;
         let cache = s.cache(redis.clone(), &CONTRACTS).await?;
-        let directory = Directory {
+        let directory = Arc::new(Directory {
             base: BaseClient::new(http.clone(), &s.get("megalith.blog.user-url")?),
             cache,
-        };
+        });
         let tokens = Tokens::new(
             &s.get("megalith.auth.jwt.secret")?,
             s.get("megalith.auth.jwt.issuer")?,
@@ -64,7 +69,7 @@ fn main() -> Result<()> {
             "invalid token cookie policy"
         );
         let delivery = Delivery::new(&s, http)?;
-        let events = Arc::new(directory.clone());
+        let events = directory.clone();
         let worker = messaging::consume(
             s.amqp()?,
             "user.auth.menu.change.queue.auth",
@@ -74,19 +79,18 @@ fn main() -> Result<()> {
                 async move { app.evict(&serde_json::from_slice(&bytes)?).await }
             },
         );
-        // Use the normal cache path so eviction and concurrent requests share the same lock.
-        let warmup = directory.clone();
-        tasks.spawn(async move {
-            if let Err(error) = warmup.authorities(false).await {
-                tracing::warn!(%error, "route cache warmup failed");
-            }
-        });
+        let (stop_warmup, stopped) = oneshot::channel();
+        tasks.spawn(route_warmup::run(
+            directory.clone(),
+            warmup_interval,
+            stopped,
+        ));
         let health = directory.cache.clone();
         let result = web::serve(
             port,
             http::router(Auth {
                 tasks: tasks.clone(),
-                directory: Arc::new(directory),
+                directory,
                 tokens,
                 codes: Arc::new(codes),
                 delivery: Arc::new(delivery),
@@ -96,6 +100,7 @@ fn main() -> Result<()> {
             worker.readiness(),
         )
         .await;
+        let _ = stop_warmup.send(());
         tokio::join!(worker.shutdown(), tasks.shutdown());
         if let Some(cache) = Arc::into_inner(health) {
             cache.shutdown().await?;
