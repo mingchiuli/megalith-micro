@@ -1,15 +1,30 @@
 # AGENTS.md - Megalith Micro
 
-Operating notes for AI coding agents working in this repository. Read [README.md](README.md) for
-the complete architecture, application responsibilities, deployment model, and frontend SSR flow;
-this file records the implementation constraints that are easy to miss.
+Read [README.md](README.md) for the system overview and [the technical reference](docs/reference.md)
+for contracts, module boundaries and build instructions. These rules govern changes to the repository.
+
+## Maintainability and documentation
+
+- Keep `main.rs` focused on configuration, wiring and shutdown. Put service-specific background
+  policies in the owning application module behind existing ports. Keep Redis, HTTP and broker
+  details in adapters. Do not introduce a shared scheduler for one service.
+- Give each long-running task an owner, a stop signal and a bounded shutdown path. Avoid
+  overlapping periodic runs. Cache warmups must use the normal read and eviction contract,
+  never bypass a required fresh read or extend authorization beyond its validity.
+- Put external-service tests under the module's `tests/` directory. Use isolated fixtures,
+  observe outcomes with bounded waits, and run ignored suites explicitly in CI. Cover failures,
+  recovery and shutdown when changing background tasks.
+- Keep the root README short: project background, one complete [system diagram](docs/architecture.svg),
+  the main flows and links. Update the diagram alongside changes to service ownership, traffic,
+  event delivery or trust boundaries. Check the rendered diagram and relative links. Keep commands,
+  configuration tables and migration procedures in the reference or the relevant runbook, not
+  duplicated in the overview.
 
 ## Toolchain
 
-- Java 25 (GraalVM 25.6 Innovation HotSpot), Spring Boot 4.2.0, Hibernate ORM
-  enhancer plugin 7.4.17.Final, Redisson 4.8.0, and Caffeine. Runtime dependencies use the
-  Spring Boot BOM; the Hibernate plugin version is pinned separately in `build.gradle.kts`.
-- Gradle 9.9.1 Kotlin DSL; the root `build.gradle.kts` configures all Java subprojects.
+- Java 25 (GraalVM 25.6 Innovation HotSpot), Spring Boot, Hibernate ORM, Redisson and Caffeine.
+  Use the checked-in Gradle Wrapper. The root `build.gradle.kts` configures all Java subprojects
+  and pins the Hibernate enhancer separately from the Spring Boot BOM.
 - Java module directories and Gradle subprojects use the `-java` suffix. Rust 2024 directories,
   Cargo packages, image names and executable names use `-rs`. The frontend directory and Bun
   package use `-ts`. Do not infer Compose service names or Maven coordinates from these suffixes.

@@ -1,0 +1,564 @@
+# Megalith Micro technical reference
+
+[System overview](../README.md) · [Data and services](#data-and-service-dependencies) ·
+[Modules](#applications-and-modules) · [Frontend](#frontend) ·
+[Upgrades and rebuilds](#collaboration-compatibility-and-search-rebuilds) · [Build](#build)
+
+## Service contracts
+
+### Data and service dependencies
+
+| Resource | Owners / clients | Responsibility |
+| --- | --- | --- |
+| MariaDB | `micro-base` | User and blog domain data, working drafts, immutable revisions, and transactional outbox rows |
+| Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, period visitor counts, distributed task locks, and collaboration Streams/state |
+| RabbitMQ | User/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
+| Meilisearch | `micro-search` | Public, admin and revision search projections |
+| OpenObserve | Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
+
+`micro-exhibit` reads article details from `micro-base`, recommendations from `micro-search`, and
+author details from `micro-base`. It also calls `micro-base` to increment article views. `micro-base`
+uses `micro-search` for search/list projections and batched read-count updates. Search maintenance
+reads authoritative snapshots from `micro-base`. Auth cache misses fetch user access and role
+authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
+Role status, authority codes, and data permissions come from those role authorization snapshots.
+
+### Route service directory
+
+Manage shared route targets under **服务管理** (`/sys/services`). Each `m_authority.service_id`
+refers to one `m_service` row without a database foreign key. Select the service in the authority
+editor; its host and port are no longer copied into each route. Only register trusted Docker
+aliases under `svc.chiu.wiki`, never the gateway itself. Changing a target moves **all** linked
+routes. A referenced service cannot be deleted, even when its routes are disabled.
+
+On a route-cache miss, Base reads enabled authorities and their services in two bulk queries
+within one repeatable-read snapshot. `/inner/authority/list` still returns resolved
+`serviceHost` and `servicePort`. Auth caches that result in Moka and Redis; service writes
+enqueue route invalidation in the same transaction. HTTP and WebSocket requests still need
+only one gateway authorization call. Before upgrading, follow the
+[database and cache cutover](migration/cutover.md#maintenance-window).
+
+Auth reads the shared route snapshot at startup and waits `megalith.auth.route-warmup-interval`
+between reads (override with `MEGALITH_AUTH_ROUTE_WARMUP_INTERVAL`). Hits do not refresh the TTL.
+After expiry or eviction a request can still arrive before the next warmup. Ticket issuance
+continues to require fresh reads.
+
+### Production networking and monitoring
+
+The application host runs nginx, the frontend, the gateway and the business services.
+The router hosts MariaDB, Redis, RabbitMQ, Meilisearch and OpenObserve. Each side resolves
+its own private names; ordinary application DNS lookups do not travel across the tunnel.
+
+| Namespace | Resolver | Records |
+| --- | --- | --- |
+| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend` |
+| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `redis`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
+| `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor` and `mq` use the management proxy; `luci` uses uhttpd |
+
+Compose service names remain valid for deployment and existing routes. Application URLs use
+the aliases, so `search.svc.chiu.wiki` identifies the search application, whereas
+`search.infra.chiu.wiki` identifies Meilisearch. The latter resolves on the host as well as
+in containers. Keep actual addresses, peer keys and router configuration outside Git.
+
+All application services export correlated OpenTelemetry traces, metrics, and logs. Browser traffic
+is observed at the gateway; the browser does not export directly to the private APM endpoint.
+Gateway request metrics use the authorized route pattern, with a bounded `unknown` label when the
+auth response omits it.
+
+The application tunnel uses [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard)
+as its WSS transport. GitHub Actions uses a separate native WireGuard peer on the application
+host. Neither path grants access to the router's full RabbitMQ management API.
+
+For direct administration, the operator connects to a separate WireGuard listener on the router.
+Public DDNS identifies the tunnel endpoint only. The home resolver answers the management
+names locally and forwards other queries to its WAN resolvers. The application host no longer
+proxies the monitoring UI.
+The router's nginx serves both UIs only over the operator tunnel on `9443` with an ACME DNS-01
+certificate. LuCI runs separately on uhttpd and is available over the operator tunnel on `443`
+or directly from the home LAN at the router's LAN address on `80` and `443`. No management UI
+is exposed on the WAN. See the [router cutover checks](../scripts/README.md#router-cutover-checklist)
+for DNS, certificate and access requirements.
+
+### Message and outbox topology
+
+User and blog changes propagate through a transactional outbox and RabbitMQ. Each event has
+dedicated consumers for authorization caches, search indexing, presentation state, or related
+content cleanup.
+
+The durable fanout exchanges and consumer queues are:
+
+| Event | Exchange | Queues |
+| --- | --- | --- |
+| `AuthCacheEvictMessage` | `user.auth.menu.change.fanout.exchange` | `user.auth.menu.change.queue.auth` |
+| `UserDeletedMessage` | `user.deleted.fanout.exchange` | `user.deleted.queue.blog` |
+| `BlogChangedMessage` | `blog.change.fanout.exchange` | `blog.change.queue.es`, `blog.change.queue.cache`, `blog.change.queue.recycle` |
+| `BlogAdminIndexMessage` | `blog.admin.change.fanout.exchange` | `blog.admin.change.queue.es` |
+
+| Event | Producer | Consumer | Responsibility |
+| --- | --- | --- | --- |
+| `AuthCacheEvictMessage` | `micro-base` | `micro-auth` | Invalidate authorization, menu, and route caches |
+| `UserDeletedMessage` | `micro-base` | `micro-base` | Delete the user's blogs and emit the corresponding blog events |
+| `BlogChangedMessage` | `micro-base` | `micro-search` | Update the search index |
+| `BlogAdminIndexMessage` | `micro-base` | `micro-search` | Update admin blog and immutable revision projections |
+| `BlogChangedMessage` | `micro-base` | `micro-exhibit` | Evict published content and invalidate obsolete read tokens |
+| `BlogChangedMessage` | `micro-base` | `micro-base` | Retain recycle-bin metadata for operator removals |
+
+Domain writes and outbox entries commit in the same database transaction. The publisher removes
+an outbox entry after RabbitMQ confirms publication and retries failed publications with bounded
+backoff. Consumers use manual acknowledgements and confirmed retry publication; messages that
+exhaust their delayed retries are retained in dead-letter queues for investigation and recovery.
+
+### Search and caching
+
+Meilisearch serves public search and recommendations from `blog_search`. Administration
+lists use `blog_admin_search`, and version search uses `blog_revision_search`. Editing and version
+diff payloads are read from MariaDB so index lag cannot affect the editor. Content events carry
+self-contained administration snapshots and monotonic projection revisions so consumers can reject
+out-of-order updates without reading potentially stale index state. The search adapter initializes the three serving indexes at startup. Writers serialize revisions
+per article across replicas and wait for the Meilisearch task before acknowledging the event.
+The maintenance rebuild validates staging indexes and swaps all three pairs atomically.
+The returned previous index UID holds the backup after the swap. Recommendation cursors use
+short-lived sorted snapshots in Redis. Public keyword results use Meilisearch relevance with read count and update time as tie breakers.
+The first recommendation page for an index generation reads the published
+documents and applies the read-count and publication-age formula. `total` counts all article identities;
+`publishedTotal` counts only identities with a published revision. Public and administration rebuilds
+validate against those respective counts. Article visits update MariaDB counters;
+cumulative counts are synchronized to Meilisearch in batches through idempotent updates.
+
+Both ordinary and read-token detail requests resolve the current online publication and read count
+in MariaDB through `micro-base`. Exhibit caches the immutable content and its masking spans together
+by article and revision ID, then applies the reader's permissions and adds the author's details.
+The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and
+invalidates obsolete read tokens. The admin list displays cumulative reads, not weekly reads.
+Published articles use the periodically synchronized public search count; missing counts are
+filled in a single MariaDB query for IDs already on the authorized page. A zero is a valid count.
+
+Site visitor counts are distinct from article reads. Auth records unique IPs in Redis HyperLogLogs;
+exhibit reads the current UTC+08:00 day, ISO week, month and year using the same keys. Each bucket
+gets a TTL on first write (2, 8, 32 and 367 days respectively); neither reads nor subsequent writes
+extend it. No service has to be online at midnight. Deploy auth and exhibit together: the new buckets
+start empty. If existing visitor totals must be retained, pause visit writes and verify each old
+counter was reset for the current period before copying it into the corresponding period key and
+setting its TTL. Do not import a counter whose period is unknown. After all old replicas are retired,
+operators can `UNLINK` the legacy fixed keys
+`{visit_record}_day`, `{visit_record}_week`, `{visit_record}_month`, `{visit_record}_year`,
+`statisticsFinishKey`, `hot_read` and the five `blog:existence:v1:` keys (`bitmap`, `ready`,
+`rebuild-lock`, `staging`, `rebuild-touched`). Keep `blog:event-revision:*` for token invalidation.
+
+Auth and exhibit use [cache-rs](../libs/rust/cache-rs/) with Moka L1 and Redis L2. The
+[Java cache starter](../libs/java/cache-java/README.md) uses Caffeine for L1. Both implementations
+share the versioned key format and distributed eviction contract.
+
+### Stateless collaboration
+
+`micro-sync-rs` uses YRS CRDT for collaborative documents and Redis for coordination across
+replicas. Document and awareness updates flow through shared Redis Streams to connected clients.
+Snapshots, presence, connection leases, and compaction state also live in Redis, allowing any
+replica to serve any room without sticky sessions or a dedicated room owner.
+
+## Applications and Modules
+
+### Deployable Applications
+
+| Module | Compose service / CI input | Responsibility |
+| --- | --- | --- |
+| `micro-gateway-rs` | `micro-gateway-rs` | Streaming HTTP/WebSocket proxy, origin checks, centralized authorization entry point, and dynamic routing |
+| `micro-auth-rs` | `micro-auth` | JWT, login, route authorization, and authorization snapshot caches |
+| `micro-base-java` | `micro-base` | Users, roles, menus, authorities, data permissions, blog content, versions, recycle bin, and both transactional outboxes |
+| `micro-exhibit-rs` | `micro-exhibit` | Content presentation, visit statistics, and presentation state |
+| `micro-search-rs` | `micro-search` | Meilisearch full-text search and index event consumption |
+| `micro-sync-rs` | `micro-sync-rs` | Stateless real-time collaboration backed by YRS CRDT and Redis |
+| `micro-frontend-ts` | `megalith-frontend` | Vue 3 SSR, server prefetch, client hydration, and embedded static assets |
+
+The seven deployable applications live at the repository root. Shared libraries live in
+`libs/java/` and `libs/rust/`. Gradle, Cargo, and Bun use their own root manifests and lockfiles where applicable.
+
+### Shared Java Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `cache-java` | Caffeine L1 + Redis L2 caching, exact eviction, and replica-wide invalidation |
+| `common-contract-java` | Result, error, paging, validation, security, and message contracts |
+| `common-arch-java` | The shared ArchUnit rules every Java application runs in its layering test |
+| `common-native-hints-java` | Shared third-party GraalVM compatibility hints, discovered through Spring AOT factories |
+
+`micro-base-java` keeps its infrastructure for HTTP, RPC, observability, messaging, the outbox,
+scheduling, and SQL export under `wiki.chiu.micro.common`. Spring Boot discovers the configurations
+through the base application's `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
+The outbox package has its own domain, application, adapters, and configuration.
+
+`common-contract-java` groups its contracts directly under `wiki.chiu.micro.common`. It uses
+`result` for response envelopes, `error` for error codes, `exception` for the runtime exception types that
+carry them, `message` for outbox payloads, `model` for cross-service projections, `enums` for
+shared domain enumerations, `constant` for shared constants, `page` for the paging envelope,
+`security` for the trusted principal and internal headers, and `validation` for reusable request
+validators. `common-arch-java` owns
+`wiki.chiu.micro.common.arch` and holds the ArchUnit rules that give every application the same
+layer rules instead of one hand-written rule set per service.
+
+`common-native-hints-java` owns `wiki.chiu.micro.common.nativehints`. The cache starter and
+`micro-base-java` bring it onto the runtime classpath so Redisson's Netty
+transport receives the same native hints. It does not pull Netty into applications that do not use
+it. Caffeine and cache serialization hints stay in `cache-java`; HTTP payloads and service resources
+stay in each service's registrar. The native-hints artifact is published alongside the cache starter
+with the same `cache-v` release version.
+
+### Java application boundaries
+
+Both domains in the base application use the same ports-and-adapters layout:
+
+| Package | Responsibility |
+| --- | --- |
+| `domain` | Business entities and domain state without delivery or infrastructure dependencies |
+| `application.model` | Use-case-specific inputs, outputs, pages, and event context |
+| `application.port.in` | Use cases exposed to HTTP, messaging, and schedulers |
+| `application.port.out` | Persistence, remote service, Redis, search, and object-storage capabilities required by use cases |
+| `application.service` | Use-case orchestration; depends on domain types and ports rather than adapters |
+| `adapter.in.*` | Functional WebMVC handlers/routes, the Spring Security filter chain, RabbitMQ consumers, and schedulers |
+| `adapter.out.*` | HTTP clients, Spring Data repositories and JPA entities, transactional writers, Redis, Meilisearch, metrics, object storage, and token codecs |
+| `config` | Spring wiring, configuration properties, RabbitMQ topology, AOT hints, and application configuration |
+
+Each domain in `micro-base-java` owns its internal HTTP interfaces and RPC records in
+`adapter.in.http.contract`. The handlers implement those interfaces, and the functional routers
+register the endpoints under `/inner`. Rust clients use the HTTP contracts in `libs/rust/api-rs`.
+
+`domain` and `application` are framework-free: no Spring, Hibernate, Redisson, Jackson, micrometer,
+or search engine type appears there, and neither layer names another service's wire contract.
+Adapters may use those frameworks but never reach into `config` or across to the opposite adapter
+direction, and `config` is the only place that knows every implementation: application services
+carry no Spring annotations and are declared as beans there.
+
+Messaging input adapters translate shared queue envelopes into application commands before invoking
+use cases. Domain models do not construct or consume aggregate transport snapshots; conversion lives
+in adapter convertors. Shared business enums, value objects, and application read projections remain
+available through `common-contract-java`.
+
+Input adapters call ports, and application services call output ports. Spring Data, Redisson,
+remote HTTP contracts, and storage clients stay behind output adapters. Application services
+prepare inputs and coordinate use cases; persistence adapters own the short transactions that
+commit domain writes and outbox entries. An export or download use case returns the rows to export,
+and the adapter that offers the download renders the script with `wiki.chiu.micro.common.export` and writes the
+response. A paged use case returns the core `application.model.Page`, and the adapter that renders
+the response builds the shared `common-contract-java` `PageAdapter` envelope from it. `common-arch-java` runs
+the shared dependency, transaction, and package-layout rules for every application, and a service
+adds only the rules it needs on top. Transaction checks identify persistence writers by their
+method/class annotations, follow persistence helpers and method references, and reject Spring Data
+repository reads without relying on a `Wrapper` class-name suffix. Read-only transactions and reads
+outside write transactions remain supported. Data conversion belongs in dedicated adapter
+`*Convertor` classes.
+
+The base application imports the typed auth client from its blog outbound adapter.
+The outbox publisher and management
+endpoint select USER or BLOG explicitly. The search source inspects only the BLOG backlog.
+
+### Rust application boundaries
+
+Rust image names and executable paths use the `-rs` module suffix. Compose service names stay
+stable: `micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
+`micro-exhibit:8083`. Both use the workspace path dependency `libs/rust/cache-rs`, the
+typed contracts in `libs/rust/api-rs`, service wiring in `libs/rust/service-runtime-rs`, and the
+same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
+`POST /login` handler previously installed by Spring Security. See the
+[base cutover instructions](migration/cutover.md) and the
+[migration acceptance report](migration/acceptance.md).
+
+`micro-search-rs` runs on Tokio and Axum at port 8085. It owns the search HTTP contract.
+`micro-base` and `micro-exhibit` keep their typed clients in their outbound HTTP adapters.
+The `megalith-micro-search-rs` image serves `micro-search:8085`. The binary embeds
+`micro-search-rs/application.yml`. The Rust services use the `megalith-otel` workspace
+crate in `libs/rust/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
+Compose may supply the existing dotted Spring configuration keys or their uppercase environment
+forms, including the Redis password, RabbitMQ credentials and Meilisearch key. The rebuild reads
+source snapshots and writes staging indexes through application ports. The outbound adapters own
+base HTTP, Meilisearch, Redis locks and RabbitMQ queue checks. Public writes,
+read-count batches and recommendation snapshots coordinate across replicas in Redis.
+
+
+The collaboration service separates protocol, application, and infrastructure concerns. The
+gateway organizes its code around authentication, forwarding policies, and HTTP/WebSocket delivery:
+
+| Service area | Responsibility |
+| --- | --- |
+| `micro-sync-rs/domain` | Yjs protocol handling and collaboration event/state models |
+| `micro-sync-rs/application` | Room, relay, lease, presence, and compaction orchestration through store ports |
+| `micro-sync-rs/adapter/inbound` | Axum WebSocket and health delivery |
+| `micro-sync-rs/adapter/outbound/redis` | Redis Streams, snapshots, presence, workers, connections, and external Lua scripts |
+| `micro-gateway-rs/client` | Pooled downstream HTTP and the bounded auth control-plane client |
+| `micro-gateway-rs/proxy` | Authorized-route models and no-I/O origin, header, URI, and WebSocket-frame policies |
+| `micro-gateway-rs/handler`, `middleware` | Axum HTTP/WebSocket delivery and single-pass authorization flow |
+
+`micro-sync-rs` application code depends on store traits and application-level errors; Redis
+connections, keys, and Stream IDs are encapsulated by the outbound adapter. The gateway keeps
+no-I/O forwarding policies separate from the clients, handlers, and middleware that perform
+network operations.
+
+## Frontend
+
+`micro-frontend-ts` serves the public site and administration interface using Vue 3 and Bun. It is
+built and deployed independently of the Java and Rust services. Dependency versions are declared
+directly in `micro-frontend-ts/package.json` and resolved into the single root `bun.lock`.
+
+Public and administration routes are rendered on the Bun server and hydrated by Vue in the
+browser. Each SSR request creates isolated Vue Router, Pinia, i18n, head-management, and HTTP
+state. The server prefetches route data through `micro-gateway-rs`, and the browser reuses it
+during hydration. Browser API and WebSocket requests reach the gateway directly through nginx.
+
+Authentication uses HttpOnly cookies. The SSR server forwards request cookies to the gateway and
+propagates refreshed `Set-Cookie` headers. Access and refresh tokens stay outside browser
+JavaScript and client-side storage.
+
+### Editor collaboration and drafts
+
+The administration editor combines Yjs real-time collaboration with local and server draft
+persistence. Document changes synchronize with `micro-sync-rs` over WebSocket and merge through the
+CRDT. IndexedDB buffers offline changes, while `m_blog_draft` stores the current server-side working
+copy. Autosaves accept incomplete titles, descriptions, and content; explicit version saves and
+publication require all three fields to be nonblank. Version saves create immutable rows in
+`m_blog_revision`; publishing moves the blog's published revision pointer without modifying history.
+The version page compares the selected version with its immediate predecessor. The application layer
+prepares the current identity,
+working draft, published revision, and next revision number before a short persistence transaction;
+conditional revision checks reject competing saves without querying inside the write transaction.
+
+Collaboration and draft storage run in the browser. Each new editor creates an independent server draft in the browser and records its ID in the URL.
+Rooms and local draft keys include an article's `collaborationEpoch`. Publishing (including restoring a
+historical publication), deleting a working draft, or recovering a deleted article starts a new epoch;
+ordinary draft saves and status changes keep it. The blog service initializes each room through the
+sync service before signing a ticket. Redis atomically installs one YRS seed, including empty documents;
+browsers never independently seed the same room.
+
+Collaboration tickets use authoritative user/role reads at the existing single route-authorization
+boundary. Their authorization expires within 60 seconds of that check, and the gateway terminates
+connections at that absolute deadline, including downstream connection time. Replaying a ticket cannot
+extend its lifetime. Clients renew and reconnect 15 seconds before expiry; denied authorization pauses
+editing while retaining local content. Epoch changes preserve the old content as read-only recovery
+copies and reload the current editor state. Old-epoch HTTP saves are rejected with 409.
+The editor supports online collaboration when local storage is unavailable. Published blogs open a
+newer active draft automatically; older drafts are retained as read-only history and never override
+the published version. A newer active draft is based on the current published revision and has a
+later saved timestamp.
+
+### Runtime and configuration
+
+Vite builds the client and SSR bundles, then Bun compiles the server, runtime, and assets into
+`micro-frontend-ts/dist/bin/megalith-frontend`. The service exposes `/actuator/health`, performs
+graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and logs.
+
+| Variable | Default / production value | Purpose |
+| --- | --- | --- |
+| `PORT` | `1919` | Bun SSR listen port |
+| `SSR_API_BASE_URL` | `http://127.0.0.1:8088` / `http://gateway.svc.chiu.wiki:8088` | Gateway used for SSR prefetch |
+| `APP_ORIGIN` | Incoming request origin | Origin forwarded for cookie-authenticated requests |
+| `OTEL_SERVICE_VERSION` | Package version / deployed Git SHA | Frontend release identifier |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:5080/api/default` / `http://observe.infra.chiu.wiki:5080/api/default` | Base OTLP endpoint for traces, metrics, and logs |
+| `LOG_LEVEL` | `info` | Console and OTLP application log threshold |
+
+See the [SSR architecture](../micro-frontend-ts/docs/ssr-architecture.md) for request flow,
+authentication, caching, observability, failure behavior, and deployment details.
+
+## Core Design
+
+- **Single-pass authorization:** the gateway calls `POST /inner/auth/route` once to resolve both
+  the target service and trusted principal. Business services use the gateway-injected
+  `X-Megalith-Principal` as their identity source.
+- **Two-level caching:** `#[cache]` in Rust and `@Cache` in Java use explicit versioned namespaces
+  and canonical argument hashes. Reads and exact eviction share distributed key locks;
+  invalidations are broadcast to every replica.
+- **Short write transactions:** services perform reads, validation, and input preparation outside
+  a transaction. Persistence adapters commit writes and the matching outbox entries in a short
+  transaction, with ArchUnit enforcing ownership boundaries.
+- **Reliable domain events:** user and blog changes commit to a MariaDB transactional outbox before
+  confirmed publication through RabbitMQ. Independent consumers handle cache eviction, search
+  indexing, and related content cleanup.
+- **Stateless collaboration:** `micro-sync-rs` uses YRS CRDT and shared Redis for session streams,
+  snapshots, and presence, allowing connections to be distributed across replicas.
+- **Native resource packaging:** runtime hints cover reflective Java APIs and serialization, and
+  Redis Lua resources are bundled into Java and Rust executables.
+- **Correlated observability:** Java, Rust, and Bun services propagate trace context and export
+  OpenTelemetry traces, metrics, and logs to the monitoring infrastructure.
+
+### Collaboration compatibility and search rebuilds
+
+Changes to ticket payloads, authorization deadlines, room names, or draft-write contracts require
+a coordinated maintenance window when old and new replicas are incompatible:
+
+1. Ask active editors to retain/export uncommitted work. Stop new traffic and close old gateway
+   WebSockets. Stop all blog writers, including user-deletion consumers, before replacing services.
+2. Existing databases must contain a non-null `collaboration_epoch` UUID for every article; the
+   application assigns epochs to new articles and does not backfill existing rows at startup.
+   Preserve Redis and IndexedDB data: room names isolate collaboration epochs, local drafts remain
+   available as recovery copies, and old Redis rooms expire under their retention policy.
+3. Deploy auth, blog, sync, gateway, and frontend together. Set
+   `MEGALITH_BLOG_SYNC_URL=http://sync.svc.chiu.wiki:8089` in the application host's Compose
+   environment for `micro-base`. The sync initialization route
+   `/inner/rooms/{roomId}/initialize` is internal-only and must never be added to external gateway routes.
+   Keep service clocks synchronized, as with JWT validation.
+4. Verify independent new drafts, cross-replica collaboration, historical restoration, 409 on old-epoch
+   writes, automatic renewal, and forced closure of a raw client at ticket expiry before restoring traffic.
+
+Before upgrading an existing database to version-history indexing, ensure MariaDB has
+`m_blog.history_generation` as `BIGINT NOT NULL DEFAULT 0`. Existing rows and newly created
+articles start at generation zero. Each recovery uses the new revision's database-generated ID
+as its history generation. Rebuild the three indexes before serving version lists, then resume
+the search consumers before blog writes. The rebuild checks the revision index against the
+source's `revisionTotal` in addition to the public and admin counts.
+
+For a search rebuild, set `megalith.blog.maintenance.read-only=true` on **every** blog replica and wait
+for old writable replicas and in-flight writes to finish. Drain the BLOG outbox (including paused rows)
+and both search queues, retries, and dead-letter queues; then stop all search consumers using search
+maintenance mode. Confirm source status and queue checks pass before calling the rebuild endpoint.
+Creation, draft/version saves, publication, draft deletion, status changes, deletion, and recovery all
+reject writes in maintenance mode. Visit counting remains available, and the existing statistics lock
+excludes concurrent read-count synchronization. If a swap response is lost, inspect the Meilisearch task before retrying. A successful swap leaves the previous data under the staging UIDs. Restore consumers and writable replicas only after
+validating all three indexes, including a dataset containing unpublished drafts.
+
+On the Linux application host, stage `scripts/sync_search.py` as `megalith-ops/sync_search.py`.
+Run `python3 megalith-ops/sync_search.py` from the deployment directory to inspect the local
+source and [remote RabbitMQ queues](../scripts/README.md#search-maintenance). With the search image
+available locally, `python3 megalith-ops/sync_search.py --apply` recreates the blog and search
+containers in maintenance mode, invokes the rebuild once, checks its counts, and restores consumers
+before writers. Use `--compose` for a different application Compose filename. If a rebuild request
+loses its response, inspect the Meilisearch swap task and serving indexes before retrying.
+
+## Build
+
+### Requirements
+
+- GraalVM 25.6 innovation release for JDK 25 using the HotSpot JVM, not the
+  Espresso JVM
+- Gradle through the included [Wrapper](../gradle/wrapper/gradle-wrapper.properties)
+- Rust stable with 2024 edition support
+- Bun 1.4.5 for workspace development, CI, and the frontend Docker builder
+- Docker for OCI image builds
+
+Example on macOS:
+
+```bash
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/graalvm-25.6.5.1+4.1/Contents/Home
+```
+
+### Checks and Tests
+
+```bash
+python3 -m scripts.checks scripts
+./gradlew build
+# Docker is required for these separate Testcontainers suites.
+./gradlew :micro-base-java:integrationTest :cache-java:integrationTest
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+# Auth integration tests require a dedicated, empty Redis 8 database.
+CACHE_TEST_REDIS_URL=redis://127.0.0.1:6379/ \
+  cargo test --locked -p micro-auth-rs --test code_store --test route_warmup -- --ignored
+# Rust BaseClient against real Java routes with isolated Testcontainers.
+python3 -m scripts.checks base-contract
+# Isolated Redis, RabbitMQ and Meilisearch, with credentials from the Rust CI job.
+python3 -m scripts.checks search-integration
+# Requires a Redis 8 instance on localhost.
+MICRO_SYNC_TEST_REDIS_URL=redis://127.0.0.1:6379/ \
+  cargo test -p micro-sync-rs redis_store_round_trip_when_configured -- --ignored
+bun install --frozen-lockfile
+bun run frontend:check
+```
+
+`./gradlew build` covers unit tests, ArchUnit boundaries, and Spring test AOT processing.
+The separate `integrationTest` tasks above are not attached to `build` or `check`.
+The Java quality gate runs both integration tasks. The cross-language contract check exercises
+authorization reads and all three rebuild snapshot routes with the Rust client.
+Pull requests run quality checks without publishing images or deploying. The blog startup integration
+test boots the real application with MariaDB, Redis, and RabbitMQ, then checks health, draft creation,
+collaboration initialization, and outbound trace propagation. To smoke-test the actual Native Image as well:
+
+```bash
+./gradlew :micro-base-java:nativeCompile
+MICRO_BASE_NATIVE_EXECUTABLE="$PWD/micro-base-java/build/native/nativeCompile/micro-base" \
+  ./gradlew :micro-base-java:integrationTest --tests '*BlogApplicationStartupIntegrationTest'
+```
+
+Rust checks cover formatting, linting, and service behavior; frontend checks cover linting, types,
+tests, and SSR builds. The frontend uses `tsrs` for all three TypeScript projects and the Vize
+content mapper for Vue scripts and templates. A type-check smoke test verifies that invalid
+scripts, templates, props, emits, component consumers, and Bun sources fail with diagnostics.
+Oxlint uses the same locked version locally and in CI, with `tsrs-lint` enforcing Promise-handling
+rules in TypeScript files. Vue files retain syntax lint and separate type checks; Oxlint's
+type-aware backend does not currently cover their scripts.
+See the [frontend type-checking guide](../micro-frontend-ts/docs/type-checking.md) for commands and upgrades.
+
+### Native Executables
+
+```bash
+# Java / GraalVM Native Image
+./gradlew :micro-base-java:nativeCompile
+
+# Rust
+cargo build --workspace --release
+
+# Bun workspace / frontend
+bun run frontend:build
+```
+
+Java artifacts are written to each module's `build/native/nativeCompile/` directory. Rust artifacts
+are written to `target/release/`; the frontend executable is written to
+`micro-frontend-ts/dist/bin/megalith-frontend`.
+
+### Application Images
+
+Spring Boot Buildpacks build and publish each Java service as a GraalVM Native Image container. Set
+`DOCKER_USERNAME` and `DOCKER_PWD` before running the task:
+
+```bash
+./gradlew :micro-base-java:bootBuildImage
+```
+
+The Rust and Bun services use multi-stage Dockerfiles:
+
+```bash
+docker build -t megalith-micro-auth-rs:latest -f micro-auth-rs/Dockerfile .
+docker build -t megalith-micro-exhibit-rs:latest -f micro-exhibit-rs/Dockerfile .
+docker build -t megalith-micro-search-rs:latest -f micro-search-rs/Dockerfile .
+docker build -t megalith-micro-gateway-rs:latest -f micro-gateway-rs/Dockerfile .
+docker build -t megalith-micro-sync-rs:latest -f micro-sync-rs/Dockerfile .
+docker build -t mingchiuli/megalith-frontend:latest -f micro-frontend-ts/Dockerfile .
+```
+
+CI runs the checks for each language, including Java AOT validation and Redis-backed collaboration
+tests, before building release images. Services are published independently and deployed in
+dependency order, with the frontend following the gateway.
+
+The [deployment workflow](../scripts/README.md#production-deployment) connects over WireGuard
+and uses SSH to run Compose on the application host. The gateway uses the infrastructure
+Compose file; the other six services use the application Compose file. The runner and SSH
+deployment host require Python 3.9+; application container images do not need Python.
+
+### Development
+
+Run individual services with their development toolchains:
+
+```bash
+./gradlew :micro-base-java:bootRun
+cargo run -p micro-auth-rs
+cargo run -p micro-exhibit-rs
+cargo run -p micro-gateway-rs
+cargo run -p micro-search-rs
+bun run frontend:dev
+```
+
+The frontend development server listens on `http://127.0.0.1:1919` and expects the gateway at
+`http://127.0.0.1:8088`. For local HTTP login, run `micro-auth` with
+`MEGALITH_AUTH_COOKIE_SECURE=false`.
+
+The development defaults use MariaDB, Redis, RabbitMQ, Meilisearch on port 7700 and
+OpenObserve on port 5080. Supply the Meilisearch key to `micro-search` and inject the
+OTLP endpoints and authorization headers through the application environment.
+For an existing blog database follow the [search rebuild procedure](#collaboration-compatibility-and-search-rebuilds)
+and call `POST /inner/search/index/rebuild` on the local search service. Set
+`MEGALITH_SEARCH_INDEX_MAX_TOTAL_HITS` for the largest search result set to paginate
+(default one million).
+
+### Recovery and login codes
+
+Recycle-bin responses identify records by a SHA-256 `recoveryId` derived from their original
+serialized Redis bytes. Missing or expired records return 404, and conflicting restores return 409.
+
+Login-code issuance reserves its Redis entry before delivery, compensates failed delivery using a
+reservation identifier, and verifies/consumes each code atomically.
