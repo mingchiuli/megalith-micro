@@ -14,6 +14,7 @@ import wiki.chiu.micro.blog.application.port.in.BlogStatisticsSync;
 import wiki.chiu.micro.blog.application.port.out.BlogAssetStorage;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringWriter;
+import wiki.chiu.micro.blog.application.port.out.BlogDetailReader;
 import wiki.chiu.micro.blog.application.port.out.BlogIndexSourceState;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
 import wiki.chiu.micro.blog.application.port.out.BlogRuntimeStore;
@@ -59,8 +60,8 @@ public class BlogApplicationConfig {
     }
 
     @Bean
-    BlogQueryService blogQueryService(BlogWriter writer, BlogAuthoringReader authoring) {
-        return new BlogQueryServiceImpl(writer, authoring);
+    BlogQueryService blogQueryService(BlogWriter writer, BlogAuthoringReader authoring, BlogDetailReader details) {
+        return new BlogQueryServiceImpl(writer, authoring, details);
     }
 
     @Bean

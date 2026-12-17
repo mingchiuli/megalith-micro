@@ -183,19 +183,16 @@ impl BaseClient {
         )
         .await
     }
-    pub async fn publication(&self, id: i64) -> Result<BlogPublicationRpcVo, RpcError> {
-        required(self.request(Method::GET, &format!("/blog/{id}/publication"))).await
-    }
-    pub async fn content(
+    pub async fn detail(
         &self,
         id: i64,
-        revision: i64,
-    ) -> Result<BlogPublicationContentRpcVo, RpcError> {
-        required(self.request(
-            Method::GET,
-            &format!("/blog/{id}/publication/{revision}/content"),
-        ))
-        .await
+        known_revision: Option<i64>,
+    ) -> Result<BlogDetailRpcVo, RpcError> {
+        let mut request = self.request(Method::GET, &format!("/blog/{id}/detail"));
+        if let Some(revision) = known_revision {
+            request = request.query(&[("knownRevisionId", revision)]);
+        }
+        required(request).await
     }
     pub async fn increment_views(&self, id: i64) -> Result<(), RpcError> {
         exchange::<()>(self.request(Method::POST, &format!("/blog/{id}/views")))

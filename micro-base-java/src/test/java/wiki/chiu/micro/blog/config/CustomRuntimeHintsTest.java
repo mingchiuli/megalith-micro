@@ -27,6 +27,7 @@ import wiki.chiu.micro.blog.adapter.in.http.BlogVersionVo;
 import wiki.chiu.micro.blog.adapter.in.http.OssDeleteReq;
 import wiki.chiu.micro.blog.adapter.in.http.PublishBlogReq;
 import wiki.chiu.micro.blog.adapter.in.http.SensitiveContentReq;
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogDetailRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceStatus;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
@@ -60,6 +61,7 @@ class CustomRuntimeHintsTest {
 
         for (Class<?> type : List.of(
             Result.class,
+            BlogDetailRpcVo.class,
             BlogPublicationContentRpcVo.class,
             BlogPublicationRpcVo.class,
             BlogIndexSourceStatus.class,

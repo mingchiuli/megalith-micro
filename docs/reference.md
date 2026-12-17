@@ -16,8 +16,8 @@
 | Meilisearch | `micro-search` | Public, admin and revision search projections |
 | OpenObserve | Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
 
-`micro-exhibit` reads article details from `micro-base`, recommendations from `micro-search`, and
-author details from `micro-base`. It also calls `micro-base` to increment article views. `micro-base`
+`micro-exhibit` reads article and author details together from `micro-base` and recommendations
+from `micro-search`. It also calls `micro-base` to increment article views. `micro-base`
 uses `micro-search` for search/list projections and batched read-count updates. Search maintenance
 reads authoritative snapshots from `micro-base`. Auth cache misses fetch user access and role
 authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
@@ -156,15 +156,23 @@ per article across replicas and wait for the Meilisearch task before acknowledgi
 The maintenance rebuild validates staging indexes and swaps all three pairs atomically.
 The returned previous index UID holds the backup after the swap. Recommendation cursors use
 short-lived sorted snapshots in Redis. Public keyword results use Meilisearch relevance with read count and update time as tie breakers.
+Public search issues one Meilisearch query per page and accepts gzip responses. The index
+searches the full text, but the response omits raw bodies. `allInfo=false` crops suggestions to 12 words;
+`allInfo=true` keeps titles and descriptions and crops body matches to 50 words. Clients display
+`highlight.content` and fetch full text through the detail endpoint.
 The first recommendation page for an index generation reads the published
 documents and applies the read-count and publication-age formula. `total` counts all article identities;
 `publishedTotal` counts only identities with a published revision. Public and administration rebuilds
 validate against those respective counts. Article visits update MariaDB counters;
 cumulative counts are synchronized to Meilisearch in batches through idempotent updates.
 
-Both ordinary and read-token detail requests resolve the current online publication and read count
-in MariaDB through `micro-base`. Exhibit caches the immutable content and its masking spans together
-by article and revision ID, then applies the reader's permissions and adds the author's details.
+Ordinary and read-token requests call `GET /inner/blog/{blogId}/detail` once. Base reads the
+online revision, access mode, read count and author display fields in one MariaDB statement.
+Exhibit sends `knownRevisionId` only while holding the immutable body and masking spans for that
+article and revision. Base omits the body only on a match; a stale hint returns the new body in
+the same response. A missing or offline article never falls back to cache. Permission checks and
+masking remain per request. View increments are separate asynchronous writes. Deploy Base before
+Exhibit; the old publication endpoints remain available during rollout.
 The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and
 invalidates obsolete read tokens. The admin list displays cumulative reads, not weekly reads.
 Published articles use the periodically synchronized public search count; missing counts are

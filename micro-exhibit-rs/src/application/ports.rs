@@ -1,21 +1,18 @@
 use super::{Feed, Recommendation};
 use anyhow::Result;
 use async_trait::async_trait;
-use megalith_api::{
-    blog::{BlogPublicationContentRpcVo, BlogPublicationRpcVo},
-    user::UserEntityRpcVo,
-};
+use megalith_api::blog::{BlogPublicationContentRpcVo, BlogPublicationRpcVo};
+
+pub struct PublishedArticle {
+    pub publication: BlogPublicationRpcVo,
+    pub content: BlogPublicationContentRpcVo,
+    pub nickname: Option<String>,
+    pub avatar: Option<String>,
+}
 
 #[async_trait]
 pub trait BlogReader: Send + Sync {
-    async fn find_by_id(
-        &self,
-        id: i64,
-    ) -> Result<(
-        BlogPublicationRpcVo,
-        BlogPublicationContentRpcVo,
-        UserEntityRpcVo,
-    )>;
+    async fn find_by_id(&self, id: i64) -> Result<PublishedArticle>;
     async fn increment_views(&self, id: i64) -> Result<()>;
 }
 #[async_trait]

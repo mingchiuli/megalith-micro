@@ -168,3 +168,64 @@ async fn readiness_tracks_the_subscription_and_events_invalidate_tokens_and_cont
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires dedicated Redis 8"]
+async fn revalidates_cached_content_once_per_read() -> Result<()> {
+    use axum::{Json, Router, extract::Query, routing::get};
+    use cache_rs::Cache;
+    use megalith_api::client::BaseClient;
+    use micro_exhibit_rs::{
+        adapter::outbound::directory::BlogDirectory, application::ports::BlogReader,
+    };
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let route = get(move |Query(params): Query<HashMap<String, i64>>| {
+        let recorded = recorded.clone();
+        async move {
+            let mut calls = recorded.lock().unwrap();
+            calls.push(params.get("knownRevisionId").copied());
+            let n = calls.len();
+            let revision = if n < 3 { 101 } else { 102 };
+            let mut data = json!({"publication":{"revisionId":revision,"readCount":n,"userId":42,"accessMode":"PUBLIC"}});
+            if n != 2 {
+                data["body"] = json!({"content":format!("revision {revision}")});
+            }
+            Json(json!({"code":200,"data":data}))
+        }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let base = BaseClient::new(
+        reqwest::Client::new(),
+        &format!("http://{}", listener.local_addr()?),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, Router::new().route("/blog/73/detail", route)).await
+    });
+    let redis =
+        ConnectionManager::new(redis::Client::open(std::env::var("CACHE_TEST_REDIS_URL")?)?)
+            .await?;
+    let cache =
+        Arc::new(Cache::start(Default::default(), redis, Default::default(), &[CONTENT]).await?);
+    let blogs = BlogDirectory::new(base, cache.clone());
+    blogs.evict_content(73, Some(101), Some(102)).await?;
+    let first = blogs.find_by_id(73).await?;
+    let hit = blogs.find_by_id(73).await?;
+    assert_eq!(first.content.content.as_deref(), Some("revision 101"));
+    assert_eq!(hit.content.content, first.content.content);
+    assert_eq!(hit.publication.read_count, Some(2));
+    let changed = blogs.find_by_id(73).await?;
+    assert_eq!(changed.content.content.as_deref(), Some("revision 102"));
+    blogs.evict_content(73, Some(102), Some(101)).await?;
+    blogs.find_by_id(73).await?;
+    assert_eq!(*calls.lock().unwrap(), [None, Some(101), Some(101), None]);
+    blogs.evict_content(73, Some(102), None).await?;
+    drop(blogs);
+    server.abort();
+    Arc::into_inner(cache).unwrap().shutdown().await
+}

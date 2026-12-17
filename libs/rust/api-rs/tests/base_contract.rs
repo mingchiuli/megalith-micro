@@ -25,6 +25,20 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
     assert_eq!(roles[0].data_permissions, ["BLOG_VIEW_ALL"]);
     assert!(!base.user_access(999999).await?.exists);
 
+    let detail = base.detail(301, None).await?;
+    assert_eq!(detail.publication.revision_id, Some(401));
+    assert_eq!(detail.publication.user_id, Some(101));
+    let body = detail.body.unwrap();
+    assert_eq!(body.content.as_deref(), Some("Content"));
+    assert_eq!(body.sensitive_content.len(), 2);
+    assert_eq!(body.sensitive_content[0].start_index, Some(0));
+    assert_eq!(body.sensitive_content[1].end_index, Some(6));
+    let current = base.detail(301, Some(401)).await?;
+    assert!(current.body.is_none());
+    assert_eq!(current.publication.read_count, Some(12));
+    assert!(base.detail(301, Some(400)).await?.body.is_some());
+    assert!(base.detail(999999, None).await.is_err());
+
     assert!(base.index_status().await?.ready());
     let public = base.snapshots(300, 1).await?;
     assert_eq!(public.len(), 1);

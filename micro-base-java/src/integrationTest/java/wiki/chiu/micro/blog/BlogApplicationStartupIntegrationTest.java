@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -174,6 +175,13 @@ class BlogApplicationStartupIntegrationTest {
             .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(health.statusCode()).isEqualTo(200);
         String principal = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of("user"), List.of()));
+        try (var connection = DriverManager.getConnection(databaseUrl(), "root", "test-password");
+            var statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                INSERT INTO m_user (id, username, nickname, avatar) VALUES (42, 'author', 'writer', 'image')
+                ON DUPLICATE KEY UPDATE nickname = 'writer', avatar = 'image'
+                """);
+        }
         verifyMenuHierarchy(base, principal);
         var created = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/draft/new"))
             .header(InternalHttpHeaders.PRINCIPAL, principal)
@@ -308,6 +316,18 @@ class BlogApplicationStartupIntegrationTest {
         var published = postJson(article + "/publish", principal, Map.of("revisionId", versionId));
         assertThat(published.statusCode()).as(published.body()).isEqualTo(200);
         String publication = base + "/inner/blog/" + blogId + "/publication";
+        String detail = base + "/inner/blog/" + blogId + "/detail";
+        var fresh = get(detail);
+        assertThat(fresh.statusCode()).as(fresh.body()).isEqualTo(200);
+        var snapshot = json.readTree(fresh.body()).get("data");
+        assertThat(snapshot.get("nickname").asString()).isEqualTo("writer");
+        assertThat(snapshot.get("avatar").asString()).isEqualTo("image");
+        assertThat(snapshot.get("body").get("content").asString()).isEqualTo(markdown);
+        var same = json.readTree(get(detail + "?knownRevisionId=" + versionId).body()).get("data");
+        assertThat(same.get("publication")).isEqualTo(snapshot.get("publication"));
+        assertThat(same.path("body").isNull() || same.path("body").isMissingNode()).isTrue();
+        var stale = get(detail + "?knownRevisionId=" + (versionId + 1));
+        assertThat(json.readTree(stale.body()).get("data")).isEqualTo(snapshot);
         var metadata = get(publication);
         assertThat(metadata.statusCode()).as(metadata.body()).isEqualTo(200);
         assertThat(json.readTree(metadata.body()).get("data").get("revisionId").asLong()).isEqualTo(versionId);
@@ -320,6 +340,7 @@ class BlogApplicationStartupIntegrationTest {
         assertThat(postJson(article + "/offline", principal, Map.of()).statusCode()).isEqualTo(200);
         assertThat(get(publication).statusCode()).isEqualTo(404);
         assertThat(get(contentUrl).statusCode()).isEqualTo(404);
+        assertThat(get(detail + "?knownRevisionId=" + versionId).statusCode()).isEqualTo(404);
         assertThat(postJson(article + "/online", principal, Map.of()).statusCode()).isEqualTo(200);
         assertThat(get(contentUrl).statusCode()).isEqualTo(200);
     }
@@ -380,11 +401,15 @@ class BlogApplicationStartupIntegrationTest {
         throw new AssertionError("Deleted blog did not reach the recycle bin through the outbox and RabbitMQ");
     }
 
+    private static String databaseUrl() {
+        return "jdbc:mariadb://" + DATABASE.getHost() + ":" + DATABASE.getMappedPort(3306) + "/blog_startup";
+    }
+
     private String[] arguments(int downstreamPort) {
         String downstream = "http://127.0.0.1:" + downstreamPort;
         return new String[] {
             "--server.port=0",
-            "--spring.datasource.url=jdbc:mariadb://" + DATABASE.getHost() + ":" + DATABASE.getMappedPort(3306) + "/blog_startup",
+            "--spring.datasource.url=" + databaseUrl(),
             "--spring.datasource.username=root", "--spring.datasource.password=test-password",
             "--spring.data.redis.host=" + REDIS.getHost(), "--spring.data.redis.port=" + REDIS.getMappedPort(6379),
             "--spring.data.redis.password=",

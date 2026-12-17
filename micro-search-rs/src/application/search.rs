@@ -20,16 +20,15 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     pub async fn public_search(&self, page: u32, keywords: String, all: bool) -> Result<Value> {
         let size = self.cfg.page_size;
         let fields = ["title", "description", "content"];
-        let mut q = json!({
+        let q = json!({
             "q": keywords, "page": page, "hitsPerPage": size,
             "filter": "deleted = false AND status = 0",
+            "attributesToRetrieve": domain::PUBLIC_HIT_FIELDS,
+            "attributesToCrop": if all { &["content"][..] } else { &fields[..] },
+            "cropLength": if all { 50 } else { 12 },
             "attributesToHighlight": fields, "highlightPreTag": HIGHLIGHT,
             "highlightPostTag": "</b>", "showRankingScore": true
         });
-        if !all {
-            q["attributesToCrop"] = json!(fields);
-            q["cropLength"] = 12.into();
-        }
         let (hits, total) = self.query(IndexKind::Public, q).await?;
         let pages = total.div_ceil(size as u64);
         let content = hits.iter().map(domain::hit).collect::<Result<Vec<_>>>()?;

@@ -12,7 +12,6 @@ export interface BlogDesc {
   created: string
   link: string
   status: Status
-  content?: string
   score?: number
   highlight?: SearchBlogsHighlightStruct
   value?: string
@@ -162,9 +161,9 @@ export interface BlogExhibit {
 }
 
 interface SearchBlogsHighlightStruct {
-  title: string[]
-  description: string[]
-  content: string[]
+  title?: string[]
+  description?: string[]
+  content?: string[]
 }
 
 export interface LoginStruct {

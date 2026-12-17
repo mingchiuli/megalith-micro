@@ -25,10 +25,10 @@ fn main() -> Result<()> {
             .build()?;
         let redis = s.redis().await?;
         let cache = s.cache(redis.clone(), &[CONTENT]).await?;
-        let blogs = BlogDirectory {
-            base: BaseClient::new(http.clone(), &s.get("megalith.blog.blog-url")?),
-            cache,
-        };
+        let blogs = BlogDirectory::new(
+            BaseClient::new(http.clone(), &s.get("megalith.blog.blog-url")?),
+            cache.clone(),
+        );
         let store = StateStore { redis };
         let app = Exhibit {
             tasks: tasks.clone(),
@@ -43,7 +43,7 @@ fn main() -> Result<()> {
             ),
         };
         let event_store = store;
-        let event_blogs = blogs.clone();
+        let event_blogs = blogs;
         let consumer = messaging::consume(
             s.amqp()?,
             "blog.change.queue.cache",
@@ -64,16 +64,9 @@ fn main() -> Result<()> {
                 }
             },
         );
-        let health = blogs.cache;
-        let result = web::serve(
-            port,
-            http::router(app),
-            health.clone(),
-            consumer.readiness(),
-        )
-        .await;
+        let result = web::serve(port, http::router(app), cache.clone(), consumer.readiness()).await;
         tokio::join!(consumer.shutdown(), tasks.shutdown());
-        if let Some(cache) = std::sync::Arc::into_inner(health) {
+        if let Some(cache) = std::sync::Arc::into_inner(cache) {
             cache.shutdown().await?;
         }
         result

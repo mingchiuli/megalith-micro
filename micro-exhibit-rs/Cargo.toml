@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 megalith-service-runtime.workspace = true
 cache-rs.workspace = true
+moka = { version = "0.12", features = ["sync"] }
 megalith-api = { workspace = true, features = ["client"] }
 megalith-otel.workspace = true
 anyhow.workspace = true

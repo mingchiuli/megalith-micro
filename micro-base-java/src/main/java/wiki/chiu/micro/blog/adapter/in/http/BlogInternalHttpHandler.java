@@ -1,5 +1,6 @@
 package wiki.chiu.micro.blog.adapter.in.http;
 
+import static wiki.chiu.micro.common.web.FunctionalWeb.nullableParam;
 import static wiki.chiu.micro.common.web.FunctionalWeb.ok;
 import static wiki.chiu.micro.common.web.FunctionalWeb.pathVariable;
 
@@ -7,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogDetailRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogHttpService;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
@@ -27,6 +29,17 @@ public class BlogInternalHttpHandler implements BlogHttpService {
     public BlogInternalHttpHandler(BlogQueryService blogQueryService, ValidatedRequest v) {
         this.blogQueryService = blogQueryService;
         this.v = v;
+    }
+
+    public ServerResponse detail(ServerRequest request) {
+        Long blogId = v.positive(pathVariable(request, "blogId", Long::valueOf), "blogId");
+        Long known = nullableParam(request, "knownRevisionId", Long::valueOf);
+        return ok(detail(blogId, known == null ? null : v.positive(known, "knownRevisionId")));
+    }
+
+    @Override
+    public Result<BlogDetailRpcVo> detail(Long blogId, Long knownRevisionId) {
+        return Result.success(BlogViewConvertor.toDetailRpc(blogQueryService.detail(blogId, knownRevisionId)));
     }
 
     public ServerResponse publication(ServerRequest request) {

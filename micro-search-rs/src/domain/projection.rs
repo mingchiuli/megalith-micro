@@ -336,20 +336,18 @@ pub fn admin_read(doc: &Value, draft: bool) -> Value {
     result
 }
 pub const HIGHLIGHT: &str = "<b style='color:red'>";
+// The raw body stays in the index. Only its formatted match window crosses the network.
+pub const PUBLIC_HIT_FIELDS: &[&str] = &[
+    "id",
+    "userId",
+    "status",
+    "title",
+    "description",
+    "link",
+    "created",
+];
 pub fn hit(doc: &Value) -> Result<Value> {
-    let mut result = select(
-        doc,
-        &[
-            "id",
-            "userId",
-            "status",
-            "title",
-            "description",
-            "content",
-            "link",
-            "created",
-        ],
-    );
+    let mut result = select(doc, PUBLIC_HIT_FIELDS);
     if let Some(created) = doc["created"].as_str() {
         result["created"] = created
             .parse::<DateTime>()?

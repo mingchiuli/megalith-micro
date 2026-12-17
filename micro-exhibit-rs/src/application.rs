@@ -5,11 +5,10 @@ pub mod ports;
 use anyhow::Result;
 use megalith_api::{
     auth::AuthPrincipal,
-    blog::{BlogAccessMode, BlogPublicationContentRpcVo, BlogPublicationRpcVo, BlogRenderMode},
-    user::UserEntityRpcVo,
+    blog::{BlogAccessMode, BlogRenderMode},
 };
 use megalith_service_runtime::web::WebError;
-use ports::{BlogReader, ExhibitMetrics, RecommendationReader};
+use ports::{BlogReader, ExhibitMetrics, PublishedArticle, RecommendationReader};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone)]
@@ -79,8 +78,7 @@ impl Exhibit {
             return Err(WebError::token());
         }
         self.increment(id);
-        let (publication, content, user) = self.blogs.find_by_id(id).await?;
-        Ok(Detail::from_publication(publication, content, user))
+        Ok(Detail::from(self.blogs.find_by_id(id).await?))
     }
 
     pub async fn get_blog_detail(
@@ -88,7 +86,9 @@ impl Exhibit {
         id: i64,
         principal: AuthPrincipal,
     ) -> Result<Detail, WebError> {
-        let (publication, mut content, user) = self.blogs.find_by_id(id).await?;
+        let mut article = self.blogs.find_by_id(id).await?;
+        let publication = &article.publication;
+        let content = &mut article.content;
         let privileged = principal
             .data_permissions
             .iter()
@@ -112,22 +112,24 @@ impl Exhibit {
             }
         }
         self.increment(id);
-        Ok(Detail::from_publication(publication, content, user))
+        Ok(Detail::from(article))
     }
 }
 
-impl Detail {
-    fn from_publication(
-        publication: BlogPublicationRpcVo,
-        content: BlogPublicationContentRpcVo,
-        user: UserEntityRpcVo,
-    ) -> Self {
+impl From<PublishedArticle> for Detail {
+    fn from(article: PublishedArticle) -> Self {
+        let PublishedArticle {
+            publication,
+            content,
+            nickname,
+            avatar,
+        } = article;
         Self {
             title: content.title,
             description: content.description,
             content: content.content,
-            nickname: user.nickname,
-            avatar: user.avatar,
+            nickname,
+            avatar,
             created: publication
                 .published_at
                 .or(publication.created)

@@ -2,9 +2,11 @@ package wiki.chiu.micro.blog.adapter.in.http;
 
 import java.util.List;
 
+import wiki.chiu.micro.blog.adapter.in.http.contract.BlogDetailRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceStatus;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
+import wiki.chiu.micro.blog.application.model.BlogDetail;
 import wiki.chiu.micro.blog.application.model.BlogEdit;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
@@ -153,6 +155,15 @@ public final class BlogViewConvertor {
                             version.createdAt(),
                             version.currentPublished()))
                 .toList());
+    }
+
+    public static BlogDetailRpcVo toDetailRpc(BlogDetail detail) {
+        var publication = new BlogPublicationRpcVo(detail.revisionId(), detail.userId(), detail.accessMode(),
+            detail.created(), detail.publishedAt(), detail.readCount());
+        var body = detail.body();
+        return new BlogDetailRpcVo(publication, detail.nickname(), detail.avatar(),
+            body == null ? null : new BlogPublicationContentRpcVo(body.title(), body.description(),
+                body.content(), body.renderMode(), body.sensitiveContent()));
     }
 
     public static BlogPublicationRpcVo toPublicationRpc(BlogIdentity identity) {

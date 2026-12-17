@@ -1,5 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlogDetailRpcVo {
+    pub publication: BlogPublicationRpcVo,
+    pub nickname: Option<String>,
+    pub avatar: Option<String>,
+    pub body: Option<BlogPublicationContentRpcVo>,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BlogPublicationRpcVo {

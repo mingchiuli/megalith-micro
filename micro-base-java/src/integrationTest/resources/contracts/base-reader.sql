@@ -9,5 +9,7 @@ VALUES (301, 101, CURRENT_TIMESTAMP, 12, 0, 2, 3, UUID(), 0);
 INSERT INTO m_blog_revision (id, blog_id, version_no, origin, title, description, content,
                              render_mode, first_published_at, created_by, created_at)
 VALUES (401, 301, 1, 'PUBLICATION', 'Contract article', 'Summary', 'Content',
-        'NORMAL', CURRENT_TIMESTAMP, 101, CURRENT_TIMESTAMP);
+        'SENSITIVE_FILTER', CURRENT_TIMESTAMP, 101, CURRENT_TIMESTAMP);
 UPDATE m_blog SET published_revision_id = 401, published_at = CURRENT_TIMESTAMP WHERE id = 301;
+INSERT INTO m_blog_revision_sensitive_content (revision_id, start_index, end_index, type)
+VALUES (401, 4, 6, 2), (401, 0, 2, 2);

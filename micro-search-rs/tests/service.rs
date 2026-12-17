@@ -425,10 +425,13 @@ async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
 
 async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Result<()> {
     for id in 1..=5 {
+        let mut blog = blog_row(id, 1, "缓存失效");
+        blog["content"] =
+            format!("{}article {}", "before ".repeat(100), "after ".repeat(100)).into();
         publish(
             ch,
             false,
-            json!({"operation":1,"revision":1,"blogSnapshot":blog_row(id,1,"缓存失效")}),
+            json!({"operation":1,"revision":1,"blogSnapshot":blog}),
         )
         .await?;
         f.await_doc(&f.public, id, "revision", 1.into()).await?;
@@ -448,6 +451,23 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     assert_eq!(page["data"]["totalElements"], 5);
     assert_eq!(page["data"]["last"], true);
     assert_eq!(page["data"]["content"][0]["created"], "2026-01-01 08:00:00");
+    for all in [false, true] {
+        let matches: Value = f
+            .http
+            .get(f.url(&format!(
+                "/search/public/blog?currentPage=1&keywords=article&allInfo={all}"
+            )))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let hit = &matches["data"]["content"][0];
+        assert!(hit.get("content").is_none());
+        let snippet = hit["highlight"]["content"][0].as_str().unwrap();
+        assert!(snippet.contains("article</b>"));
+        assert!(snippet.split_whitespace().count() < 60);
+    }
     let missing: Value = f
         .http
         .get(f.url("/search/public/blog?currentPage=1&keywords=zzzz&allInfo=true"))

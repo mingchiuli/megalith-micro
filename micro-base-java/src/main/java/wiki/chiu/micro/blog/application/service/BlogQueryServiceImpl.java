@@ -1,7 +1,9 @@
 package wiki.chiu.micro.blog.application.service;
 
+import wiki.chiu.micro.blog.application.model.BlogDetail;
 import wiki.chiu.micro.blog.application.port.in.BlogQueryService;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
+import wiki.chiu.micro.blog.application.port.out.BlogDetailReader;
 import wiki.chiu.micro.blog.application.port.out.BlogWriter;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
@@ -14,10 +16,18 @@ public class BlogQueryServiceImpl implements BlogQueryService {
 
     private final BlogWriter blogWrapper;
     private final BlogAuthoringReader authoring;
+    private final BlogDetailReader details;
 
-    public BlogQueryServiceImpl(BlogWriter blogWrapper, BlogAuthoringReader authoring) {
+    public BlogQueryServiceImpl(BlogWriter blogWrapper, BlogAuthoringReader authoring, BlogDetailReader details) {
+        this.details = details;
         this.authoring = authoring;
         this.blogWrapper = blogWrapper;
+    }
+
+    @Override
+    public BlogDetail detail(Long blogId, Long knownRevisionId) {
+        return details.findOnlineDetail(blogId, knownRevisionId)
+            .orElseThrow(() -> new MissException(ExceptionMessage.NO_FOUND));
     }
 
     @Override
