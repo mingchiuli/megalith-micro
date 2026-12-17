@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 2010" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 2086" role="img" aria-labelledby="title desc">
   <title id="title">Megalith Micro system architecture</title>
   <desc id="desc">VPS nginx terminates public TLS and routes pages to Vue SSR and API and WebSocket requests to Gateway.
     Auth resolves each route. Base owns MariaDB and the outbox, Exhibit presents articles,
-    Search maintains Meilisearch, and Sync coordinates editors through Redis. RabbitMQ delivers
+    Search maintains Meilisearch, and Sync coordinates editors through Redis on the VPS. RabbitMQ delivers
     events. All seven apps export telemetry to OpenObserve. OpenWrt in mainland China opens a
     WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
     filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
@@ -35,8 +35,8 @@
     </marker>
   </defs>
 
-  <rect width="1120" height="2010" rx="18" fill="#f7f9fd"/>
-  <rect x="16" y="16" width="1088" height="528" rx="14" fill="#eaf1fb"/>
+  <rect width="1120" height="2086" rx="18" fill="#f7f9fd"/>
+  <rect x="16" y="16" width="1088" height="604" rx="14" fill="#eaf1fb"/>
   <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATIONS · US VPS</text>
   <text x="905" y="47" class="label">7 applications · Docker Compose</text>
 
@@ -99,7 +99,12 @@
   <text x="968" y="454">Yrs · presence</text>
   <text x="968" y="478">Base initializes rooms</text>
 
-  <text x="560" y="525" class="label">Docker aliases: *.svc.chiu.wiki (local apps)  ·  VPS dnsmasq: *.infra.chiu.wiki (router services)</text>
+  <rect x="36" y="509" width="1048" height="62" rx="10" class="card"/>
+  <text x="560" y="535" class="name">Redis · redis.svc.chiu.wiki:6379 · Docker network only</text>
+  <text x="560" y="558">Auth · Base · Exhibit · Search · Sync   →   L2 cache · locks · feeds · room streams</text>
+
+  <g transform="translate(0 76)">
+  <text x="560" y="525" class="label">Docker aliases: *.svc.chiu.wiki (VPS)  ·  VPS dnsmasq: *.infra.chiu.wiki (router services)</text>
 
   <!-- The WSS dial direction is opposite to the application request direction. -->
   <path class="wire" d="M205 544V590"/>
@@ -133,39 +138,31 @@
   <path class="link" d="M880 795V813"/>
   <rect x="36" y="813" width="622" height="63" rx="10" class="store"/>
   <text x="347" y="839" class="name">TCP stream proxy</text>
-  <text x="347" y="863">SQL · Redis protocol · AMQP</text>
+  <text x="347" y="863">SQL · AMQP</text>
   <rect x="675" y="813" width="409" height="63" rx="10" class="store"/>
   <text x="880" y="839" class="name">HTTP reverse proxy</text>
   <text x="880" y="863">Search API · OTLP ingestion</text>
-  <path class="link" d="M134 876V912"/>
-  <path class="link" d="M347 876V912"/>
-  <path class="link" d="M560 876V912"/>
+  <path class="link" d="M186 876V912"/>
+  <path class="link" d="M508 876V912"/>
   <path class="link" d="M773 876V912"/>
   <path class="link" d="M986 876V912"/>
   <g class="green">
-    <text x="166" y="900" class="green">3306</text>
-    <text x="379" y="900" class="green">6379</text>
-    <text x="592" y="900" class="green">5672</text>
+    <text x="218" y="900" class="green">3306</text>
+    <text x="540" y="900" class="green">5672</text>
     <text x="805" y="900" class="green">7700</text>
     <text x="1018" y="900" class="green">5080</text>
   </g>
   <g transform="translate(36 912)">
-    <rect width="196" height="102" rx="10" class="store"/>
-    <text x="98" y="31" class="name">MariaDB</text>
-    <text x="98" y="59">Base owns writes</text>
-    <text x="98" y="83">Data + outbox</text>
+    <rect width="300" height="102" rx="10" class="store"/>
+    <text x="150" y="31" class="name">MariaDB</text>
+    <text x="150" y="59">Base owns writes</text>
+    <text x="150" y="83">Data + outbox</text>
   </g>
-  <g transform="translate(249 912)">
-    <rect width="196" height="102" rx="10" class="store"/>
-    <text x="98" y="31" class="name">Redis</text>
-    <text x="98" y="59">L2 cache · locks</text>
-    <text x="98" y="83">Feeds · room streams</text>
-  </g>
-  <g transform="translate(462 912)">
-    <rect width="196" height="102" rx="10" class="store"/>
-    <text x="98" y="31" class="name">RabbitMQ</text>
-    <text x="98" y="59">Events · retries</text>
-    <text x="98" y="83">Cache invalidation</text>
+  <g transform="translate(358 912)">
+    <rect width="300" height="102" rx="10" class="store"/>
+    <text x="150" y="31" class="name">RabbitMQ</text>
+    <text x="150" y="59">Events · retries</text>
+    <text x="150" y="83">Cache invalidation</text>
   </g>
   <g transform="translate(675 912)">
     <rect width="196" height="102" rx="10" class="store"/>
@@ -179,9 +176,9 @@
     <text x="98" y="59">OTLP from all apps</text>
     <text x="98" y="83">Logs · traces · metrics</text>
   </g>
-  <path class="event" d="M134 1014V1064H527V1014"/>
+  <path class="event" d="M186 1014V1064H475V1014"/>
   <text x="330" y="1050" class="green">Base publishes committed events</text>
-  <path class="event" d="M593 1014V1064H666"/>
+  <path class="event" d="M541 1014V1064H666"/>
   <rect x="668" y="1043" width="416" height="42" rx="10" class="store"/>
   <text x="876" y="1070" class="green">Consumers: Auth · Exhibit · Search · Base</text>
   <text x="560" y="1109" class="green">Consumers invalidate caches, update indexes and clean up deleted content.</text>
@@ -264,4 +261,5 @@
   <text x="829" y="1906" class="name">OpenWrt renewal hooks</text>
   <text x="829" y="1933">Reload and verify nginx on 9443 or roll back</text>
   <text x="829" y="1958">acme.renew event reloads uhttpd on 443</text>
+  </g>
 </svg>

@@ -83,8 +83,10 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
   from module directories but dispatches and updates Compose services by their stable names.
   For example, `micro-search-rs` builds `megalith-micro-search-rs` for service `micro-search`.
   Keep `deploy.py` usable as standalone Python on the SSH host, without a repository checkout.
-- On the application host, only the gateway uses `docker-compose.infrastructure.yml`. Other
-  applications use `docker-compose.yml` and share a Docker network with nginx. Nginx and
+- On the application host, the gateway and Redis use `docker-compose.infrastructure.yml`.
+  Deploy only the named application; never prune orphans across the two Compose files.
+  Other applications use `docker-compose.yml` and reach `redis.svc.chiu.wiki` on the
+  shared Docker network. Do not publish Redis on the host or router. Nginx and
   wstunnel are independent projects. Never start the router's data services as local dependencies.
 - Compose owns service URLs. Use Docker aliases under `svc.chiu.wiki` for application calls and
   the host's private DNS under `infra.chiu.wiki` for remote dependencies. Set `MEGALITH_DNS` on

@@ -45,14 +45,14 @@ continues to require fresh reads.
 
 ### Production networking and monitoring
 
-The application host runs nginx, the frontend, the gateway and the business services.
-The router hosts MariaDB, Redis, RabbitMQ, Meilisearch and OpenObserve. Each side resolves
+The application host runs nginx, the frontend, the gateway, the business services and Redis.
+The router hosts MariaDB, RabbitMQ, Meilisearch and OpenObserve. Each side resolves
 its own private names; ordinary application DNS lookups do not travel across the tunnel.
 
 | Namespace | Resolver | Records |
 | --- | --- | --- |
-| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend` |
-| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `redis`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
+| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend`, `redis` |
+| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
 | `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor` and `mq` use the management proxy; `luci` uses uhttpd |
 
 Compose service names remain valid for deployment and existing routes. Application URLs use
@@ -69,8 +69,8 @@ auth response omits it.
 frontend, and strips `/api/` and `/wsapi/` before forwarding to the gateway. It passes the
 WebSocket upgrade headers on `/wsapi/`. SSR prefetch calls the gateway over the Docker network.
 
-**Cross-border link.** The application host is in the United States and the data services
-are in mainland China. The dashed GFW (Great Firewall) line in the [diagram](architecture.svg)
+**Cross-border link.** The US application host reaches four services in mainland China
+through the tunnel. Redis traffic stays on the VPS Docker network. The dashed GFW (Great Firewall) line in the [diagram](architecture.svg)
 marks a logical filtering boundary on the mainland side of the international Internet path,
 not a measured network hop, a proxy we operate or the OpenWrt firewall. The two arrows show
 who opens the WSS connection and who sends application requests, not two separate tunnels.
@@ -87,7 +87,7 @@ that initiates the connection and *server* means the listening endpoint.
 
 **Private ingress.** The OpenWrt wstunnel client carries WireGuard UDP to the VPS wstunnel
 server on TCP `8443`, independently of public nginx. On the router, nginx `stream` proxies
-MariaDB, Redis and AMQP. Its HTTP listeners proxy Meilisearch, OpenObserve ingestion and
+MariaDB and AMQP. Its HTTP listeners proxy Meilisearch, OpenObserve ingestion and
 GET requests for selected RabbitMQ queues. Neither application nor CI peers get the full
 RabbitMQ management API.
 

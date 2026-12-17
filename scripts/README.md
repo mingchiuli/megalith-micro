@@ -49,7 +49,8 @@ The SSH action changes to `/root/megalith/apps` before running Compose. Provisio
 on the host, not in Git:
 
 - `docker-compose.yml` for the frontend and five backend services, and
-  `docker-compose.infrastructure.yml` for `micro-gateway-rs` only.
+  `docker-compose.infrastructure.yml` for `micro-gateway-rs` and `redis`. Both files share
+  the same project. Target services by name and never use `--remove-orphans`.
 - The deployment `.env` with `MEGALITH_DNS` set to the application bridge's private resolver
   address, plus the files referenced by `env_file`. Do not log rendered Compose credentials.
 - A shared Docker network for the applications, gateway and independently managed nginx.
@@ -96,12 +97,24 @@ in place; inspect the maintenance state and index swap before retrying.
 Keep Compose files, nginx configuration, DNS provider credentials, certificates and WireGuard
 profiles on their respective hosts. These are deployment checks, not CI provisioning steps.
 
+**VPS Redis**
+
+- Provision Redis 8 before starting Base, Auth, Exhibit, Search and Sync. Use the Docker
+  alias `redis.svc.chiu.wiki:6379` without host port mappings or a router DNS record.
+  Keep the authenticated `redis/redis.conf` read-only and separate from `redis/data`.
+- The container limit is 96 MiB; Redis uses 32 MiB with `noeviction`. Monitor memory,
+  rejected writes and persistence errors. Keep RDB snapshots and AOF with `everysec`.
+- For an RDB-only import, stop writers, verify the snapshot checksum and load it in an
+  isolated instance with AOF off. Enable AOF at runtime, wait for a successful rewrite,
+  then verify an AOF restart and key counts before reconnecting clients. Once writes resume,
+  a rollback must transfer the latest state, not just restore the pre-cutover snapshot.
+
 **Application tunnel**
 
 - Verify a fresh WireGuard handshake through the WSS client and bidirectional traffic. The
   router watchdog checks reachability and handshake age before a rate-limited WSS client
   restart. Do not restart databases or the operator tunnel in response to a failed probe.
-- Use nginx stream for MariaDB (`3306`), Redis (`6379`) and RabbitMQ (`5672`), and HTTP for
+- Use nginx stream for MariaDB (`3306`) and RabbitMQ (`5672`), and HTTP for
   Meilisearch (`7700`) and OpenObserve (`5080`). Only the application peer should reach these
   listeners. The RabbitMQ HTTP listener (`15672`) permits only GET for the search queues.
 - Verify credentials from the application network, database route targets, search indexes and
@@ -113,7 +126,7 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
 - Auth, exhibit and search declare their Redis response timeouts in `application.yml`
   (`spring.data.redis.timeout`): auth and exhibit `2s`, search `3s`. Override with
   `SPRING_DATA_REDIS_TIMEOUT` (`3s` or milliseconds). Size this client timeout for a
-  full batch transfer over the tunnel, not just the round-trip time.
+  full local batch transfer, not just the round-trip time.
   Test with a cold recommendation page and a second cursor page; a small PING does not
   exercise snapshot writes. The gateway allows 5s for the single authorization request
   (`megalith.blog.auth.timeout_ms` in its `application.yml`, `MEGALITH__BLOG__AUTH__TIMEOUT_MS`

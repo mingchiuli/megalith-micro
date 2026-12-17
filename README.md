@@ -35,6 +35,7 @@ Article details still resolve the current publication from Base.
 
 **Deployment.** Each application ships as a native executable in its own OCI image:
 GraalVM Native Image for Spring Boot, Rust release binaries and a standalone Bun server.
+Redis runs alongside them on the US VPS, keeping cache, lock and editing traffic local.
 
 **Cross-border networking.** OpenWrt in mainland China opens a WSS connection to the US VPS.
 The diagram marks the Great Firewall (GFW) at the mainland network boundary. Over this link,
