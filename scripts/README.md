@@ -25,6 +25,8 @@ The selector reports quality checks separately from image builds. A Rust library
 the workspace and selects its consumers through Cargo's local production and build dependencies.
 Changes to the Java cache starter and architecture tests run checks without publishing base.
 Changes in dedicated test directories run the corresponding checks. Workflow and script changes run all checks.
+Changes to `scripts/deploy.py` select all seven applications because the script owns their shared
+Compose deployment contract. Other tooling changes alone do not publish images.
 Root build inputs select all images for the affected ecosystem. An unavailable Git base selects all
 checks and images. Manual dispatch uses the explicitly requested services.
 
@@ -72,14 +74,17 @@ tools run as argument lists, and any failed command stops its step. Deployments
 remain sequential, wait for container health, and remove temporary Compose
 overrides even when a deployment fails.
 
-Rust image tags follow the module directory, not the Compose DNS name. For example dispatch
-`micro-search` to build `mingchiuli/megalith-micro-search-rs:latest`. Keep `micro-auth`,
-`micro-exhibit` and `micro-search` as the service names in Compose and application URLs.
+Rust service keys match their module directories. For example dispatch `micro-search-rs`
+to build `mingchiuli/megalith-micro-search-rs:latest`. Use the `*.svc.chiu.wiki` aliases
+in application URLs, not the service keys. On existing hosts, back up Compose, rename
+the Auth, Exhibit and Search keys, and replace each old container before starting its
+successor. Never run both consumers against the same queue during the cutover.
+Stage the matching `sync_search.py` before the first deployment with the new keys.
 
 ## Search maintenance
 
 Stage `scripts/sync_search.py` on the VPS as `megalith-ops/sync_search.py` beside the Compose
-files. Run it without flags first. It reads the rendered `micro-search` environment, queries
+files. Run it without flags first. It reads the rendered `micro-search-rs` environment, queries
 RabbitMQ's management HTTP API over WireGuard on port `15672` and checks all ten search queues.
 Use a monitoring account with access to the configured vhost via `RABBITMQ_MONITOR_USER`
 and `RABBITMQ_MONITOR_PASSWORD` in the process environment. Otherwise the script uses the
@@ -87,7 +92,7 @@ application's RabbitMQ credentials, which must have management read access. Miss
 authentication errors or unreachable queues stop the procedure; do not assume empty queues.
 
 Only set `megalith-ops/search-cutover.pending` for an intentional maintenance window.
-On `micro-search` deployment the synchronizer checks the remote OpenObserve `/healthz`
+On `micro-search-rs` deployment the synchronizer checks the remote OpenObserve `/healthz`
 before stopping writes, then starts only local application containers. It drains events and
 checks the three indexes before resuming consumers and writers. A failed run leaves the marker
 in place; inspect the maintenance state and index swap before retrying.

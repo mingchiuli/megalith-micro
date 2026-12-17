@@ -255,11 +255,17 @@ jobs:
                 (needs.changes.outputs.base-contract != 'true' || needs.base-contract.result == 'success') }}
         run: test "$PASSED" = true
 
+  # A skipped optional check propagates through the default success() condition.
+  # The gate already checks every required result, including change detection.
   build-java:
     name: Build Java Service
     runs-on: ubuntu-latest
     needs: [changes, quality-gate]
-    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-java == 'true' }}
+    if: >-
+      ${{
+        !cancelled() && github.event_name != 'pull_request' &&
+        needs.quality-gate.result == 'success' && needs.changes.outputs.has-java == 'true'
+      }}
     strategy:
       fail-fast: false
       matrix:
@@ -296,11 +302,15 @@ jobs:
     name: Build Rust Service
     runs-on: ubuntu-latest
     needs: [changes, quality-gate]
-    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-rust == 'true' }}
+    if: >-
+      ${{
+        !cancelled() && github.event_name != 'pull_request' &&
+        needs.quality-gate.result == 'success' && needs.changes.outputs.has-rust == 'true'
+      }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.changes.outputs.rust-services) }}
+        service: ${{ fromJson(needs.changes.outputs.rust-services) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -323,15 +333,19 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: ${{ matrix.directory }}/Dockerfile
+          file: ${{ matrix.service }}/Dockerfile
           push: true
-          tags: mingchiuli/megalith-${{ matrix.directory }}:latest
+          tags: mingchiuli/megalith-${{ matrix.service }}:latest
 
   build-frontend:
     name: Build Frontend Service
     runs-on: ubuntu-latest
     needs: [changes, quality-gate]
-    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.has-frontend == 'true' }}
+    if: >-
+      ${{
+        !cancelled() && github.event_name != 'pull_request' &&
+        needs.quality-gate.result == 'success' && needs.changes.outputs.has-frontend == 'true'
+      }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -372,24 +386,21 @@ jobs:
         !cancelled() &&
         github.event_name != 'pull_request' &&
         needs.quality-gate.result == 'success' &&
-        needs.changes.outputs.has-services == 'true' &&
-        (
-          needs.changes.outputs.has-java != 'true' ||
-          needs.build-java.result == 'success'
-        ) &&
-        (
-          needs.changes.outputs.has-rust != 'true' ||
-          needs.build-rust.result == 'success'
-        ) &&
-        (
-          needs.changes.outputs.has-frontend != 'true' ||
-          needs.build-frontend.result == 'success'
-        )
+        needs.changes.outputs.has-services == 'true'
       }}
     concurrency:
       group: megalith-production-deploy
       cancel-in-progress: false
     steps:
+      # Fail visibly if a selected matrix was skipped. Never deploy stale latest tags.
+      - name: Require every selected image build to succeed
+        env:
+          BUILT: >-
+            ${{ (needs.changes.outputs.has-java != 'true' || needs.build-java.result == 'success') &&
+                (needs.changes.outputs.has-rust != 'true' || needs.build-rust.result == 'success') &&
+                (needs.changes.outputs.has-frontend != 'true' || needs.build-frontend.result == 'success') }}
+        run: test "$BUILT" = true
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -401,6 +412,7 @@ jobs:
         run: python3 -m scripts.deploy prepare
 
       - name: Connect to WireGuard
+        id: wireguard
         env:
           WIREGUARD_CONFIG: ${{ secrets.WIREGUARD_CONFIG }}
         run: python3 -m scripts.wireguard connect
@@ -419,5 +431,5 @@ jobs:
             ${{ steps.deploy-script.outputs.script }}
 
       - name: Disconnect WireGuard
-        if: ${{ always() }}
+        if: ${{ always() && steps.wireguard.outcome != 'skipped' }}
         run: python3 -m scripts.wireguard disconnect

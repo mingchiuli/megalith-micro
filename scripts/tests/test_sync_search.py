@@ -61,7 +61,7 @@ class RemoteCutoverTest(unittest.TestCase):
     def test_unhealthy_remote_observe_stops_before_maintenance(
         self, output: Mock, ready: Mock, status: Mock, queues: Mock, request: Mock, up: Mock,
     ) -> None:
-        output.return_value = json.dumps({"services": {"micro-search": {"environment": {
+        output.return_value = json.dumps({"services": {"micro-search-rs": {"environment": {
             "spring.rabbitmq.host": "wg-router",
             "spring.rabbitmq.username": "user",
             "spring.rabbitmq.password": "test",

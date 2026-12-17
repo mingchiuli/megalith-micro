@@ -244,10 +244,10 @@ replica to serve any room without sticky sessions or a dedicated room owner.
 | Module | Compose service / CI input | Responsibility |
 | --- | --- | --- |
 | `micro-gateway-rs` | `micro-gateway-rs` | Streaming HTTP/WebSocket proxy, origin checks, centralized authorization entry point, and dynamic routing |
-| `micro-auth-rs` | `micro-auth` | JWT, login, route authorization, and authorization snapshot caches |
+| `micro-auth-rs` | `micro-auth-rs` | JWT, login, route authorization, and authorization snapshot caches |
 | `micro-base-java` | `micro-base` | Users, roles, menus, authorities, data permissions, blog content, versions, recycle bin, and both transactional outboxes |
-| `micro-exhibit-rs` | `micro-exhibit` | Content presentation, visit statistics, and presentation state |
-| `micro-search-rs` | `micro-search` | Meilisearch full-text search and index event consumption |
+| `micro-exhibit-rs` | `micro-exhibit-rs` | Content presentation, visit statistics, and presentation state |
+| `micro-search-rs` | `micro-search-rs` | Meilisearch full-text search and index event consumption |
 | `micro-sync-rs` | `micro-sync-rs` | Stateless real-time collaboration backed by YRS CRDT and Redis |
 | `micro-frontend-ts` | `megalith-frontend` | Vue 3 SSR, server prefetch, client hydration, and embedded static assets |
 
@@ -336,8 +336,8 @@ endpoint select USER or BLOG explicitly. The search source inspects only the BLO
 
 Rust module directories, Cargo packages, binaries and images use the `-rs` suffix.
 Library targets use the Rust spelling `_rs`; workspace dependencies can use shorter import aliases.
-Compose service names stay stable: `micro-auth-rs` and `micro-exhibit-rs` run as `micro-auth:8081` and
-`micro-exhibit:8083`. Both use the workspace path dependency `libs/rust/cache-rs`, the
+Compose and CI use the Rust module names. `micro-auth-rs` and `micro-exhibit-rs` remain reachable
+at `auth.svc.chiu.wiki:8081` and `exhibit.svc.chiu.wiki:8083`. Both use `libs/rust/cache-rs`, the
 typed contracts in `libs/rust/api-rs`, service wiring in `libs/rust/service-runtime-rs`, and the
 same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`.
 Auth explicitly registers the JSON password, email, and SMS
@@ -347,7 +347,7 @@ Auth explicitly registers the JSON password, email, and SMS
 
 `micro-search-rs` runs on Tokio and Axum at port 8085. It owns the search HTTP contract.
 `micro-base-java` and `micro-exhibit-rs` keep their typed clients in their outbound HTTP adapters.
-The `megalith-micro-search-rs` image serves `micro-search:8085`. The binary embeds
+The `megalith-micro-search-rs` image serves `search.svc.chiu.wiki:8085`. The binary embeds
 `micro-search-rs/application.yml`. The Rust services use the `megalith-otel-rs` workspace
 crate in `libs/rust/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
 Compose may supply the existing dotted Spring configuration keys or their uppercase environment

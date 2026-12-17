@@ -35,7 +35,7 @@ class SearchCutoverTest(unittest.TestCase):
     def test_successful_rebuild_completes_one_time_cutover(self) -> None:
         command = Mock(return_value=subprocess.CompletedProcess([], 0, stdout="old-image"))
         with pending_cutover() as marker, patch.object(deploy, "run", command):
-            deploy.deploy_service("micro-search", "test")
+            deploy.deploy_service("micro-search-rs", "test")
             command.assert_called_with(*REBUILD)
             self.assertFalse(marker.exists())
 
@@ -47,5 +47,5 @@ class SearchCutoverTest(unittest.TestCase):
 
         with pending_cutover() as marker:
             with patch.object(deploy, "run", fail_rebuild), self.assertRaises(subprocess.CalledProcessError):
-                deploy.deploy_service("micro-search", "test")
+                deploy.deploy_service("micro-search-rs", "test")
             self.assertTrue(marker.is_file())

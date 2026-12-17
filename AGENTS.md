@@ -79,9 +79,9 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
 
 ## Deployment boundaries
 
-- Use `scripts/deploy.py` for the Rust module mapping and deployment order. CI builds images
-  from module directories but dispatches and updates Compose services by their stable names.
-  For example, `micro-search-rs` builds `megalith-micro-search-rs` for service `micro-search`.
+- Use `scripts/deploy.py` for the Rust service list and deployment order. Rust directories,
+  CI inputs, and Compose service keys match. For example, `micro-search-rs` builds
+  `megalith-micro-search-rs` and uses the Docker alias `search.svc.chiu.wiki`.
   Keep `deploy.py` usable as standalone Python on the SSH host, without a repository checkout.
 - On the application host, the gateway and Redis use `docker-compose.infrastructure.yml`.
   Deploy only the named application; never prune orphans across the two Compose files.
@@ -126,7 +126,7 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
 3. **Stateless collaboration.** `micro-sync-rs` replicas coordinate through shared Redis Streams and
    state for documents, awareness, snapshots, presence, leases, and compaction. Do not add sticky
    session or room ownership assumptions.
-4. **Cache contracts own cache keys.** Only `micro-exhibit` and `micro-auth` annotate business
+4. **Cache contracts own cache keys.** Only `micro-exhibit-rs` and `micro-auth-rs` annotate business
    reads with Rust `#[cache]` (Moka L1, Redis L2). Java starter `@Cache` methods must go through
    the Spring proxy (Caffeine L1, Redis L2). Keep Rust contracts compatible with `CacheKeyFactory`:
    `<namespace>:v<version>:<sha256(canonicalTypedArgs)>`. Increase the explicit version for

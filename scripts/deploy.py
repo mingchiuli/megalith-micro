@@ -17,15 +17,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
-# Compose DNS names stay stable; Rust images use the crate directory name.
-RUST_MODULES = {
-    "micro-auth": "micro-auth-rs",
-    "micro-exhibit": "micro-exhibit-rs",
-    "micro-search": "micro-search-rs",
-    "micro-sync-rs": "micro-sync-rs",
-    "micro-gateway-rs": "micro-gateway-rs",
-}
-SERVICE_ORDER = ("micro-base", *RUST_MODULES, "megalith-frontend")
+# Rust directories, Compose services and image suffixes share a name. DNS uses aliases.
+RUST_SERVICES = (
+    "micro-auth-rs",
+    "micro-exhibit-rs",
+    "micro-search-rs",
+    "micro-sync-rs",
+    "micro-gateway-rs",
+)
+SERVICE_ORDER = ("micro-base", *RUST_SERVICES, "megalith-frontend")
 HEALTH_FORMAT = (
     '{{if and (eq .State.Status "running") .State.Health}}'
     "{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
@@ -67,7 +67,7 @@ def compose_override(service: str, version: str) -> tuple[str, ComposeOverride]:
     image = (
         "mingchiuli/megalith-frontend:latest"
         if service == "megalith-frontend"
-        else f"mingchiuli/megalith-{RUST_MODULES.get(service, service)}:latest"
+        else f"mingchiuli/megalith-{service}:latest"
     )
     config: ServiceConfig = {"image": image}
     if service == "megalith-frontend":
@@ -113,7 +113,7 @@ def deploy_service(service: str, version: str) -> None:
         previous_id = previous.stdout.strip() if previous.returncode == 0 else ""
         _ = run("docker", "pull", image)
         pending_cutover = Path("megalith-ops/search-cutover.pending")
-        if service == "micro-search" and pending_cutover.is_file():
+        if service == "micro-search-rs" and pending_cutover.is_file():
             _ = run(sys.executable, "megalith-ops/sync_search.py", "--compose", base_file,
                     "--apply", "--first-release")
             pending_cutover.unlink()

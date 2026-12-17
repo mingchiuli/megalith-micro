@@ -12,15 +12,13 @@ from pathlib import Path
 from typing import cast
 
 from .common import entrypoint, run, write_outputs
-from .deploy import RUST_MODULES, SERVICE_ORDER
+from .deploy import RUST_SERVICES, SERVICE_ORDER
 
 JAVA_MODULES = {"micro-base": "micro-base-java"}
 JAVA_SERVICES = tuple(JAVA_MODULES)
-RUST_SERVICES = tuple(RUST_MODULES)
-BACKEND_MODULES = JAVA_MODULES | RUST_MODULES
 FRONTEND = "megalith-frontend"
 JAVA_CHECK_ONLY_LIBS = ("libs/java/cache-java/", "libs/java/common-arch-java/")
-RUST_DIRECTORIES = ("libs/rust/", *(directory + "/" for directory in RUST_MODULES.values()))
+RUST_DIRECTORIES = ("libs/rust/", *(service + "/" for service in RUST_SERVICES))
 RUST_FILES = {"Cargo.toml", "Cargo.lock", ".dockerignore"}
 FRONTEND_FILES = {"package.json", "bun.lock"}
 WORKFLOW = ".github/workflows/main-services.yml"
@@ -62,8 +60,8 @@ def rust_library_consumers() -> dict[str, set[str]]:
         path.relative_to(root).as_posix(): set() for path in dependencies
         if path.is_relative_to(root / "libs/rust")
     }
-    for service, directory in RUST_MODULES.items():
-        pending = [root / directory]
+    for service in RUST_SERVICES:
+        pending = [root / service]
         visited: set[Path] = set()
         while pending:
             path = pending.pop()
@@ -105,6 +103,9 @@ def services_for_paths(paths: Iterable[str]) -> set[str]:
     for path in paths:
         if path.endswith(".md") or is_test_input(path):
             continue
+        if path == "scripts/deploy.py":
+            # A change to the shared Compose deployment contract applies to every service.
+            return set(SERVICE_ORDER)
         if is_base_input(path):
             selected.update(JAVA_SERVICES)
         elif path.startswith("libs/rust/"):
@@ -117,8 +118,7 @@ def services_for_paths(paths: Iterable[str]) -> set[str]:
         elif path.startswith("micro-frontend-ts/") or path in FRONTEND_FILES:
             selected.add(FRONTEND)
         else:
-            selected.update(service for service, directory in BACKEND_MODULES.items()
-                            if path.startswith(f"{directory}/"))
+            selected.update(service for service in RUST_SERVICES if path.startswith(f"{service}/"))
     return selected
 
 
@@ -168,11 +168,7 @@ def changed_paths(before: str | None, after: str) -> list[str] | None:
 
 def service_outputs(selected: AbstractSet[str]) -> dict[str, str]:
     java = [service for service in JAVA_SERVICES if service in selected]
-    rust = [
-        {"service": service, "directory": directory}
-        for service, directory in RUST_MODULES.items()
-        if service in selected
-    ]
+    rust = [service for service in RUST_SERVICES if service in selected]
     ordered = [service for service in SERVICE_ORDER if service in selected]
     return {
         "java-services": json.dumps(java, separators=(",", ":")),
@@ -213,8 +209,8 @@ def manual_outputs(selected: AbstractSet[str]) -> dict[str, str]:
     outputs = service_outputs(selected)
     for language in ("java", "rust", "frontend"):
         outputs[f"check-{language}"] = outputs[f"has-{language}"]
-    outputs["cache-interop"] = str(bool(selected & {"micro-base", "micro-auth", "micro-exhibit"})).lower()
-    outputs["base-contract"] = str(bool(selected & {"micro-base", "micro-auth", "micro-exhibit", "micro-search", "micro-gateway-rs"})).lower()
+    outputs["cache-interop"] = str(bool(selected & {"micro-base", "micro-auth-rs", "micro-exhibit-rs"})).lower()
+    outputs["base-contract"] = str(bool(selected & {"micro-base", "micro-auth-rs", "micro-exhibit-rs", "micro-search-rs", "micro-gateway-rs"})).lower()
     return outputs
 
 

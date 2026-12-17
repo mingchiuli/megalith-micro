@@ -21,6 +21,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 HTTP = build_opener(ProxyHandler({}))
+SEARCH_SERVICE = "micro-search-rs"
 QUEUES = {
     base + suffix
     for base in ("blog.change.queue.es", "blog.admin.change.queue.es")
@@ -163,8 +164,8 @@ def drain(blog: str, broker: Broker, timeout: int) -> SourceStatus:
 
 def synchronize(args: Arguments) -> None:
     base = ["docker", "compose", "-f", str(args.compose.resolve())]
-    model = json.loads(output(*base, "config", "--format", "json", "micro-search"))
-    env = model["services"]["micro-search"]["environment"]
+    model = json.loads(output(*base, "config", "--format", "json", SEARCH_SERVICE))
+    env = model["services"][SEARCH_SERVICE]["environment"]
     broker = Broker.from_environment(env)
     blog = wait_ready(base, "micro-base", 8082)
     print("Source:", source_status(blog), flush=True)
@@ -174,27 +175,27 @@ def synchronize(args: Arguments) -> None:
     if args.first_release:
         endpoint = urlsplit(env.get("management.opentelemetry.logging.export.otlp.endpoint", ""))
         if endpoint.scheme not in ("http", "https") or not endpoint.hostname:
-            raise RuntimeError("Missing OpenObserve OTLP endpoint in micro-search")
+            raise RuntimeError(f"Missing OpenObserve OTLP endpoint in {SEARCH_SERVICE}")
         if request(f"{endpoint.scheme}://{endpoint.netloc}/healthz", timeout=5).get("status") != "ok":
             raise RuntimeError("Remote OpenObserve is not healthy")
     with tempfile.TemporaryDirectory(dir=args.compose.resolve().parent) as temp:
         override = Path(temp) / "maintenance.json"
         _ = override.write_text(json.dumps({"services": {
             "micro-base": {"environment": {"MEGALITH_BLOG_MAINTENANCE_READ_ONLY": "true"}},
-            "micro-search": {"environment": {"MEGALITH_SEARCH_MAINTENANCE_ENABLED": "true"}},
+            SEARCH_SERVICE: {"environment": {"MEGALITH_SEARCH_MAINTENANCE_ENABLED": "true"}},
         }}))
         maintenance = [*base, "-f", str(override)]
         up(maintenance, "micro-base")
         blog = wait_ready(base, "micro-base", 8082)
         if args.first_release:
             # Events can accumulate while the legacy search service is offline.
-            up(base, "micro-search")
-            _ = wait_ready(base, "micro-search", 8085)
+            up(base, SEARCH_SERVICE)
+            _ = wait_ready(base, SEARCH_SERVICE, 8085)
         source = drain(blog, broker, args.drain_timeout)
         if "revisionTotal" not in source:
             raise RuntimeError("The blog source must report revisionTotal before the index swap")
-        up(maintenance, "micro-search")
-        search = wait_ready(base, "micro-search", 8085)
+        up(maintenance, SEARCH_SERVICE)
+        search = wait_ready(base, SEARCH_SERVICE, 8085)
         # RabbitMQ management statistics can lag the consumer shutdown.
         for _ in range(10):
             if not any(consumers or messages for messages, consumers in queue_counts(broker).values()):
@@ -210,8 +211,8 @@ def synchronize(args: Arguments) -> None:
                 or [row["documents"] for row in indexes] != [source["publishedTotal"], source["total"], source["revisionTotal"]]):
             raise RuntimeError(f"Index count mismatch. Inspect rebuild result: {result}")
         print("Verified rebuilt indexes:", json.dumps(indexes), flush=True)
-        up(base, "micro-search")
-        _ = wait_ready(base, "micro-search", 8085)
+        up(base, SEARCH_SERVICE)
+        _ = wait_ready(base, SEARCH_SERVICE, 8085)
         for _ in range(30):
             queues = queue_counts(broker)
             if all(queues[q][1] for q in ("blog.change.queue.es", "blog.admin.change.queue.es")):

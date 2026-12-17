@@ -1,7 +1,7 @@
 # Base, auth and exhibit cutover
 
-Base serves both user and blog on port 8082. The Rust auth and exhibit containers retain service names
-`micro-auth` and `micro-exhibit` and ports 8081 and 8083. Java cache releases remain independent.
+Base serves both user and blog on port 8082. The Rust services `micro-auth-rs` and
+`micro-exhibit-rs` retain ports 8081 and 8083. Java cache releases remain independent.
 The original implementation and file inventory are identified by Git revision `c1d9bb93`.
 
 ## Prepare and verify
