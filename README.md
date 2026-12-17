@@ -42,6 +42,10 @@ VPS applications use WireGuard to reach router nginx, which proxies private TCP 
 For deployment, GitHub Actions connects to the VPS; for administration, the operator connects
 directly to OpenWrt. Both use native WireGuard, independent of the application tunnel.
 
+**DNS and TLS.** OpenWrt updates the public `home.chiu.wiki` address for WireGuard.
+Management names resolve privately inside the tunnel. The VPS and router independently
+[renew their certificates](docs/reference.md#dynamic-dns-and-certificate-renewal) using DNS-01.
+
 ## Further reading
 
 - [Service contracts and module boundaries](docs/reference.md) · [SSR and hydration](micro-frontend-ts/docs/ssr-architecture.md)

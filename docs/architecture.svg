@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1480" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 2010" role="img" aria-labelledby="title desc">
   <title id="title">Megalith Micro system architecture</title>
   <desc id="desc">VPS nginx terminates public TLS and routes pages to Vue SSR and API and WebSocket requests to Gateway.
     Auth resolves each route. Base owns MariaDB and the outbox, Exhibit presents articles,
@@ -6,7 +6,9 @@
     events. All seven apps export telemetry to OpenObserve. OpenWrt in mainland China opens a
     WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
     filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
-    services. The CI runner connects to the VPS, while operators connect directly to OpenWrt.</desc>
+    services. The CI runner connects to the VPS, while operators connect directly to OpenWrt.
+    OpenWrt updates the public WireGuard endpoint via NameSilo DDNS. The VPS and OpenWrt each
+    renew their own Let's Encrypt certificate using NameSilo DNS-01 challenges.</desc>
   <defs>
     <style>
       text { font-family: Arial, "Liberation Sans", sans-serif; text-anchor: middle; fill: #334860; font-size: 17px }
@@ -33,7 +35,7 @@
     </marker>
   </defs>
 
-  <rect width="1120" height="1480" rx="18" fill="#f7f9fd"/>
+  <rect width="1120" height="2010" rx="18" fill="#f7f9fd"/>
   <rect x="16" y="16" width="1088" height="528" rx="14" fill="#eaf1fb"/>
   <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATIONS · US VPS</text>
   <text x="905" y="47" class="label">7 applications · Docker Compose</text>
@@ -202,9 +204,9 @@
   <text x="940" y="1297">Compose · changed services</text>
   <rect x="36" y="1355" width="252" height="80" rx="10" class="card"/>
   <text x="162" y="1387" class="name">Operator device</text>
-  <text x="162" y="1414">Home WG client</text>
+  <text x="162" y="1414">WG client · home.chiu.wiki</text>
   <path class="wire" d="M288 1395H416"/>
-  <text x="352" y="1382" class="label">DDNS · UDP</text>
+  <text x="352" y="1382" class="label">WG · UDP</text>
   <rect x="416" y="1355" width="280" height="80" rx="10" class="card"/>
   <text x="556" y="1387" class="name">OpenWrt · wg_home</text>
   <text x="556" y="1414">WG server · private DNS</text>
@@ -215,4 +217,51 @@
   <text x="940" y="1389">OpenObserve · RabbitMQ UI</text>
   <path d="M815 1402H1064" stroke="#a8bfde"/>
   <text x="940" y="1434">uhttpd · 443 → LuCI</text>
+
+  <!-- Public A records locate the VPN. Private names are resolved only inside it. -->
+  <rect x="16" y="1478" width="1088" height="182" rx="14" fill="#eaf1fb"/>
+  <text x="36" y="1510" class="section">05   DYNAMIC DNS · FIND THE HOME WIREGUARD ENDPOINT</text>
+  <rect x="36" y="1530" width="282" height="84" rx="10" class="card"/>
+  <text x="177" y="1562" class="name">OpenWrt DDNS</text>
+  <text x="177" y="1590">Checks PPPoE IPv4 every 5 min</text>
+  <path class="wire" d="M318 1572H412"/>
+  <text x="365" y="1558" class="label">Update</text>
+  <rect x="412" y="1530" width="296" height="84" rx="10" class="card"/>
+  <text x="560" y="1562" class="name">NameSilo · public DNS</text>
+  <text x="560" y="1590">home.chiu.wiki · A record</text>
+  <path class="wire" d="M802 1572H708"/>
+  <text x="755" y="1558" class="label">Resolve</text>
+  <rect x="802" y="1530" width="282" height="84" rx="10" class="card"/>
+  <text x="943" y="1562" class="name">Operator device</text>
+  <text x="943" y="1590">Before connecting to wg_home</text>
+  <text x="560" y="1643" class="label">After connection: home dnsmasq resolves luci, monitor and mq under home.chiu.wiki to the private router address.</text>
+
+  <!-- DNS-01 is independent of the WAN address and the operator tunnel. -->
+  <rect x="16" y="1676" width="1088" height="318" rx="14" fill="#e4f4ef"/>
+  <text x="36" y="1708" class="section green">06   TLS RENEWAL · TWO INDEPENDENT ACME CLIENTS</text>
+  <rect x="36" y="1730" width="360" height="112" rx="10" class="store"/>
+  <text x="216" y="1761" class="name">VPS · systemd timer</text>
+  <text x="216" y="1790">Daily acme.sh check</text>
+  <text x="216" y="1819">chiu.wiki + *.chiu.wiki</text>
+  <rect x="724" y="1730" width="360" height="112" rx="10" class="store"/>
+  <text x="904" y="1761" class="name">OpenWrt · cron</text>
+  <text x="904" y="1790">Nightly ACME check</text>
+  <text x="904" y="1819">home.chiu.wiki + *.home.chiu.wiki</text>
+  <path class="link" d="M396 1786H444"/>
+  <path class="link" d="M724 1786H676"/>
+  <rect x="444" y="1730" width="232" height="112" rx="10" fill="#086958"/>
+  <text x="560" y="1761" class="name light">DNS-01</text>
+  <text x="560" y="1790" class="light">NameSilo · TXT records</text>
+  <text x="560" y="1819" class="light">Let's Encrypt verifies</text>
+  <path class="link" d="M216 1842V1877"/>
+  <path class="link" d="M904 1842V1877"/>
+  <text x="560" y="1866" class="green">On renewal, each host deploys its own certificate</text>
+  <rect x="36" y="1877" width="510" height="97" rx="10" class="store"/>
+  <text x="291" y="1906" class="name">VPS deploy hook</text>
+  <text x="291" y="1933">Reload nginx · wstunnel watches certificate files</text>
+  <text x="291" y="1958">Verify TLS on 443 and 8443 or roll back</text>
+  <rect x="574" y="1877" width="510" height="97" rx="10" class="store"/>
+  <text x="829" y="1906" class="name">OpenWrt renewal hooks</text>
+  <text x="829" y="1933">Reload and verify nginx on 9443 or roll back</text>
+  <text x="829" y="1958">acme.renew event reloads uhttpd on 443</text>
 </svg>

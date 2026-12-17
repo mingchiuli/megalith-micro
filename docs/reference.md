@@ -91,15 +91,30 @@ MariaDB, Redis and AMQP. Its HTTP listeners proxy Meilisearch, OpenObserve inges
 GET requests for selected RabbitMQ queues. Neither application nor CI peers get the full
 RabbitMQ management API.
 
-For direct administration, the operator connects to a separate WireGuard listener on the router.
-Public DDNS identifies the tunnel endpoint only. The home resolver answers the management
-names locally and forwards other queries to its WAN resolvers. The application host no longer
-proxies the monitoring UI.
-The router's nginx serves both UIs only over the operator tunnel on `9443` with an ACME DNS-01
-certificate. LuCI runs separately on uhttpd and is available over the operator tunnel on `443`
-or directly from the home LAN at the router's LAN address on `80` and `443`. No management UI
-is exposed on the WAN. See the [router cutover checks](../scripts/README.md#router-cutover-checklist)
-for DNS, certificate and access requirements.
+### Dynamic DNS and certificate renewal
+
+**Finding the router.** OpenWrt DDNS checks the PPPoE WAN IPv4 address every five minutes.
+It updates the public `home.chiu.wiki` A record through the NameSilo HTTPS API on change
+and forces an update every 72 hours. The operator resolves this endpoint **before** connecting.
+Once connected, the home dnsmasq instance resolves `luci`, `monitor` and `mq` under
+`home.chiu.wiki` to the router's tunnel address. nginx serves the two management UIs on
+`9443`; uhttpd serves LuCI on `443` and separately on the LAN. No UI is exposed on the WAN.
+See the [router cutover checks](../scripts/README.md#router-cutover-checklist).
+
+**Proving domain control.** Each host checks for renewal daily and requests a certificate
+only when due. The ACME client writes temporary DNS-01 TXT records through NameSilo;
+Let's Encrypt checks those records, not the DDNS A record. This does not require a public
+HTTP listener on the router. Each host keeps its own private key.
+
+| Host and certificate | Renewal check | Deployment and verification |
+| --- | --- | --- |
+| VPS: `chiu.wiki`, `*.chiu.wiki` | `megalith-acme-renew.timer` runs `acme.sh` at 03:00 UTC plus up to four hours of jitter. | The deploy hook validates the chain and key, switches the active certificate and reloads nginx. wstunnel checks for file changes every five minutes. A served-certificate mismatch on `443` or `8443` triggers rollback. |
+| OpenWrt: `home.chiu.wiki`, `*.home.chiu.wiki` | Cron calls `/etc/init.d/acme renew` at 00:00 router time. | The ACME hotplug hook deploys to nginx, verifies both `9443` hostnames and rolls back on failure. The separate `acme.renew` event reloads uhttpd for LuCI. |
+
+At 03:20 router time, a second job checks the management certificate, logs a warning if
+fewer than 14 days remain and rechecks nginx deployment. This job does not test LuCI;
+verify `luci.home.chiu.wiki` separately after renewal. A WAN address change does not
+require certificate reissuance.
 
 ### Message and outbox topology
 
