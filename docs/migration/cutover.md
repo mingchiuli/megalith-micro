@@ -73,9 +73,11 @@ The original implementation and file inventory are identified by Git revision `c
    service endpoints: 52 former user/blog routes plus three new ones target Base. Both
    WebSocket routes target sync. Verify these counts against the actual preflight inventory.
 4. While all Auth replicas are stopped, invalidate only the v1 `auth-system-authorities`
-   and `auth-role-authorization` keys (both use SHA-256 of `[]`), and the `auth-role-navigation`
-   key for the selected role. Use the [Auth descriptors](../../micro-auth-rs/src/adapter/outbound/directory.rs)
-   with `Argument::string(roleCode)` for navigation. Do not flush the Redis database. If exact
+   and `auth-role-authorization` keys (both use SHA-256 of `[]`), and the shared v2
+   `auth-role-navigation` key (also `[]`). For rollback, evict the v1 navigation key for the
+   selected role using `Argument::string(roleCode)` with the
+   [Auth descriptors](../../micro-auth-rs/src/adapter/outbound/directory.rs).
+   Do not flush the Redis database. If exact
    eviction is unavailable, keep Auth stopped until the 30-minute cache TTL has elapsed.
 5. Start base, auth and exhibit, then the direct consumers and gateway with their release
    configuration. Check health and both outbox backlogs. Before opening ingress, use a dedicated

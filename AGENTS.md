@@ -99,6 +99,21 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
   remote RabbitMQ via its management API; missing statistics are not empty queues. Check remote
   OpenObserve on first release. Never retry an ambiguous index swap automatically.
 
+## Cross-border request budgets
+
+- Review the **frontend action**, including SSR, hydration, route guards, retries and ticket
+  renewal. Count SQL executions and Meilisearch requests separately from local RPCs, Redis,
+  transaction control, background work and writes. Parallel calls still count.
+- Aim for zero remote reads on a valid local cache hit and one statement per required live
+  projection. Use purpose-specific read ports, narrow columns and bounded batches. Never load
+  drafts or bodies just to check ownership. Keep pagination totals, ordering, zero counts and
+  tenant filters intact. Do not fetch related rows in a loop.
+- Keep real-time authorization, revision checks, history generations, transaction isolation
+  and outbox semantics stronger than latency targets. Never merge independently recoverable
+  writes merely to meet a budget. Document exceptions and test changed read paths against the
+  real adapters, including misses, invalidation and stale-data cases. See the
+  [request budgets](docs/reference.md#cross-border-request-budgets).
+
 ## Architecture Invariants
 
 1. **Single-pass authorization.** `micro-gateway-rs` calls `POST /inner/auth/route` once. The auth

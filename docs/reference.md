@@ -31,7 +31,7 @@ editor; its host and port are no longer copied into each route. Only register tr
 aliases under `svc.chiu.wiki`, never the gateway itself. Changing a target moves **all** linked
 routes. A referenced service cannot be deleted, even when its routes are disabled.
 
-On a route-cache miss, Base reads enabled authorities and their services in two bulk queries
+On a route-cache miss, Base reads enabled authorities and their services in one SQL statement
 within one repeatable-read snapshot. `/inner/authority/list` still returns resolved
 `serviceHost` and `servicePort`. Auth caches that result in Moka and Redis; service writes
 enqueue route invalidation in the same transaction. HTTP and WebSocket requests still need
@@ -42,6 +42,35 @@ Auth reads the shared route snapshot at startup and waits `megalith.auth.route-w
 between reads (override with `MEGALITH_AUTH_ROUTE_WARMUP_INTERVAL`). Hits do not refresh the TTL.
 After expiry or eviction a request can still arrive before the next warmup. Ticket issuance
 continues to require fresh reads.
+
+### Cross-border request budgets
+
+Count application SQL statements and Meilisearch HTTP calls on the synchronous path, not
+Ethernet packets or total browser requests. Connection setup, transaction control, async work
+and writes are separate. Add gateway authorization to the business operation unless noted.
+
+| Frontend operation | Normal remote reads | Why |
+| --- | --- | --- |
+| Ordinary authorization | 0 warm, up to 3 cold | One statement each for routes, user access and all role grants. Each cache still has its own eviction contract. |
+| Login | 1 | Fresh credential and enabled-role check; last-login update is a separate write. The route guard loads profile and navigation in parallel once. |
+| Navigation / profile | 0 warm or 1 cold / 1 | Auth selects the principal's roles from the shared navigation directory. Profile data stays fresh. |
+| Editor / collaboration ticket | 1 / 2 including ticket authorization | Ticket grants and editor state are fresh, separate projections. Initialize the room after the editor transaction. |
+| Save, publish, change visibility | 1 per command before writing | Saving a version and publishing it are separate commits. A failed publish must leave the saved version available. |
+| Version preview or comparison / read token / asset ownership | 1 each | Load only the requested revisions, or just ownership and link. |
+| Version list | 3 | Check live edit permission, then indexed visibility and history generation, then search summaries. No draft hydration. |
+| Public recommendations | 0 on a hit | A miss fetches batches of 256 cards. Missing epochs also require an index task check and possibly a wait. |
+| Admin article list | 1 on count hit | Batch-fetch missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
+| Article export | 2 per page | Request matching IDs only, then read authorized articles, versions and spans together, preserving search order. |
+| User and role pages, role permissions, menu selections and directory exports | 1 per endpoint | Page parents before expanding memberships. The user screen requests the independent valid-role list in parallel. |
+
+`ReadBudget.oneSelect` checks MariaDB session counters in integration tests, including reads
+made through `JdbcClient` that Hibernate's statement inspector cannot see. When profiling a
+real page, also check repeated navigation, token renewal, SSR hydration and the write path.
+
+Deploy Base before Auth. The new `/inner/user/login/snapshot`, `/inner/user/authorization/{userId}`
+and `/inner/menu/navigation` contracts are internal. Do not log credential projections.
+Navigation v2 uses a shared empty-argument key; menu events also evict affected v1 keys for
+rollback. Do not mix old and new Auth consumers during cutover: an old consumer cannot evict v2.
 
 ### Production networking and monitoring
 
@@ -160,8 +189,15 @@ Public search issues one Meilisearch query per page and accepts gzip responses. 
 searches the full text, but the response omits raw bodies. `allInfo=false` crops suggestions to 12 words;
 `allInfo=true` keeps titles and descriptions and crops body matches to 50 words. Clients display
 `highlight.content` and fetch full text through the detail endpoint.
-The first recommendation page for an index generation reads the published
-documents and applies the read-count and publication-age formula. `total` counts all article identities;
+Search owns the public index and its Redis epoch. Under the public lock it retires the epoch
+**before** a document change, read-count update or index swap. A new epoch becomes visible only
+after the task succeeds or outstanding tasks drain. Startup retires the old epoch too. All
+writers must follow this protocol; stop old Search writers before switching and restart Search
+after any out-of-band index restore. Old cursors retain their original lists until expiry.
+Never retry an ambiguous swap automatically.
+
+The first recommendation page for an epoch reads the published cards and applies the
+read-count and publication-age formula. `total` counts all article identities;
 `publishedTotal` counts only identities with a published revision. Public and administration rebuilds
 validate against those respective counts. Article visits update MariaDB counters;
 cumulative counts are synchronized to Meilisearch in batches through idempotent updates.
@@ -171,8 +207,8 @@ online revision, access mode, read count and author display fields in one MariaD
 Exhibit sends `knownRevisionId` only while holding the immutable body and masking spans for that
 article and revision. Base omits the body only on a match; a stale hint returns the new body in
 the same response. A missing or offline article never falls back to cache. Permission checks and
-masking remain per request. View increments are separate asynchronous writes. Deploy Base before
-Exhibit; the old publication endpoints remain available during rollout.
+masking remain per request. View increments are separate asynchronous writes. Exhibit must
+support `/detail` before deploying a Base that no longer serves the two-step publication API.
 The `blog.change.queue.cache` consumer evicts affected versions across exhibit replicas and
 invalidates obsolete read tokens. The admin list displays cumulative reads, not weekly reads.
 Published articles use the periodically synchronized public search count; missing counts are
