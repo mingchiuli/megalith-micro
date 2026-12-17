@@ -15,8 +15,6 @@ public interface MenuReader {
 
     List<Menu> findAllByOrderByOrderNumDesc();
 
-    List<Menu> navigation(String role);
-
     Map<String, List<Menu>> navigationByRole();
 
     MenuExport export();

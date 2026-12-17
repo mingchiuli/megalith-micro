@@ -23,7 +23,5 @@ public interface RoleService {
 
     List<RoleAuthorization> findAllRoleAuthorizations();
 
-    List<RoleAuthorization> findRoleAuthorizations(List<Long> roleIds);
-
     RoleExport export();
 }

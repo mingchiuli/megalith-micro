@@ -18,11 +18,6 @@ public class BlogRoutes {
     @Bean
     RouterFunction<ServerResponse> blogRouter(
         BlogHttpHandler blogHandler, BlogInternalHttpHandler internalHandler) {
-        return routes(blogHandler, internalHandler);
-    }
-
-    public static RouterFunction<ServerResponse> routes(
-        BlogHttpHandler blogHandler, BlogInternalHttpHandler internalHandler) {
         return withDefaultErrorHandling(
             route()
                 .POST("/sys/blog/draft/new", blogHandler::createDraftBlog)

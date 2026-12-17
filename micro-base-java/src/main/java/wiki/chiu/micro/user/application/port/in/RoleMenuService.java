@@ -8,8 +8,6 @@ import wiki.chiu.micro.user.domain.Menu;
 
 public interface RoleMenuService {
 
-    List<Menu> getCurrentRoleNav(String role);
-
     Map<String, List<Menu>> navigationByRole();
 
     List<MenuSelection> getMenusInfo(Long roleId);

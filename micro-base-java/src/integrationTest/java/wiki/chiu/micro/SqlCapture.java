@@ -1,4 +1,4 @@
-package wiki.chiu.micro.user.adapter.out.persistence;
+package wiki.chiu.micro;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -11,27 +11,27 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
  */
 public class SqlCapture implements StatementInspector {
 
-    private static final List<String> STATEMENTS = new CopyOnWriteArrayList<>();
+    private final List<String> statements = new CopyOnWriteArrayList<>();
 
     @Override
     public String inspect(String sql) {
-        STATEMENTS.add(sql);
+        statements.add(sql);
         return sql;
     }
 
-    static void clear() {
-        STATEMENTS.clear();
+    public void clear() {
+        statements.clear();
     }
 
-    static List<String> statements() {
-        return List.copyOf(STATEMENTS);
+    public List<String> statements() {
+        return List.copyOf(statements);
     }
 
-    static String lastMatching(Predicate<String> predicate) {
-        return STATEMENTS.stream()
+    public String lastMatching(Predicate<String> predicate) {
+        return statements.stream()
             .filter(predicate)
             .reduce((first, second) -> second)
             .orElseThrow(
-                () -> new AssertionError("no captured statement matched: " + STATEMENTS));
+                () -> new AssertionError("no captured statement matched: " + statements));
     }
 }

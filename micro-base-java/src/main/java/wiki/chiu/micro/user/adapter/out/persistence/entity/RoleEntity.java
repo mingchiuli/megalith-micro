@@ -73,10 +73,6 @@ public class RoleEntity {
     public RoleEntity() {
     }
 
-    public static RoleEntityBuilder builder() {
-        return new RoleEntityBuilder();
-    }
-
     public Long getId() {
         return this.id;
     }
@@ -105,34 +101,6 @@ public class RoleEntity {
         return this.status;
     }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public void setCode(String code) {
-        this.code = code;
-    }
-
-    public void setRemark(String remark) {
-        this.remark = remark;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
-    public void setStatus(Integer status) {
-        this.status = status;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -144,57 +112,5 @@ public class RoleEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class RoleEntityBuilder {
-        private Long id;
-        private String name;
-        private String code;
-        private String remark;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-        private Integer status;
-
-        RoleEntityBuilder() {
-        }
-
-        public RoleEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public RoleEntityBuilder name(String name) {
-            this.name = name;
-            return this;
-        }
-
-        public RoleEntityBuilder code(String code) {
-            this.code = code;
-            return this;
-        }
-
-        public RoleEntityBuilder remark(String remark) {
-            this.remark = remark;
-            return this;
-        }
-
-        public RoleEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public RoleEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public RoleEntityBuilder status(Integer status) {
-            this.status = status;
-            return this;
-        }
-
-        public RoleEntity build() {
-            return new RoleEntity(id, name, code, remark, created, updated, status);
-        }
     }
 }

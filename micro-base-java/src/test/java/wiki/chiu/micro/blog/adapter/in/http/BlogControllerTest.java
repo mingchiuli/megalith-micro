@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -40,8 +40,6 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.servlet.function.ServerRequest;
-import org.springframework.web.servlet.function.ServerResponse;
 
 import tools.jackson.databind.json.JsonMapper;
 import wiki.chiu.micro.blog.application.model.BlogDraft;
@@ -55,6 +53,7 @@ import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.application.port.in.BlogAssetService;
 import wiki.chiu.micro.blog.application.port.in.BlogCollaborationService;
 import wiki.chiu.micro.blog.application.port.in.BlogExportService;
+import wiki.chiu.micro.blog.application.port.in.BlogQueryService;
 import wiki.chiu.micro.blog.application.port.in.BlogService;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
@@ -85,7 +84,7 @@ class BlogControllerTest {
     private BlogExportService exportService;
 
     @Mock
-    private BlogInternalHttpHandler blogInternalHttpHandler;
+    private BlogQueryService queries;
 
     private final ValidatedRequest validation = new ValidatedRequest();
 
@@ -98,7 +97,8 @@ class BlogControllerTest {
             new BlogHttpHandler(
                 blogService, assetService, collaborationService, exportService, validation);
         mockMvc =
-            MockMvcBuilders.routerFunctions(BlogRoutes.routes(handler, blogInternalHttpHandler))
+            MockMvcBuilders.routerFunctions(
+                    new BlogRoutes().blogRouter(handler, new BlogInternalHttpHandler(queries, validation)))
                 .defaultRequest(
                     get("/")
                         .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(authInfo)))
@@ -307,13 +307,12 @@ class BlogControllerTest {
 
     @Test
     void deleteBlogsReturnsSuccess() throws Exception {
-        doNothing().when(blogService).deleteBatch(anyList(), anyLong(), anyList());
-
         mockMvc
             .perform(
                 post("/sys/blog/delete").contentType(MediaType.APPLICATION_JSON).content("[1,2,3]"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(blogService).deleteBatch(List.of(1L, 2L, 3L), 1L, List.of());
     }
 
     @Test
@@ -405,12 +404,11 @@ class BlogControllerTest {
 
     @Test
     void recoverDeletedBlogReturnsSuccess() throws Exception {
-        doNothing().when(blogService).recoverDeletedBlog("a".repeat(64), 1L);
-
         mockMvc
             .perform(post("/sys/blog/recover/" + "a".repeat(64)).contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(blogService).recoverDeletedBlog("a".repeat(64), 1L);
     }
 
     @Test
@@ -427,8 +425,6 @@ class BlogControllerTest {
 
     @Test
     void deleteOssReturnsSuccess() throws Exception {
-        doNothing().when(assetService).delete("https://oss/x.png", null, 1L, List.of());
-
         mockMvc
             .perform(
                 delete("/sys/blog/oss/delete")
@@ -436,6 +432,7 @@ class BlogControllerTest {
                     .content("{\"url\":\"https://oss/x.png\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(assetService).delete("https://oss/x.png", null, 1L, List.of());
     }
 
     @Test
@@ -455,10 +452,11 @@ class BlogControllerTest {
         mockMvc.perform(get("/sys/blog/unknown")).andExpect(status().isNotFound());
     }
 
-    @Test
-    void deleteBlogsWithEmptyListIsRejectedBeforeHandler() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "[0]"})
+    void deleteBlogsRejectsEmptyOrInvalidIds(String ids) throws Exception {
         mockMvc
-            .perform(post("/sys/blog/delete").contentType(MediaType.APPLICATION_JSON).content("[]"))
+            .perform(post("/sys/blog/delete").contentType(MediaType.APPLICATION_JSON).content(ids))
             .andExpect(status().isBadRequest());
 
         verify(blogService, never()).deleteBatch(anyList(), anyLong(), anyList());
@@ -477,12 +475,18 @@ class BlogControllerTest {
         verify(blogService, never()).saveDraft(anyLong(), any(), anyLong(), anyList());
     }
 
-    @Test
-    void invalidSensitiveContentIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"id\":null,\"title\":\"t\",\"description\":\"d\",\"content\":\"c\","
-                + "\"status\":0,\"link\":\"\",\"collaborationEpoch\":\"00000000-0000-0000-0000-000000000001\",\"sensitiveContentList\":["
-                + "{\"startIndex\":0,\"endIndex\":1,\"type\":9}]}";
+    @ParameterizedTest
+    @CsvSource({
+        "0,1,9,sensitiveContent type is invalid",
+        "1,4,1,sensitiveContent start/end indices invalid"
+    })
+    void invalidSensitiveContentIsRejectedBeforeHandler(int start, int end, int type, String message)
+        throws Exception {
+        String body = """
+            {"title":"t","description":"d","content":"abc","status":0,"link":"",
+             "collaborationEpoch":"00000000-0000-0000-0000-000000000001",
+             "sensitiveContentList":[{"startIndex":%d,"endIndex":%d,"type":%d}]}
+            """.formatted(start, end, type);
 
         mockMvc
             .perform(
@@ -490,36 +494,9 @@ class BlogControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.msg").value("sensitiveContent type is invalid"));
+            .andExpect(jsonPath("$.msg").value(message));
 
         verify(blogService, never()).saveDraft(anyLong(), any(), anyLong(), anyList());
-    }
-
-    @Test
-    void sensitiveContentOutsideContentIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"id\":null,\"title\":\"t\",\"description\":\"d\",\"content\":\"abc\","
-                + "\"status\":0,\"link\":\"\",\"collaborationEpoch\":\"00000000-0000-0000-0000-000000000001\",\"sensitiveContentList\":["
-                + "{\"startIndex\":1,\"endIndex\":4,\"type\":1}]}";
-
-        mockMvc
-            .perform(
-                post("/sys/blog/7/draft")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(body))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.msg").value("sensitiveContent start/end indices invalid"));
-
-        verify(blogService, never()).saveDraft(anyLong(), any(), anyLong(), anyList());
-    }
-
-    @Test
-    void deleteBlogsRejectsNonPositiveId() throws Exception {
-        mockMvc
-            .perform(post("/sys/blog/delete").contentType(MediaType.APPLICATION_JSON).content("[0]"))
-            .andExpect(status().isBadRequest());
-
-        verify(blogService, never()).deleteBatch(anyList(), anyLong(), anyList());
     }
 
     @Test
@@ -549,11 +526,7 @@ class BlogControllerTest {
 
     @Test
     void internalViewMutationUsesExplicitViewsPath() throws Exception {
-        when(blogInternalHttpHandler.setReadCount(any(ServerRequest.class)))
-            .thenReturn(ServerResponse.ok().build());
-
         mockMvc.perform(post("/inner/blog/7/views")).andExpect(status().isOk());
-
-        verify(blogInternalHttpHandler).setReadCount(any(ServerRequest.class));
+        verify(queries).incrementViews(7L);
     }
 }

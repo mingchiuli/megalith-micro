@@ -72,7 +72,9 @@ and Spring AOT test compilation. All completed with zero failures.
 
 ## Reproduce
 
-The benchmark is opt-in so ordinary CI remains independent of developer middleware. Supply local
+The `benchmark` task is opt-in. The regular `integrationTest` task checks single-flight,
+expiry and load/eviction ordering against isolated Redis without running the benchmark.
+Use dedicated local middleware: cleanup removes keys with the benchmark prefix. Supply local
 credentials through environment variables; do not commit them. Use the repository's current
 GraalVM HotSpot JDK to run the current source; the versions and measurements above describe the
 original 2026-08-25 run and have not been remeasured for the current toolchain.
@@ -83,7 +85,7 @@ CACHE_LOCAL_MIDDLEWARE=true \
 CACHE_LOCAL_REDIS_PASSWORD='<redis-password>' \
 CACHE_LOCAL_RABBIT_USERNAME='<rabbit-username>' \
 CACHE_LOCAL_RABBIT_PASSWORD='<rabbit-password>' \
-./gradlew :cache-java:integrationTest --tests '*LocalMiddlewareCacheBenchmarkTest' --rerun-tasks
+./gradlew :cache-java:benchmark
 ```
 
 The test uses unique `cache-benchmark-*` resources and removes them in `finally` blocks. It does not

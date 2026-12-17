@@ -54,50 +54,6 @@ public class UserRoleEntity {
     public UserRoleEntity() {
     }
 
-    public static UserRoleEntityBuilder builder() {
-        return new UserRoleEntityBuilder();
-    }
-
-    public Long getId() {
-        return this.id;
-    }
-
-    public Long getUserId() {
-        return this.userId;
-    }
-
-    public Long getRoleId() {
-        return this.roleId;
-    }
-
-    public LocalDateTime getCreated() {
-        return this.created;
-    }
-
-    public LocalDateTime getUpdated() {
-        return this.updated;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
-
-    public void setRoleId(Long roleId) {
-        this.roleId = roleId;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -109,45 +65,5 @@ public class UserRoleEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class UserRoleEntityBuilder {
-        private Long id;
-        private Long userId;
-        private Long roleId;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-
-        UserRoleEntityBuilder() {
-        }
-
-        public UserRoleEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public UserRoleEntityBuilder userId(Long userId) {
-            this.userId = userId;
-            return this;
-        }
-
-        public UserRoleEntityBuilder roleId(Long roleId) {
-            this.roleId = roleId;
-            return this;
-        }
-
-        public UserRoleEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public UserRoleEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public UserRoleEntity build() {
-            return new UserRoleEntity(id, userId, roleId, created, updated);
-        }
     }
 }

@@ -1,7 +1,6 @@
 package wiki.chiu.micro.user.adapter.in.http;
 
 import static wiki.chiu.micro.common.web.FunctionalWeb.ok;
-import static wiki.chiu.micro.common.web.FunctionalWeb.requiredParam;
 
 import java.util.List;
 import java.util.Map;
@@ -24,10 +23,6 @@ public class MenuInternalHttpHandler implements MenuHttpService {
         this.roleMenuService = roleMenuService;
     }
 
-    public ServerResponse getCurrentUserNav(ServerRequest request) {
-        return ok(getCurrentUserNav(requiredParam(request, "role")));
-    }
-
     public ServerResponse navigationByRole(ServerRequest request) {
         return ok(navigationByRole());
     }
@@ -35,10 +30,5 @@ public class MenuInternalHttpHandler implements MenuHttpService {
     @Override
     public Result<Map<String, List<MenuRpcVo>>> navigationByRole() {
         return Result.success(() -> UserViewConvertor.toNavigation(roleMenuService.navigationByRole()));
-    }
-
-    @Override
-    public Result<List<MenuRpcVo>> getCurrentUserNav(String role) {
-        return Result.success(() -> UserViewConvertor.toMenuRpcs(roleMenuService.getCurrentRoleNav(role)));
     }
 }

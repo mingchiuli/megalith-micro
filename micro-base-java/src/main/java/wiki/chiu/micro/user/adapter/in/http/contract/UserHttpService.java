@@ -3,7 +3,6 @@ package wiki.chiu.micro.user.adapter.in.http.contract;
 import java.util.List;
 
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.PatchExchange;
@@ -37,12 +36,6 @@ public interface UserHttpService {
     @GetExchange("/role/authorizations")
     Result<List<RoleAuthorizationRpcVo>> findAllRoleAuthorizations();
 
-    @PostExchange("/role/authorizations")
-    Result<List<RoleAuthorizationRpcVo>> findRoleAuthorizations(@RequestBody List<Long> roleIds);
-
     @GetExchange("/user/{userId}")
     Result<UserEntityRpcVo> findById(@PathVariable Long userId);
-
-    @GetExchange("/user/login/query")
-    Result<UserEntityRpcVo> findByUsernameOrEmailOrPhone(@RequestParam String username);
 }

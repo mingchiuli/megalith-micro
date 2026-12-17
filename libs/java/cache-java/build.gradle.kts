@@ -195,7 +195,22 @@ tasks.register<Test>("integrationTest") {
     testClassesDirs = integrationTest.output.classesDirs
     classpath = integrationTest.runtimeClasspath
     shouldRunAfter(tasks.test)
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("benchmark") }
+}
+
+tasks.register<Test>("benchmark") {
+    group = "verification"
+    description = "Measures cache performance against dedicated local Redis and RabbitMQ instances."
+    testClassesDirs = integrationTest.output.classesDirs
+    classpath = integrationTest.runtimeClasspath
+    useJUnitPlatform { includeTags("benchmark") }
+    outputs.upToDateWhen { false }
+    testLogging.showStandardStreams = true
+    doFirst {
+        check(System.getenv("CACHE_LOCAL_MIDDLEWARE") == "true") {
+            "Set CACHE_LOCAL_MIDDLEWARE=true with dedicated benchmark middleware; see BENCHMARK.md."
+        }
+    }
 }
 
 dependencies {

@@ -100,10 +100,6 @@ public class MenuEntity {
     public MenuEntity() {
     }
 
-    public static MenuEntityBuilder builder() {
-        return new MenuEntityBuilder();
-    }
-
     public Long getId() {
         return this.id;
     }
@@ -152,34 +148,6 @@ public class MenuEntity {
         return this.updated;
     }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setTitle(String title) {
-        this.title = title;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public void setType(Integer type) {
-        this.type = type;
-    }
-
-    public void setStatus(Integer status) {
-        this.status = status;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -191,89 +159,5 @@ public class MenuEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class MenuEntityBuilder {
-        private Long id;
-        private Long parentId;
-        private String title;
-        private String name;
-        private String url;
-        private String component;
-        private Integer type;
-        private String icon;
-        private Integer orderNum;
-        private Integer status;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-
-        MenuEntityBuilder() {
-        }
-
-        public MenuEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public MenuEntityBuilder parentId(Long parentId) {
-            this.parentId = parentId;
-            return this;
-        }
-
-        public MenuEntityBuilder title(String title) {
-            this.title = title;
-            return this;
-        }
-
-        public MenuEntityBuilder name(String name) {
-            this.name = name;
-            return this;
-        }
-
-        public MenuEntityBuilder url(String url) {
-            this.url = url;
-            return this;
-        }
-
-        public MenuEntityBuilder component(String component) {
-            this.component = component;
-            return this;
-        }
-
-        public MenuEntityBuilder type(Integer type) {
-            this.type = type;
-            return this;
-        }
-
-        public MenuEntityBuilder icon(String icon) {
-            this.icon = icon;
-            return this;
-        }
-
-        public MenuEntityBuilder orderNum(Integer orderNum) {
-            this.orderNum = orderNum;
-            return this;
-        }
-
-        public MenuEntityBuilder status(Integer status) {
-            this.status = status;
-            return this;
-        }
-
-        public MenuEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public MenuEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public MenuEntity build() {
-            return new MenuEntity(
-                id, parentId, title, name, url, component, type, icon, orderNum, status, created,
-                updated);
-        }
     }
 }

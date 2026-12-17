@@ -2,9 +2,6 @@ package wiki.chiu.micro.user.adapter.in.http;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,48 +13,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.common.web.ValidatedRequest;
 import wiki.chiu.micro.user.application.model.AuthorityDraft;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
-import wiki.chiu.micro.user.application.port.in.AuthorityService;
 import wiki.chiu.micro.user.domain.Authority;
 import wiki.chiu.micro.user.domain.RouteService;
 
-@ExtendWith(MockitoExtension.class)
-class AuthorityControllerTest {
-
-    @Mock
-    private AuthorityService authorityService;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        ValidatedRequest validation = new ValidatedRequest();
-        AuthorityHttpHandler handler = new AuthorityHttpHandler(authorityService, validation);
-        mockMvc =
-            MockMvcBuilders.routerFunctions(
-                    UserRoutes.routes(
-                        mock(UserHttpHandler.class),
-                        mock(RoleHttpHandler.class),
-                        mock(MenuHttpHandler.class),
-                        handler,
-                        mock(UserInternalHttpHandler.class),
-                        mock(MenuInternalHttpHandler.class),
-                        new AuthorityInternalHttpHandler(authorityService)))
-                .build();
-    }
+class AuthorityControllerTest extends UserRouteFixture {
 
     @Test
     void listReturnsList() throws Exception {
@@ -107,24 +75,18 @@ class AuthorityControllerTest {
 
     @Test
     void infoNotFoundReturns404() throws Exception {
-        when(authorityService.findById(anyLong())).thenThrow(new MissException("not found"));
-
-        mockMvc
-            .perform(get("/sys/authority/info/9"))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.code").value(1))
-            .andExpect(jsonPath("$.msg").value("not found"));
+        when(authorityService.findById(9L)).thenThrow(new MissException("not found"));
+        assertMissing("/sys/authority/info/9");
     }
 
     @Test
     void deleteReturnsSuccess() throws Exception {
-        doNothing().when(authorityService).deleteAuthorities(any());
-
         mockMvc
             .perform(
                 post("/sys/authority/delete").contentType(MediaType.APPLICATION_JSON).content("[1,2]"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(authorityService).deleteAuthorities(List.of(1L, 2L));
     }
 
     @Test
@@ -137,27 +99,16 @@ class AuthorityControllerTest {
             new AuthorityDraft(null, "ROOM", "Room", "ws", "GET", "/rooms/*", 5L, 1, 0));
     }
 
-    @Test
-    void saveRejectsLegacyTargetWithoutServiceId() throws Exception {
-        String body =
-            "{\"id\":null,\"code\":\"READ\",\"remark\":\"read\","
-                + "\"protocol\":\"HTTP\",\"methodType\":\"GET\","
-                + "\"routePattern\":\"/read\",\"serviceHost\":\"localhost\","
-                + "\"servicePort\":8082,\"type\":0,\"status\":1}";
-
-        mockMvc
-            .perform(post("/sys/authority/save").contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isBadRequest());
-
-        verify(authorityService, never()).saveOrUpdate(any());
-    }
-
-    @Test
-    void saveRejectsInvalidWildcardGrammar() throws Exception {
-        String body =
-            "{\"id\":null,\"code\":\"READ\",\"remark\":\"read\","
-                + "\"protocol\":\"http\",\"methodType\":\"GET\","
-                + "\"routePattern\":\"/api/**/detail\",\"serviceId\":5,\"type\":0,\"status\":1}";
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"routePattern\":\"/read\",\"serviceHost\":\"localhost\",\"servicePort\":8082",
+        "\"routePattern\":\"/api/**/detail\",\"serviceId\":5"
+    })
+    void saveRejectsLegacyTargetOrInvalidWildcard(String target) throws Exception {
+        String body = """
+            {"code":"READ","remark":"read","protocol":"http","methodType":"GET",
+             "type":0,"status":1,%s}
+            """.formatted(target);
 
         mockMvc
             .perform(post("/sys/authority/save").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -193,10 +144,5 @@ class AuthorityControllerTest {
             .andExpect(content().string(containsString("INSERT INTO m_service")))
             .andExpect(content().string(containsString("INSERT INTO m_authority")))
             .andExpect(content().string(containsString("'/inner/x'")));
-    }
-
-    @Test
-    void unknownPathReturns404() throws Exception {
-        mockMvc.perform(get("/sys/authority/unknown")).andExpect(status().isNotFound());
     }
 }

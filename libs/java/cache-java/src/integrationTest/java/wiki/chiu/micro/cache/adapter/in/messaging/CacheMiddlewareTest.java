@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -21,9 +22,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.redisson.Redisson;
@@ -41,6 +43,9 @@ import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.adapter.MessageListenerAdapter;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import tools.jackson.databind.json.JsonMapper;
 import wiki.chiu.micro.cache.adapter.in.aop.CacheAspect;
@@ -56,8 +61,7 @@ import wiki.chiu.micro.cache.config.CacheProperties;
 import wiki.chiu.micro.cache.key.CacheDescriptor;
 import wiki.chiu.micro.cache.key.CacheKeyFactory;
 
-@EnabledIfEnvironmentVariable(named = "CACHE_LOCAL_MIDDLEWARE", matches = "true")
-class LocalMiddlewareCacheBenchmarkTest {
+class CacheMiddlewareTest {
 
     private static final String TEST_PREFIX = "cache-benchmark-";
     private static final int KEY_SAMPLES = 100_000;
@@ -70,14 +74,54 @@ class LocalMiddlewareCacheBenchmarkTest {
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final CacheKeyFactory keyFactory = new JacksonCacheKeyFactory(jsonMapper);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private final List<RedisCacheKeyRegistry> registries = new ArrayList<>();
+    private final List<RedissonClient> clients = new ArrayList<>();
     private volatile Object sink;
 
     @AfterEach
-    void closeMeterRegistry() {
+    void closeResources() {
+        registries.forEach(RedisCacheKeyRegistry::close);
+        clients.forEach(RedissonClient::shutdown);
         meterRegistry.close();
     }
 
+    private RedissonClient connect(Config config) {
+        var client = Redisson.create(config);
+        clients.add(client);
+        return client;
+    }
+
+    @Nested
+    @Testcontainers
+    class RedisConsistency {
+        @Container
+        static final GenericContainer<?> REDIS = new GenericContainer<>("redis:8.10.0").withExposedPorts(6379);
+
+        private RedissonClient client() {
+            Config config = new Config();
+            config.useSingleServer().setAddress("redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
+            return connect(config);
+        }
+
+        @Test
+        void concurrentMissesLoadOnceAcrossReplicas() throws Exception {
+            verifyDistributedSingleFlight(client(), client());
+        }
+
+        @Test
+        void expiredValueReloadsFromSource() {
+            verifyTtl(client());
+        }
+
+        @Test
+        void evictionWaitsForLoadAndClearsBothReplicas() throws Exception {
+            verifyLoadEvictionOrdering(client(), client(), "integration");
+        }
+    }
+
     @Test
+    @Tag("benchmark")
+    @EnabledIfEnvironmentVariable(named = "CACHE_LOCAL_MIDDLEWARE", matches = "true")
     void measuresTheCompleteLocalCachePath() throws Exception {
         RedissonClient firstRedis = redisson();
         RedissonClient secondRedis = redisson();
@@ -87,15 +131,13 @@ class LocalMiddlewareCacheBenchmarkTest {
             benchmarkKeys();
             benchmarkRedisBaseline(firstRedis, runId);
             benchmarkReadPath(firstRedis);
-            verifyDistributedSingleFlight(firstRedis);
+            verifyDistributedSingleFlight(firstRedis, secondRedis);
             verifyTtl(firstRedis);
             verifyLoadEvictionOrdering(firstRedis, secondRedis, runId);
             benchmarkRedisEviction(firstRedis, secondRedis, runId);
             benchmarkRabbitEviction(firstRedis, runId);
         } finally {
             cleanup(firstRedis);
-            secondRedis.shutdown();
-            firstRedis.shutdown();
         }
     }
 
@@ -157,14 +199,16 @@ class LocalMiddlewareCacheBenchmarkTest {
         print(l2);
     }
 
-    private void verifyDistributedSingleFlight(RedissonClient redisson) throws Exception {
-        deleteNamespace(redisson, CacheFixture.SINGLE_FLIGHT_NAMESPACE);
+    private void verifyDistributedSingleFlight(RedissonClient firstRedis, RedissonClient secondRedis)
+        throws Exception {
+        deleteNamespace(firstRedis, CacheFixture.SINGLE_FLIGHT_NAMESPACE);
         CacheFixture firstTarget = new CacheFixture(Duration.ofMillis(75));
         CacheFixture secondTarget = new CacheFixture(Duration.ofMillis(75));
-        Replica first = replica(redisson, firstTarget);
-        Replica second = replica(redisson, secondTarget);
+        Replica first = replica(firstRedis, firstTarget);
+        Replica second = replica(secondRedis, secondTarget);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<String>> futures = new ArrayList<>(CONCURRENT_CALLERS);
+        Set<String> results = new HashSet<>();
         long started;
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int index = 0; index < CONCURRENT_CALLERS; index++) {
@@ -172,31 +216,22 @@ class LocalMiddlewareCacheBenchmarkTest {
                 futures.add(
                     executor.submit(
                         () -> {
-                            start.await();
+                            if (!start.await(5, TimeUnit.SECONDS)) {
+                                throw new IllegalStateException("Concurrent callers did not start");
+                            }
                             return proxy.singleFlight("shared");
                         }));
             }
             started = System.nanoTime();
             start.countDown();
             for (Future<String> future : futures) {
-                sink = future.get(10, TimeUnit.SECONDS);
+                results.add(future.get(10, TimeUnit.SECONDS));
             }
         }
         long elapsed = System.nanoTime() - started;
-        Set<String> results =
-            futures.stream()
-                .map(
-                    future -> {
-                        try {
-                            return future.get();
-                        } catch (Exception e) {
-                            throw new IllegalStateException(e);
-                        }
-                    })
-                .collect(Collectors.toSet());
         int sourceLoads = firstTarget.singleFlightLoads() + secondTarget.singleFlightLoads();
         assertThat(sourceLoads).isEqualTo(1);
-        assertThat(results).hasSize(1);
+        assertThat(results).containsExactly("source:shared:1");
         System.out.printf(
             Locale.ROOT,
             "CACHE_BENCHMARK_CHECK distributed_single_flight callers=%d replicas=2 source_loads=%d total_ms=%.3f%n",
@@ -216,6 +251,7 @@ class LocalMiddlewareCacheBenchmarkTest {
         long initialTtl = redisson.getBucket(key, StringCodec.INSTANCE).remainTimeToLive();
         await(() -> !redisson.getBucket(key, StringCodec.INSTANCE).isExists(), Duration.ofSeconds(2));
         long expiredAfter = System.nanoTime() - started;
+        await(() -> replica.localCache().getIfPresent(key) == null, Duration.ofSeconds(2));
         sink = replica.proxy().shortTtl("ttl");
         assertThat(initialTtl).isPositive().isLessThanOrEqualTo(400);
         assertThat(target.ttlLoads()).isEqualTo(2);
@@ -389,6 +425,8 @@ class LocalMiddlewareCacheBenchmarkTest {
     private Replica replica(RedissonClient redisson, CacheFixture target) {
         LocalCache local = localCache();
         CacheProperties properties = properties();
+        var registry = new RedisCacheKeyRegistry(redisson);
+        registries.add(registry);
         CacheAspect aspect =
             new CacheAspect(
                 redisson,
@@ -399,7 +437,7 @@ class LocalMiddlewareCacheBenchmarkTest {
                 properties.getSingleFlight().getWaitTimeout(),
                 properties.getLocal().getTtlJitter(),
                 new MicrometerCacheMetrics(meterRegistry),
-                new RedisCacheKeyRegistry(redisson));
+                registry);
         AspectJProxyFactory factory = new AspectJProxyFactory(target);
         factory.addAspect(aspect);
         return new Replica(factory.getProxy(), target, local);
@@ -428,7 +466,7 @@ class LocalMiddlewareCacheBenchmarkTest {
         if (!password.isBlank()) {
             config.setPassword(password);
         }
-        return Redisson.create(config);
+        return connect(config);
     }
 
     private CachingConnectionFactory rabbitConnectionFactory() {

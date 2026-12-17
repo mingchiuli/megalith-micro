@@ -81,9 +81,4 @@ public class RoleServiceImpl implements RoleService {
     public List<RoleAuthorization> findAllRoleAuthorizations() {
         return authorizationQueries.findAllRoleAuthorizations();
     }
-
-    @Override
-    public List<RoleAuthorization> findRoleAuthorizations(List<Long> roleIds) {
-        return authorizationQueries.findRoleAuthorizations(roleIds);
-    }
 }

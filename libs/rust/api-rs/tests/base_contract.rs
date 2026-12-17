@@ -34,6 +34,7 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
     assert_eq!(roles[0].code.as_deref(), Some("reader"));
     assert_eq!(roles[0].data_permissions, ["BLOG_VIEW_ALL"]);
     assert!(!base.user_access(999999).await?.exists);
+    assert!(base.all_authorities().await?.is_empty());
 
     let detail = base.detail(301, None).await?;
     assert_eq!(detail.publication.revision_id, Some(401));
@@ -67,5 +68,13 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
     assert_eq!(history[0].id, Some(401));
     assert_eq!(history[0].history_generation, Some(0));
     assert!(base.revision_snapshots(401, 1).await?.is_empty());
+
+    base.increment_views(301).await?;
+    assert_eq!(
+        base.detail(301, Some(401)).await?.publication.read_count,
+        Some(13)
+    );
+    base.lock(101).await?;
+    assert_eq!(base.user_access(101).await?.status, Some(1));
     Ok(())
 }

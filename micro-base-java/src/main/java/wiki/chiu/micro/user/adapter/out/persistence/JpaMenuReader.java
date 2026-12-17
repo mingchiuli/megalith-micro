@@ -75,11 +75,6 @@ public class JpaMenuReader implements MenuReader {
     }
 
     @Override
-    public List<Menu> navigation(String role) {
-        return UserPersistenceConvertor.toMenus(menus.navigation(role, StatusEnum.HIDE.getCode()));
-    }
-
-    @Override
     public boolean existsByParentId(Long parentId) {
         return menus.existsByParentId(UserPersistenceConvertor.parentReference(parentId));
     }

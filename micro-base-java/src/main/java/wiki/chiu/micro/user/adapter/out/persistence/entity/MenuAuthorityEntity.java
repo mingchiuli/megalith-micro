@@ -54,46 +54,6 @@ public class MenuAuthorityEntity {
     public MenuAuthorityEntity() {
     }
 
-    public static RoleAuthorityEntityBuilder builder() {
-        return new RoleAuthorityEntityBuilder();
-    }
-
-    public Long getId() {
-        return this.id;
-    }
-
-    public Long getMenuId() {
-        return this.menuId;
-    }
-
-    public Long getAuthorityId() {
-        return this.authorityId;
-    }
-
-    public LocalDateTime getCreated() {
-        return this.created;
-    }
-
-    public LocalDateTime getUpdated() {
-        return this.updated;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setMenuId(Long menuId) {
-        this.menuId = menuId;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -105,45 +65,5 @@ public class MenuAuthorityEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class RoleAuthorityEntityBuilder {
-        private Long id;
-        private Long menuId;
-        private Long authorityId;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-
-        RoleAuthorityEntityBuilder() {
-        }
-
-        public RoleAuthorityEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public RoleAuthorityEntityBuilder menuId(Long menuId) {
-            this.menuId = menuId;
-            return this;
-        }
-
-        public RoleAuthorityEntityBuilder authorityId(Long authorityId) {
-            this.authorityId = authorityId;
-            return this;
-        }
-
-        public RoleAuthorityEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public RoleAuthorityEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public MenuAuthorityEntity build() {
-            return new MenuAuthorityEntity(id, menuId, authorityId, created, updated);
-        }
     }
 }

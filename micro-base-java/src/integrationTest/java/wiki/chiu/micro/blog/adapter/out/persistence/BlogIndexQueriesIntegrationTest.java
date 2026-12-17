@@ -38,6 +38,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import wiki.chiu.micro.SqlCapture;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftSensitiveContentEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
@@ -72,6 +73,7 @@ import wiki.chiu.micro.common.outbox.domain.OutboxProducer;
 
 @Testcontainers(disabledWithoutDocker = true)
 class BlogIndexQueriesIntegrationTest {
+    private static final SqlCapture SQL = new SqlCapture();
 
     @Container
     private static final GenericContainer<?> DATABASE = databaseContainer();
@@ -143,11 +145,11 @@ class BlogIndexQueriesIntegrationTest {
 
             var adapter = queryAdapter(context);
 
-            SqlCapture.clear();
+            SQL.clear();
             assertThat(adapter.findReadCountsByIds(ids)).containsExactlyInAnyOrder(
                 new BlogReadCount(ids.getFirst(), 7), new BlogReadCount(ids.getLast(), 0));
-            assertThat(SqlCapture.statements()).hasSize(1);
-            assertThat(SqlCapture.statements().getFirst().split(" from ")[0])
+            assertThat(SQL.statements()).hasSize(1);
+            assertThat(SQL.statements().getFirst().split(" from ")[0])
                 .contains(".id", "read_count").doesNotContain("user_id");
             assertThat(adapter.findReadCountsAfter(0, 1))
                 .containsExactly(new BlogReadCount(ids.get(0), 7));
@@ -312,12 +314,12 @@ class BlogIndexQueriesIntegrationTest {
             var writer = new JpaBlogAuthoringAdapter(blogs, revisions, context.getBean(BlogDraftRepository.class),
                 context.getBean(BlogRevisionSensitiveContentRepository.class),
                 context.getBean(BlogDraftSensitiveContentRepository.class), events, new BlogMaintenanceMode(false));
-            SqlCapture.clear();
+            SQL.clear();
             transaction.executeWithoutResult(status -> writer.publish(
                 new BlogPublishCommand(
                     original, selected, null, null, 2L, 0, 42L, LocalDateTime.now())));
-            assertThat(SqlCapture.statements().getFirst()).startsWith("update m_blog ");
-            assertThat(SqlCapture.statements()).anyMatch(sql -> sql.startsWith("update m_blog_revision "));
+            assertThat(SQL.statements().getFirst()).startsWith("update m_blog ");
+            assertThat(SQL.statements()).anyMatch(sql -> sql.startsWith("update m_blog_revision "));
             var published = reader.findIdentity(original.id()).orElseThrow();
             assertThat(published.collaborationEpoch()).isNotEqualTo(original.collaborationEpoch());
             var stale = new BlogIdentity(published.id(), published.userId(), published.created(),
@@ -370,8 +372,6 @@ class BlogIndexQueriesIntegrationTest {
                 return result;
             });
             var queries = queryAdapter(context);
-            SqlCapture.clear();
-
             var targets = oneSelect(context, () -> queries.findDeletionTargetsByIds(ids));
 
             assertThat(targets).hasSize(20);
@@ -380,22 +380,20 @@ class BlogIndexQueriesIntegrationTest {
                 .containsExactly(new BlogSensitiveSpan(1, 3, 3));
             assertThat(targets.get(1).blog().title()).isEqualTo("draft");
             assertThat(targets.getLast().blog().title()).isEmpty();
-            SqlCapture.clear();
             assertThat(oneSelect(context, () -> queries.findDeletionTargetsByUserIds(List.of(42L)))).hasSize(20);
 
             var reader = context.getBean(BlogAuthoringReader.class);
-            SqlCapture.clear();
             var export = oneSelect(context, () -> reader.exportRows(ids, 42L, false));
             assertThat(export).hasSize(20);
             assertThat(export.stream().flatMap(row -> row.versions().stream()).toList()).hasSize(10)
                 .allSatisfy(version -> assertThat(version.sensitiveContent()).hasSize(1));
             assertThat(reader.exportRows(ids, 7L, false)).isEmpty();
             assertThat(reader.exportRows(ids, 7L, true)).hasSize(20);
-            SqlCapture.clear();
+            SQL.clear();
             assertThat(queries.findDeletionTargetsByIds(List.of())).isEmpty();
             assertThat(queries.findDeletionTargetsByUserIds(List.of())).isEmpty();
             assertThat(reader.exportRows(List.of(), 42L, false)).isEmpty();
-            assertThat(SqlCapture.statements()).isEmpty();
+            assertThat(SQL.statements()).isEmpty();
         }
     }
 
@@ -429,12 +427,12 @@ class BlogIndexQueriesIntegrationTest {
             var state = reader.findWriteState(ids.getFirst(), null).orElseThrow();
             var identity = state.identity();
             var draft = state.draft();
-            SqlCapture.clear();
+            SQL.clear();
             transaction.executeWithoutResult(status -> authoring.saveDraft(new BlogDraftWriteCommand(
                 identity, draft, new BlogContentCommand("new draft", "description", "content", "",
                     BlogRenderMode.NORMAL, List.of(new BlogSensitiveSpan(2, 4, 3))),
                 null, 42L, LocalDateTime.now())));
-            assertThat(SqlCapture.statements()).noneMatch(sql -> sql.startsWith("select"));
+            assertThat(SQL.statements()).noneMatch(sql -> sql.startsWith("select"));
             assertThat(reader.findEditorState(ids.getFirst()).orElseThrow().draft().sensitiveContent())
                 .containsExactly(new BlogSensitiveSpan(2, 4, 3));
 
@@ -444,10 +442,10 @@ class BlogIndexQueriesIntegrationTest {
             var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans, revisionSpans, events,
                 new BlogMaintenanceMode(false));
             var event = new BlogEventContext(BlogOperateEnum.REMOVE, 42L);
-            SqlCapture.clear();
+            SQL.clear();
             assertThatThrownBy(() -> transaction.executeWithoutResult(status -> writer.deleteByIds(targets, event)))
                 .isInstanceOf(BaseException.class);
-            assertThat(SqlCapture.statements()).noneMatch(sql -> sql.startsWith("select"));
+            assertThat(SQL.statements()).noneMatch(sql -> sql.startsWith("select"));
             assertThat(blogs.count()).isEqualTo(2);
             assertThat(revisions.count()).isEqualTo(2);
             assertThat(drafts.count()).isEqualTo(2);
@@ -456,9 +454,9 @@ class BlogIndexQueriesIntegrationTest {
             assertThat(outbox.count()).isEqualTo(eventCount);
 
             var current = queryAdapter(context).findDeletionTargetsByIds(ids);
-            SqlCapture.clear();
+            SQL.clear();
             transaction.executeWithoutResult(status -> writer.deleteByIds(current, event));
-            assertThat(SqlCapture.statements()).noneMatch(sql -> sql.startsWith("select"));
+            assertThat(SQL.statements()).noneMatch(sql -> sql.startsWith("select"));
             assertThat(blogs.count()).isZero();
             assertThat(revisions.count()).isZero();
             assertThat(drafts.count()).isZero();
@@ -560,11 +558,11 @@ class BlogIndexQueriesIntegrationTest {
             Blog deleted = new Blog(700L, 42L, "recovered", "description", "content", date, date,
                 1, "link", 9L, 3L, 8L, List.of(new BlogSensitiveSpan(1, 3, 3)));
             var event = new BlogEventContext(BlogOperateEnum.CREATE, 42L);
-            SqlCapture.clear();
+            SQL.clear();
 
             transaction.executeWithoutResult(status -> writer.recoverDeletedBlog(deleted, event));
 
-            assertThat(SqlCapture.statements()).noneMatch(sql -> sql.startsWith("select"));
+            assertThat(SQL.statements()).noneMatch(sql -> sql.startsWith("select"));
             BlogEntity recovered = blogs.findById(700L).orElseThrow();
             assertThat(recovered.getCreated()).isEqualTo(date);
             assertThat(recovered.getReadCount()).isEqualTo(9L);
@@ -693,7 +691,7 @@ class BlogIndexQueriesIntegrationTest {
                 "wiki.chiu.micro.common.outbox.adapter.out.persistence.entity");
             factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
             factory.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "create-drop",
-                "hibernate.session_factory.statement_inspector", SqlCapture.class.getName()));
+                "hibernate.session_factory.statement_inspector", SQL));
             return factory;
         }
 

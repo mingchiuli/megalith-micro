@@ -9,8 +9,8 @@ class EntityEqualityTest {
 
     @Test
     void persistedEntitiesUseDatabaseIdentityRegardlessOfMutableFields() {
-        AuthorityEntity first = AuthorityEntity.builder().id(9L).code("read").type(1).build();
-        AuthorityEntity second = AuthorityEntity.builder().id(9L).code("write").type(2).build();
+        var first = new AuthorityEntity(9L, "read", null, "http", "GET", "/read", 1L, null, null, 1, 0);
+        var second = new AuthorityEntity(9L, "write", null, "http", "POST", "/write", 1L, null, null, 2, 0);
 
         assertEquals(first, second);
         assertEquals(first.hashCode(), second.hashCode());
@@ -18,8 +18,8 @@ class EntityEqualityTest {
 
     @Test
     void transientEntitiesAreOnlyEqualToThemselvesAndHashIsStableAcrossMutation() {
-        UserEntity first = UserEntity.builder().username("before").build();
-        UserEntity second = UserEntity.builder().username("before").build();
+        var first = new UserEntity();
+        var second = new UserEntity();
         int hash = first.hashCode();
 
         first.setUsername("after");

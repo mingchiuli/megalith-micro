@@ -72,12 +72,6 @@ public class UserEntity {
     @Column(name = "last_login")
     private LocalDateTime lastLogin;
 
-    public UserEntity(Long id, String nickname, String avatar) {
-        this.id = id;
-        this.nickname = nickname;
-        this.avatar = avatar;
-    }
-
     public UserEntity(
         Long id,
         String username,
@@ -106,10 +100,6 @@ public class UserEntity {
     }
 
     public UserEntity() {
-    }
-
-    public static UserEntityBuilder builder() {
-        return new UserEntityBuilder();
     }
 
     public Long getId() {
@@ -160,28 +150,8 @@ public class UserEntity {
         return this.lastLogin;
     }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
     public void setUsername(String username) {
         this.username = username;
-    }
-
-    public void setPassword(String password) {
-        this.password = password;
-    }
-
-    public void setStatus(Integer status) {
-        this.status = status;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
     }
 
     @Override
@@ -195,99 +165,5 @@ public class UserEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class UserEntityBuilder {
-        private Long id;
-        private String username;
-        private String nickname;
-        private String avatar;
-        private String email;
-        private String phone;
-        private String password;
-        private Integer status;
-        private LocalDateTime passwordLockedUntil;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-        private LocalDateTime lastLogin;
-
-        UserEntityBuilder() {
-        }
-
-        public UserEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public UserEntityBuilder username(String username) {
-            this.username = username;
-            return this;
-        }
-
-        public UserEntityBuilder nickname(String nickname) {
-            this.nickname = nickname;
-            return this;
-        }
-
-        public UserEntityBuilder avatar(String avatar) {
-            this.avatar = avatar;
-            return this;
-        }
-
-        public UserEntityBuilder email(String email) {
-            this.email = email;
-            return this;
-        }
-
-        public UserEntityBuilder phone(String phone) {
-            this.phone = phone;
-            return this;
-        }
-
-        public UserEntityBuilder password(String password) {
-            this.password = password;
-            return this;
-        }
-
-        public UserEntityBuilder status(Integer status) {
-            this.status = status;
-            return this;
-        }
-
-        public UserEntityBuilder passwordLockedUntil(LocalDateTime passwordLockedUntil) {
-            this.passwordLockedUntil = passwordLockedUntil;
-            return this;
-        }
-
-        public UserEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public UserEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public UserEntityBuilder lastLogin(LocalDateTime lastLogin) {
-            this.lastLogin = lastLogin;
-            return this;
-        }
-
-        public UserEntity build() {
-            return new UserEntity(
-                id,
-                username,
-                nickname,
-                avatar,
-                email,
-                phone,
-                password,
-                status,
-                passwordLockedUntil,
-                created,
-                updated,
-                lastLogin);
-        }
     }
 }

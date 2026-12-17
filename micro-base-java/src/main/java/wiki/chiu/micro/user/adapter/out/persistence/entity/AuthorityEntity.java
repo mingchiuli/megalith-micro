@@ -89,10 +89,6 @@ public class AuthorityEntity {
     public AuthorityEntity() {
     }
 
-    public static AuthorityEntityBuilder builder() {
-        return new AuthorityEntityBuilder();
-    }
-
     public Long getId() {
         return this.id;
     }
@@ -137,34 +133,6 @@ public class AuthorityEntity {
         return this.status;
     }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setCode(String code) {
-        this.code = code;
-    }
-
-    public void setRemark(String remark) {
-        this.remark = remark;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
-    public void setType(Integer type) {
-        this.type = type;
-    }
-
-    public void setStatus(Integer status) {
-        this.status = status;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -176,89 +144,5 @@ public class AuthorityEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class AuthorityEntityBuilder {
-        private Long id;
-        private String code;
-        private String remark;
-        private String protocol;
-        private String methodType;
-        private String routePattern;
-        private Long serviceId;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-        private Integer type;
-        private Integer status;
-
-        public AuthorityEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public AuthorityEntityBuilder code(String code) {
-            this.code = code;
-            return this;
-        }
-
-        public AuthorityEntityBuilder remark(String remark) {
-            this.remark = remark;
-            return this;
-        }
-
-        public AuthorityEntityBuilder protocol(String protocol) {
-            this.protocol = protocol;
-            return this;
-        }
-
-        public AuthorityEntityBuilder methodType(String methodType) {
-            this.methodType = methodType;
-            return this;
-        }
-
-        public AuthorityEntityBuilder routePattern(String routePattern) {
-            this.routePattern = routePattern;
-            return this;
-        }
-
-        public AuthorityEntityBuilder serviceId(Long serviceId) {
-            this.serviceId = serviceId;
-            return this;
-        }
-
-        public AuthorityEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public AuthorityEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public AuthorityEntityBuilder type(Integer type) {
-            this.type = type;
-            return this;
-        }
-
-        public AuthorityEntityBuilder status(Integer status) {
-            this.status = status;
-            return this;
-        }
-
-        public AuthorityEntity build() {
-            return new AuthorityEntity(
-                id,
-                code,
-                remark,
-                protocol,
-                methodType,
-                routePattern,
-                serviceId,
-                created,
-                updated,
-                type,
-                status);
-        }
     }
 }

@@ -79,17 +79,6 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
     }
 
     @Override
-    public List<RoleAuthorization> findRoleAuthorizations(List<Long> roleIds) {
-        if (roleIds.isEmpty()) {
-            return List.of();
-        }
-        var ids = roleIds.stream().distinct().toList();
-        var roles = jdbc.sql("WITH membership AS (SELECT id AS role_id FROM m_role WHERE id IN (:ids))" + GRANTS + CODES)
-            .param("ids", ids).param("enabled", StatusEnum.NORMAL.getCode()).query(SessionConvertor::roles);
-        return SessionConvertor.requested(ids, roles);
-    }
-
-    @Override
     public AuthorizationSnapshot authorization(Long userId) {
         return jdbc.sql("WITH membership AS (SELECT role_id FROM m_user_role WHERE user_id = :id)" + GRANTS + """
             UNION ALL SELECT 'user', id, status, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM m_user WHERE id = :id

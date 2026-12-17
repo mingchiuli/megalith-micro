@@ -183,8 +183,8 @@ tokens, visit counters, and collaboration state.
 ./gradlew :cache-java:integrationTest
 ```
 
-The integration suite uses Testcontainers to verify Redis reliable-topic invalidation and confirmed
-RabbitMQ fanout across two local-cache replicas.
+The integration suite uses Testcontainers to verify single-flight, TTL, load/eviction ordering,
+Redis reliable-topic invalidation and confirmed RabbitMQ fanout across two local-cache replicas.
 
 For the opt-in test against already-running local middleware, including latency distributions,
 single-flight, TTL, load-versus-eviction ordering, cleanup, and interpretation, see

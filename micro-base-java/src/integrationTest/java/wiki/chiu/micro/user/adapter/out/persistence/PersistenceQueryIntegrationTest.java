@@ -20,8 +20,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +39,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import wiki.chiu.micro.SqlCapture;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
@@ -81,6 +80,7 @@ import wiki.chiu.micro.user.domain.User;
 @Testcontainers(disabledWithoutDocker = true)
 class PersistenceQueryIntegrationTest {
 
+    private static final SqlCapture SQL = new SqlCapture();
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 9, 19, 12, 0);
 
     @Container
@@ -157,19 +157,18 @@ class PersistenceQueryIntegrationTest {
         assertThat(updated.roleIds()).containsExactly(roleId);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void roleAuthorizationsReadRoleAndPermissionsFromOneSnapshot(boolean allRoles) {
+    @Test
+    void roleAuthorizationsReadRoleAndPermissionsFromOneSnapshot() {
         var reader = context.getBean(AuthorizationReader.class);
-        var role = roles.save(role("snapshot-" + allRoles));
+        var role = roles.save(role("snapshot-permissions"));
         Long id = role.getId();
         var result = repeatableRead().execute(ignored -> {
-            var first = allRoles ? reader.findAllRoleAuthorizations() : reader.findRoleAuthorizations(List.of(id));
+            var first = reader.findAllRoleAuthorizations();
             CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
-                jdbc.update("UPDATE m_role SET code = ? WHERE id = ?", "updated-" + allRoles, id);
+                jdbc.update("UPDATE m_role SET code = ? WHERE id = ?", "updated-role", id);
                 dataPermissions.save(dataPermission(id));
             })).orTimeout(10, TimeUnit.SECONDS).join();
-            assertThat(allRoles ? reader.findAllRoleAuthorizations() : reader.findRoleAuthorizations(List.of(id)))
+            assertThat(reader.findAllRoleAuthorizations())
                 .containsExactlyInAnyOrderElementsOf(first);
             return first;
         });
@@ -177,8 +176,9 @@ class PersistenceQueryIntegrationTest {
         var original = result.stream().filter(item -> id.equals(item.roleId())).findFirst().orElseThrow();
         assertThat(original.code()).isEqualTo(role.getCode());
         assertThat(original.dataPermissions()).isEmpty();
-        var updated = reader.findRoleAuthorizations(List.of(id)).getFirst();
-        assertThat(updated.code()).isEqualTo("updated-" + allRoles);
+        var updated = reader.findAllRoleAuthorizations().stream()
+            .filter(item -> id.equals(item.roleId())).findFirst().orElseThrow();
+        assertThat(updated.code()).isEqualTo("updated-role");
         assertThat(updated.dataPermissions()).containsExactly(DataPermissionEnum.BLOG_VIEW_ALL);
     }
 
@@ -199,27 +199,23 @@ class PersistenceQueryIntegrationTest {
         menuAuthorities.save(new MenuAuthorityEntity(null, menu, authority.getId(), NOW, NOW));
         var live = oneSelect(context, () -> sessions.authorization(user));
         assertThat(live.access()).isEqualTo(oneSelect(context, () -> access.findUserAccess(user)));
-        assertThat(live.roles()).isEqualTo(oneSelect(context, () -> access.findRoleAuthorizations(List.of(role))));
+        var cached = oneSelect(context, access::findAllRoleAuthorizations);
+        assertThat(cached).filteredOn(item -> item.roleId() == role).containsExactlyElementsOf(live.roles());
         assertThat(live.roles().getFirst().authorityCodes()).containsExactly("snapshot-edit");
         assertThat(live.roles().getFirst().dataPermissions()).containsExactly(DataPermissionEnum.BLOG_VIEW_ALL);
-        assertThat(access.findAllRoleAuthorizations()).contains(live.roles().getFirst());
-        var batch = access.findRoleAuthorizations(List.of(role, -1L, other, role));
-        assertThat(batch).hasSize(3);
-        assertThat(batch.get(1).exists()).isFalse();
-        assertThat(batch.getLast().authorityCodes()).isEmpty();
-        assertThat(access.findRoleAuthorizations(List.of())).isEmpty();
+        assertThat(cached).filteredOn(item -> item.roleId() == other)
+            .singleElement().satisfies(item -> assertThat(item.authorityCodes()).isEmpty());
         assertThat(access.findUserAccess(-1L).exists()).isFalse();
         assertThat(context.getBean(AuthorityReader.class).assignments(menu, 0, 1))
             .anyMatch(item -> item.authorityId().equals(authority.getId()) && item.selected());
         var menuReader = new JpaMenuReader(menus, context.getBean(DataSource.class));
-        assertThat(menuReader.navigation("snapshot-editor")).hasSize(1);
-        assertThat(menuReader.navigationByRole().get("snapshot-editor")).containsExactlyElementsOf(menuReader.navigation("snapshot-editor"));
+        assertThat(oneSelect(context, menuReader::navigationByRole).get("snapshot-editor"))
+            .extracting(item -> item.id()).containsExactly(menu);
         assertThat(oneSelect(context, () -> sessions.login("snapshot-login")).orElseThrow().enabledRole()).isTrue();
         jdbc.update("UPDATE m_authority SET status = 1 WHERE id = ?", authority.getId());
         assertThat(sessions.authorization(user).roles().getFirst().authorityCodes()).isEmpty();
         jdbc.update("UPDATE m_role SET status = 1 WHERE id = ?", role);
         assertThat(sessions.login("snapshot-login").orElseThrow().enabledRole()).isFalse();
-        assertThat(menuReader.navigation("snapshot-editor")).isEmpty();
         assertThat(menuReader.navigationByRole()).doesNotContainKey("snapshot-editor");
     }
 
@@ -243,9 +239,9 @@ class PersistenceQueryIntegrationTest {
         seedBacklog();
         LocalDateTime polledAt = NOW.plusDays(1);
 
-        SqlCapture.clear();
+        SQL.clear();
         outbox.findReady(OutboxProducer.BLOG, polledAt, PageRequest.ofSize(50));
-        String sql = SqlCapture.lastMatching(statement -> statement.toLowerCase().contains("m_outbox_event"));
+        String sql = SQL.lastMatching(statement -> statement.toLowerCase().contains("m_outbox_event"));
 
         List<PlanRow> plan = explain(sql, OutboxProducer.BLOG.name(), polledAt, 50);
 
@@ -258,10 +254,10 @@ class PersistenceQueryIntegrationTest {
     void outboxManagementLookupUsesEventIndex() {
         seedBacklog();
 
-        SqlCapture.clear();
+        SQL.clear();
         outboxStore.manage("missing-event", OutboxProducer.BLOG, "pause");
         String sql =
-            SqlCapture.lastMatching(
+            SQL.lastMatching(
                 statement ->
                     statement.toLowerCase().startsWith("update")
                         && statement.toLowerCase().contains("m_outbox_event"));
@@ -367,11 +363,11 @@ class PersistenceQueryIntegrationTest {
         var wrapper =
             new RoleMenuAuthorityWrapper(
                 menus, menuAuthorities, roleMenus, mock(AuthCacheEvictionOutbox.class));
-        SqlCapture.clear();
+        SQL.clear();
         transaction.executeWithoutResult(
             status -> wrapper.deleteMenu(menuId, List.of(roleId), List.of("E")));
 
-        assertThat(SqlCapture.statements()).hasSize(3)
+        assertThat(SQL.statements()).hasSize(3)
             .allMatch(sql -> sql.toLowerCase().startsWith("delete"));
 
         assertThat(count("SELECT COUNT(*) FROM m_menu WHERE id = ?", menuId)).isZero();
@@ -404,7 +400,6 @@ class PersistenceQueryIntegrationTest {
         transaction.executeWithoutResult(tx -> store.saveOrUpdate(changed));
         assertThat(outbox.count()).isEqualTo(before + 3);
 
-        SqlCapture.clear();
         var routes = oneSelect(context, () -> reader.findRoutesByStatus(0));
         assertThat(oneSelect(context, reader::export).services()).contains(changed);
         var route = routes.stream().filter(r -> r.authority().code().equals("chat-room")).findFirst().orElseThrow();
@@ -473,7 +468,7 @@ class PersistenceQueryIntegrationTest {
         var roleWriter = new RoleWrapper(roles, roleMenus, userRoles, dataPermissions, cache);
         var menuWriter = new RoleMenuAuthorityWrapper(menus, menuAuthorities, roleMenus, cache);
         var authorityWriter = new MenuAuthorityWrapper(menuAuthorities, authorities, services, cache);
-        SqlCapture.clear();
+        SQL.clear();
 
         transaction.executeWithoutResult(status -> {
             userWriter.saveOrUpdate(prepared, List.of());
@@ -482,7 +477,7 @@ class PersistenceQueryIntegrationTest {
             authorityWriter.saveAuthorityEntity(UserPersistenceConvertor.toDomain(authority), List.of());
         });
 
-        assertThat(SqlCapture.statements()).noneMatch(sql -> sql.toLowerCase().startsWith("select"));
+        assertThat(SQL.statements()).noneMatch(sql -> sql.toLowerCase().startsWith("select"));
         UserEntity updated = users.findById(stored.getId()).orElseThrow();
         assertThat(updated.getNickname()).isEqualTo("edited");
         assertThat(updated.getCreated()).isEqualTo(NOW);
@@ -604,9 +599,9 @@ class PersistenceQueryIntegrationTest {
         var paused = outbox.save(event("counts-resume", OutboxProducer.BLOG, "counts", "PAUSED"));
         var before = outboxStore.status(OutboxProducer.BLOG);
         assertThat(outbox.resume(paused.getEventId(), OutboxProducer.BLOG, LocalDateTime.now())).isEqualTo(1);
-        SqlCapture.clear();
+        SQL.clear();
         var after = outboxStore.status(OutboxProducer.BLOG);
-        assertThat(SqlCapture.statements()).hasSize(1);
+        assertThat(SQL.statements()).hasSize(1);
         assertThat(after.ready()).isEqualTo(before.ready() + 1);
         assertThat(after.paused()).isEqualTo(before.paused() - 1);
     }
@@ -797,7 +792,7 @@ class PersistenceQueryIntegrationTest {
                     "hibernate.hbm2ddl.auto",
                     "create-drop",
                     "hibernate.session_factory.statement_inspector",
-                    SqlCapture.class.getName()));
+                    SQL));
             return factory;
         }
 

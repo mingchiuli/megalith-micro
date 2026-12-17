@@ -55,50 +55,6 @@ public class RoleMenuEntity {
     public RoleMenuEntity() {
     }
 
-    public static RoleMenuEntityBuilder builder() {
-        return new RoleMenuEntityBuilder();
-    }
-
-    public Long getId() {
-        return this.id;
-    }
-
-    public Long getRoleId() {
-        return this.roleId;
-    }
-
-    public Long getMenuId() {
-        return this.menuId;
-    }
-
-    public LocalDateTime getCreated() {
-        return this.created;
-    }
-
-    public LocalDateTime getUpdated() {
-        return this.updated;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public void setRoleId(Long roleId) {
-        this.roleId = roleId;
-    }
-
-    public void setMenuId(Long menuId) {
-        this.menuId = menuId;
-    }
-
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
-    public void setUpdated(LocalDateTime updated) {
-        this.updated = updated;
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;
@@ -110,45 +66,5 @@ public class RoleMenuEntity {
     @Override
     public int hashCode() {
         return Hibernate.getClass(this).hashCode();
-    }
-
-    public static class RoleMenuEntityBuilder {
-        private Long id;
-        private Long roleId;
-        private Long menuId;
-        private LocalDateTime created;
-        private LocalDateTime updated;
-
-        RoleMenuEntityBuilder() {
-        }
-
-        public RoleMenuEntityBuilder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public RoleMenuEntityBuilder roleId(Long roleId) {
-            this.roleId = roleId;
-            return this;
-        }
-
-        public RoleMenuEntityBuilder menuId(Long menuId) {
-            this.menuId = menuId;
-            return this;
-        }
-
-        public RoleMenuEntityBuilder created(LocalDateTime created) {
-            this.created = created;
-            return this;
-        }
-
-        public RoleMenuEntityBuilder updated(LocalDateTime updated) {
-            this.updated = updated;
-            return this;
-        }
-
-        public RoleMenuEntity build() {
-            return new RoleMenuEntity(id, roleId, menuId, created, updated);
-        }
     }
 }

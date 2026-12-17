@@ -47,11 +47,6 @@ public class RoleMenuServiceImpl implements RoleMenuService {
     }
 
     @Override
-    public List<Menu> getCurrentRoleNav(String role) {
-        return menuRepository.navigation(role);
-    }
-
-    @Override
     public Map<String, List<Menu>> navigationByRole() {
         return menuRepository.navigationByRole();
     }

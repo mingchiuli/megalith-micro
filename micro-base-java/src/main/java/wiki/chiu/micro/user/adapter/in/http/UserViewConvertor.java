@@ -254,7 +254,7 @@ public final class UserViewConvertor {
             .collect(Collectors.toMap(Map.Entry::getKey, entry -> toMenuRpcs(entry.getValue())));
     }
 
-    public static List<MenuRpcVo> toMenuRpcs(List<Menu> menus) {
+    private static List<MenuRpcVo> toMenuRpcs(List<Menu> menus) {
         return menus.stream().map(UserViewConvertor::toRpc).toList();
     }
 }

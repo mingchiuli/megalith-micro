@@ -1,4 +1,5 @@
 package wiki.chiu.micro.user.application.service;
+
 import static wiki.chiu.micro.common.error.ExceptionMessage.EMAIL_NOT_EXIST;
 import static wiki.chiu.micro.common.error.ExceptionMessage.PHONE_NOT_EXIST;
 import static wiki.chiu.micro.common.error.ExceptionMessage.USER_MISS;
@@ -68,9 +69,7 @@ public class UserIdentityServiceImpl implements UserIdentityService {
 
     @Override
     public User findById(Long userId) {
-        User user =
-            users.findById(userId).orElseThrow(() -> new MissException(USER_MISS.getMsg()));
-        return user;
+        return users.findById(userId).orElseThrow(() -> new MissException(USER_MISS.getMsg()));
     }
 
     @Override
@@ -80,24 +79,11 @@ public class UserIdentityServiceImpl implements UserIdentityService {
 
     @Override
     public User findByEmail(String email) {
-        User user =
-            users.findByEmail(email).orElseThrow(() -> new MissException(EMAIL_NOT_EXIST.getMsg()));
-        return user;
+        return users.findByEmail(email).orElseThrow(() -> new MissException(EMAIL_NOT_EXIST.getMsg()));
     }
 
     @Override
     public User findByPhone(String phone) {
-        User user =
-            users.findByPhone(phone).orElseThrow(() -> new MissException(PHONE_NOT_EXIST.getMsg()));
-        return user;
-    }
-
-    @Override
-    public User findByLogin(String login) {
-        User user =
-            users
-                .findByUsernameOrEmailOrPhone(login, login, login)
-                .orElseThrow(() -> new MissException(USER_MISS.getMsg()));
-        return user;
+        return users.findByPhone(phone).orElseThrow(() -> new MissException(PHONE_NOT_EXIST.getMsg()));
     }
 }

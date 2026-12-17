@@ -7,7 +7,6 @@ import static wiki.chiu.micro.common.web.FunctionalWeb.requiredParam;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -34,10 +33,6 @@ public class UserInternalHttpHandler implements UserHttpService {
     private final RoleService roleService;
 
     private final ValidatedRequest v;
-
-    private static final ParameterizedTypeReference<List<Long>> LONG_LIST =
-        new ParameterizedTypeReference<>() {
-        };
 
     public UserInternalHttpHandler(
         UserIdentityService userIdentityService, RoleService roleService, ValidatedRequest v) {
@@ -96,14 +91,6 @@ public class UserInternalHttpHandler implements UserHttpService {
         return ok(findAllRoleAuthorizations());
     }
 
-    public ServerResponse findRoleAuthorizations(ServerRequest request) throws Exception {
-        return ok(findRoleAuthorizations(v.positiveElements(request.body(LONG_LIST), "roleIds")));
-    }
-
-    public ServerResponse findByUsernameOrEmailOrPhone(ServerRequest request) {
-        return ok(findByUsernameOrEmailOrPhone(requiredParam(request, "username")));
-    }
-
     @Override
     public Result<UserEntityRpcVo> findById(Long userId) {
         return Result.success(() -> UserViewConvertor.toRpc(userIdentityService.findById(userId)));
@@ -137,15 +124,5 @@ public class UserInternalHttpHandler implements UserHttpService {
     @Override
     public Result<List<RoleAuthorizationRpcVo>> findAllRoleAuthorizations() {
         return Result.success(() -> UserViewConvertor.toRpcs(roleService.findAllRoleAuthorizations()));
-    }
-
-    @Override
-    public Result<List<RoleAuthorizationRpcVo>> findRoleAuthorizations(List<Long> roleIds) {
-        return Result.success(() -> UserViewConvertor.toRpcs(roleService.findRoleAuthorizations(roleIds)));
-    }
-
-    @Override
-    public Result<UserEntityRpcVo> findByUsernameOrEmailOrPhone(String username) {
-        return Result.success(() -> UserViewConvertor.toRpc(userIdentityService.findByLogin(username)));
     }
 }

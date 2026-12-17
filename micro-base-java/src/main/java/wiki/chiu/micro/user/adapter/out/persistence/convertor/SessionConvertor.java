@@ -49,11 +49,6 @@ public final class SessionConvertor {
         return exists ? new UserAccess(userId, true, status, List.copyOf(ids)) : UserAccess.missing(userId);
     }
 
-    public static List<RoleAuthorization> requested(List<Long> ids, List<RoleAuthorization> roles) {
-        var byId = roles.stream().collect(Collectors.toMap(RoleAuthorization::roleId, role -> role));
-        return ids.stream().map(id -> byId.getOrDefault(id, RoleAuthorization.missing(id))).toList();
-    }
-
     public static List<RoleAuthorization> roles(ResultSet rows) throws SQLException {
         return authorization(rows, null).roles();
     }

@@ -62,14 +62,5 @@ public interface MenuRepository extends JpaRepository<MenuEntity, Long> {
 
     List<MenuEntity> findAllByOrderByOrderNumDesc();
 
-    @Query("""
-        SELECT m FROM MenuEntity m WHERE m.id IN (
-            SELECT rm.menuId FROM RoleMenuEntity rm WHERE rm.roleId IN (
-                SELECT r.id FROM RoleEntity r WHERE r.code = :code AND (r.status IS NULL OR r.status <> :hidden)
-            )
-        ) ORDER BY m.id
-        """)
-    List<MenuEntity> navigation(String code, Integer hidden);
-
     boolean existsByParentId(Long id);
 }

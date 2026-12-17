@@ -1,6 +1,5 @@
 package wiki.chiu.micro.blog.adapter.out.http.auth;
 
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.service.annotation.PostExchange;
@@ -10,12 +9,7 @@ import wiki.chiu.micro.common.security.InternalHttpHeaders;
 
 public interface AuthHttpService {
 
-    @PostExchange(AuthHttpPaths.AUTH_ROUTE)
-    Result<AuthorityRouteRpcVo> getAuthorityRoute(
-        @RequestBody AuthorityRouteReq req,
-        @RequestHeader(value = HttpHeaders.AUTHORIZATION) String token);
-
-    @PostExchange(AuthHttpPaths.WEBSOCKET_TOKEN)
+    @PostExchange("/token/websocket")
     Result<String> issueWebSocketTicket(
         @RequestBody WebSocketTicketReq req,
         @RequestHeader(value = InternalHttpHeaders.PRINCIPAL, required = false)

@@ -24,7 +24,5 @@ public interface UserIdentityService {
 
     User findByPhone(String phone);
 
-    User findByLogin(String login);
-
     UserAccess findUserAccess(Long userId);
 }

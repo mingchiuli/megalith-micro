@@ -2,9 +2,7 @@ package wiki.chiu.micro.user.adapter.in.http;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,52 +14,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import wiki.chiu.micro.common.error.ExceptionMessage;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.common.web.ValidatedRequest;
 import wiki.chiu.micro.user.application.model.MenuExport;
 import wiki.chiu.micro.user.application.model.MenuNode;
-import wiki.chiu.micro.user.application.port.in.MenuAuthorityService;
-import wiki.chiu.micro.user.application.port.in.MenuService;
 import wiki.chiu.micro.user.domain.Menu;
 
-@ExtendWith(MockitoExtension.class)
-class MenuControllerTest {
-
-    @Mock
-    private MenuService menuService;
-
-    @Mock
-    private MenuAuthorityService menuAuthorityService;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        ValidatedRequest validation = new ValidatedRequest();
-        MenuHttpHandler handler = new MenuHttpHandler(menuService, menuAuthorityService, validation);
-        mockMvc =
-            MockMvcBuilders.routerFunctions(
-                    UserRoutes.routes(
-                        mock(UserHttpHandler.class),
-                        mock(RoleHttpHandler.class),
-                        handler,
-                        mock(AuthorityHttpHandler.class),
-                        mock(UserInternalHttpHandler.class),
-                        mock(MenuInternalHttpHandler.class),
-                        mock(AuthorityInternalHttpHandler.class)))
-                .build();
-    }
+class MenuControllerTest extends UserRouteFixture {
 
     @Test
     void infoReturnsMenu() throws Exception {
@@ -77,13 +40,8 @@ class MenuControllerTest {
 
     @Test
     void infoNotFoundReturns404() throws Exception {
-        when(menuService.findById(anyLong())).thenThrow(new MissException("not found"));
-
-        mockMvc
-            .perform(get("/sys/menu/info/9"))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.code").value(1))
-            .andExpect(jsonPath("$.msg").value("not found"));
+        when(menuService.findById(9L)).thenThrow(new MissException("not found"));
+        assertMissing("/sys/menu/info/9");
     }
 
     @Test
@@ -158,10 +116,5 @@ class MenuControllerTest {
             .andExpect(jsonPath("$.msg").value("parentId must not be null"));
 
         verify(menuService, never()).saveOrUpdate(any());
-    }
-
-    @Test
-    void unknownPathReturns404() throws Exception {
-        mockMvc.perform(get("/sys/menu/unknown")).andExpect(status().isNotFound());
     }
 }

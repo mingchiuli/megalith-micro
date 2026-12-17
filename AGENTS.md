@@ -226,6 +226,25 @@ outbox inserts. The base migration addresses the four findings below. The MariaD
 | [OutboxStoreAdapter.status](micro-base-java/src/main/java/wiki/chiu/micro/common/outbox/adapter/out/persistence/OutboxStoreAdapter.java) | Separate READY and PAUSED counts can both return zero if a paused event resumes between reads. Blog index maintenance uses both counts to decide whether the outbox is empty. Compute them in one aggregate query or one repeatable-read snapshot. |
 | [UserIdentityWrapper](micro-base-java/src/main/java/wiki/chiu/micro/user/adapter/out/persistence/UserIdentityWrapper.java) | Lock and unlock counters increment before commit. A rollback leaves the metrics counting changes that never committed. Record successful transitions after commit. |
 
+## Java simplification
+
+- Test observable behavior, not delegation or the identity of a stubbed return value. Prefer
+  real HTTP/client contract checks over matching annotation strings. Keep checks for binding
+  or framework metadata that the end-to-end path does not exercise.
+- Share test wiring and fixtures within a boundary. Parameterize cases that enforce the same
+  rule, keeping the inputs and expected outcomes visible. Run performance benchmarks separately
+  from correctness tests; do not gate correctness on local benchmark infrastructure.
+- Remove a regression test only when its behavior has been retired or is covered elsewhere.
+  Identify the replacement coverage. Preserve authorization, redaction, concurrency, rollback,
+  outbox, cache invalidation, query budgets, cross-language contracts and native startup checks.
+- Prefer records for immutable values and private nested records for single-owner details.
+  Reuse DTOs only when meaning, lifecycle and boundary match. Add builders only when construction
+  benefits from them. Before removing one, check callers, published APIs, binding, reflection and
+  AOT hints; do not replace explicit code with a new code-generation dependency.
+- Give each interface a boundary or policy to protect. Remove redundant pass-through layers,
+  not ports, conversion boundaries, proxy interception or transaction isolation. Verify all
+  deployed consumers and the rollback plan before retiring a compatibility path.
+
 ## Code Style
 
 - Review affected Java files individually. Put data conversion in dedicated `*Convertor` classes
@@ -245,8 +264,7 @@ outbox inserts. The base migration addresses the four findings below. The MariaD
 - A Java source file's physical directory must match its declared package in both `src/main/java`
   and `src/test/java`; Gradle may compile mismatches, but JDTLS reports them as errors.
 - Base RPC records live alongside their interfaces in each domain’s `adapter.in.http.contract`
-  package. Preserve established hand-written builders such as
-  `AuthorityRpcVo.builder()`.
+  package. Preserve hand-written builders used by clients or framework binding.
 - Nullability uses `org.jspecify` `@NonNull`. Jackson is Jackson 3's `tools.jackson.databind.JsonMapper`,
   not `com.fasterxml.jackson`.
 - Server WebMVC is functional: use `*Handler` with `RouterFunctions`, keep internal routes under

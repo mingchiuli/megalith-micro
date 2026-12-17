@@ -34,24 +34,6 @@ public class UserRoutes {
         UserInternalHttpHandler userInternalHandler,
         MenuInternalHttpHandler menuInternalHandler,
         AuthorityInternalHttpHandler authorityInternalHandler) {
-        return routes(
-            userHandler,
-            roleHandler,
-            menuHandler,
-            authorityHandler,
-            userInternalHandler,
-            menuInternalHandler,
-            authorityInternalHandler);
-    }
-
-    public static RouterFunction<ServerResponse> routes(
-        UserHttpHandler userHandler,
-        RoleHttpHandler roleHandler,
-        MenuHttpHandler menuHandler,
-        AuthorityHttpHandler authorityHandler,
-        UserInternalHttpHandler userInternalHandler,
-        MenuInternalHttpHandler menuInternalHandler,
-        AuthorityInternalHttpHandler authorityInternalHandler) {
         return withDefaultErrorHandling(
             route()
                 .GET("/sys/user/auth/register/page", userHandler::getRegisterPage)
@@ -86,7 +68,6 @@ public class UserRoutes {
                 .POST("/sys/authority/save", authorityHandler::saveOrUpdate)
                 .POST("/sys/authority/delete", authorityHandler::delete)
                 .GET("/sys/authority/download", authorityHandler::download)
-                .GET("/inner/menu/nav", menuInternalHandler::getCurrentUserNav)
                 .GET("/inner/menu/navigation", menuInternalHandler::navigationByRole)
                 .PATCH(
                     "/inner/user/{userId}/password-lock",
@@ -98,8 +79,6 @@ public class UserRoutes {
                 .GET("/inner/user/authorization/{userId}", userInternalHandler::authorization)
                 .GET("/inner/user/login/snapshot", userInternalHandler::loginSnapshot)
                 .GET("/inner/role/authorizations", userInternalHandler::findAllRoleAuthorizations)
-                .POST("/inner/role/authorizations", userInternalHandler::findRoleAuthorizations)
-                .GET("/inner/user/login/query", userInternalHandler::findByUsernameOrEmailOrPhone)
                 .GET("/inner/user/{userId}", userInternalHandler::findById)
                 .GET("/inner/authority/list", authorityInternalHandler::getAuthorities),
             log)

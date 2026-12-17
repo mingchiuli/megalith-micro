@@ -2,10 +2,7 @@ package wiki.chiu.micro.user.adapter.in.http;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -17,57 +14,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.common.web.ValidatedRequest;
 import wiki.chiu.micro.user.application.model.Page;
-import wiki.chiu.micro.user.application.port.in.RoleDataPermissionService;
-import wiki.chiu.micro.user.application.port.in.RoleMenuService;
-import wiki.chiu.micro.user.application.port.in.RoleService;
 import wiki.chiu.micro.user.application.model.RoleExport;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.domain.Role;
 
-@ExtendWith(MockitoExtension.class)
-class RoleControllerTest {
-
-    @Mock
-    private RoleService roleService;
-
-    @Mock
-    private RoleMenuService roleMenuService;
-
-    @Mock
-    private RoleDataPermissionService roleDataPermissionService;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        ValidatedRequest validation = new ValidatedRequest();
-        RoleHttpHandler handler =
-            new RoleHttpHandler(roleService, roleMenuService, roleDataPermissionService, validation);
-        mockMvc =
-            MockMvcBuilders.routerFunctions(
-                    UserRoutes.routes(
-                        mock(UserHttpHandler.class),
-                        handler,
-                        mock(MenuHttpHandler.class),
-                        mock(AuthorityHttpHandler.class),
-                        mock(UserInternalHttpHandler.class),
-                        mock(MenuInternalHttpHandler.class),
-                        mock(AuthorityInternalHttpHandler.class)))
-                .build();
-    }
+class RoleControllerTest extends UserRouteFixture {
 
     @Test
     void infoReturnsRole() throws Exception {
@@ -84,18 +41,13 @@ class RoleControllerTest {
 
     @Test
     void infoNotFoundReturns404() throws Exception {
-        when(roleService.info(anyLong())).thenThrow(new MissException("not found"));
-
-        mockMvc
-            .perform(get("/sys/role/info/9"))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.code").value(1))
-            .andExpect(jsonPath("$.msg").value("not found"));
+        when(roleService.info(9L)).thenThrow(new MissException("not found"));
+        assertMissing("/sys/role/info/9");
     }
 
     @Test
     void getPageReturnsPage() throws Exception {
-        when(roleService.getPage(anyInt(), anyInt())).thenReturn(Page.emptyPage());
+        when(roleService.getPage(1, 5)).thenReturn(Page.emptyPage());
 
         mockMvc
             .perform(get("/sys/role/roles"))
@@ -105,12 +57,11 @@ class RoleControllerTest {
 
     @Test
     void deleteReturnsSuccess() throws Exception {
-        doNothing().when(roleService).delete(any());
-
         mockMvc
             .perform(post("/sys/role/delete").contentType(MediaType.APPLICATION_JSON).content("[1,2]"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(roleService).delete(List.of(1L, 2L));
     }
 
     @Test
@@ -144,12 +95,11 @@ class RoleControllerTest {
 
     @Test
     void saveMenuReturnsSuccess() throws Exception {
-        doNothing().when(roleMenuService).saveMenu(anyLong(), any());
-
         mockMvc
             .perform(
                 post("/sys/role/menu/3").contentType(MediaType.APPLICATION_JSON).content("[10,11]"))
             .andExpect(status().isOk());
+        verify(roleMenuService).saveMenu(3L, List.of(10L, 11L));
     }
 
     @Test
@@ -246,10 +196,5 @@ class RoleControllerTest {
             .perform(get("/sys/role/valid/all"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data[0].code").value("ADMIN"));
-    }
-
-    @Test
-    void unknownPathReturns404() throws Exception {
-        mockMvc.perform(get("/sys/role/unknown")).andExpect(status().isNotFound());
     }
 }

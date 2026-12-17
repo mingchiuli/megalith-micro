@@ -15,8 +15,6 @@ public interface UserReader {
 
     Optional<User> findByUsername(String username);
 
-    Optional<User> findByUsernameOrEmailOrPhone(String username, String email, String phone);
-
     List<User> findAll();
 
     List<Long> findExpiredPasswordLockIds(Integer lockedStatus, int batchSize);

@@ -67,8 +67,10 @@ and writes are separate. Add gateway authorization to the business operation unl
 made through `JdbcClient` that Hibernate's statement inspector cannot see. When profiling a
 real page, also check repeated navigation, token renewal, SSR hydration and the write path.
 
-Deploy Base before Auth. The new `/inner/user/login/snapshot`, `/inner/user/authorization/{userId}`
-and `/inner/menu/navigation` contracts are internal. Do not log credential projections.
+Base now requires Auth with `/inner/user/login/snapshot`, `/inner/user/authorization/{userId}`
+and `/inner/menu/navigation` support. Keep these routes internal; never log credential projections.
+To roll back to pre-snapshot Auth, first restore the transitional Base from `2ef76653`, which
+supports both generations. Keep that Base until all Auth instances use the snapshot contracts.
 Navigation v2 uses a shared empty-argument key; menu events also evict affected v1 keys for
 rollback. Do not mix old and new Auth consumers during cutover: an old consumer cannot evict v2.
 
@@ -546,8 +548,9 @@ bun run frontend:check
 
 `./gradlew build` covers unit tests, ArchUnit boundaries, and Spring test AOT processing.
 The separate `integrationTest` tasks above are not attached to `build` or `check`.
-The Java quality gate runs both integration tasks. The cross-language contract check exercises
-authorization reads and all three rebuild snapshot routes with the Rust client.
+The Java quality gate runs both integration tasks. Local [cache benchmarks](../libs/java/cache-java/BENCHMARK.md)
+run separately. The Rust client contract check exercises authorization, password locking, article
+detail, view counting and all three rebuild snapshot routes against isolated Java fixtures.
 Pull requests run quality checks without publishing images or deploying. The blog startup integration
 test boots the real application with MariaDB, Redis, and RabbitMQ, then checks health, draft creation,
 collaboration initialization, and outbound trace propagation. To smoke-test the actual Native Image as well:

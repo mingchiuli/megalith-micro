@@ -9,7 +9,5 @@ public interface AuthorizationReader {
 
     UserAccess findUserAccess(Long userId);
 
-    List<RoleAuthorization> findRoleAuthorizations(List<Long> roleIds);
-
     List<RoleAuthorization> findAllRoleAuthorizations();
 }

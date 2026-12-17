@@ -3,10 +3,7 @@ package wiki.chiu.micro.user.adapter.in.http;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,66 +19,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.servlet.function.ServerRequest;
-import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.common.web.ValidatedRequest;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.UserExport;
-import wiki.chiu.micro.user.application.port.in.RegistrationService;
-import wiki.chiu.micro.user.application.port.in.UserAssetService;
-import wiki.chiu.micro.user.application.port.in.UserExportService;
-import wiki.chiu.micro.user.application.port.in.UserService;
 import wiki.chiu.micro.user.domain.User;
 
-@ExtendWith(MockitoExtension.class)
-class UserControllerTest {
-
-    @Mock
-    private UserService userService;
-
-    @Mock
-    private RegistrationService registrationService;
-
-    @Mock
-    private UserAssetService assetService;
-
-    @Mock
-    private UserExportService exportService;
-
-    @Mock
-    private UserInternalHttpHandler userInternalHttpHandler;
-
-    private MockMvc mockMvc;
-
-    @BeforeEach
-    void setUp() {
-        ValidatedRequest validation = new ValidatedRequest();
-        UserHttpHandler handler =
-            new UserHttpHandler(
-                userService, registrationService, assetService, exportService, validation);
-        mockMvc =
-            MockMvcBuilders.routerFunctions(
-                    UserRoutes.routes(
-                        handler,
-                        mock(RoleHttpHandler.class),
-                        mock(MenuHttpHandler.class),
-                        mock(AuthorityHttpHandler.class),
-                        userInternalHttpHandler,
-                        mock(MenuInternalHttpHandler.class),
-                        mock(AuthorityInternalHttpHandler.class)))
-                .build();
-    }
+class UserControllerTest extends UserRouteFixture {
 
     @Test
     void getRegisterPageReturnsToken() throws Exception {
@@ -132,8 +82,6 @@ class UserControllerTest {
 
     @Test
     void imageDeleteReturnsSuccess() throws Exception {
-        doNothing().when(assetService).delete("tk", "https://oss/x.png");
-
         mockMvc
             .perform(
                 delete("/sys/user/register/image/delete")
@@ -141,6 +89,7 @@ class UserControllerTest {
                     .content("{\"url\":\"https://oss/x.png\",\"token\":\"tk\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value(200));
+        verify(assetService).delete("tk", "https://oss/x.png");
     }
 
     @Test
@@ -163,11 +112,10 @@ class UserControllerTest {
 
     @Test
     void deleteReturnsSuccess() throws Exception {
-        doNothing().when(userService).deleteUsers(any());
-
         mockMvc
             .perform(post("/sys/user/delete").contentType(MediaType.APPLICATION_JSON).content("[1,2]"))
             .andExpect(status().isOk());
+        verify(userService).deleteUsers(List.of(1L, 2L));
     }
 
     @Test
@@ -180,58 +128,31 @@ class UserControllerTest {
         verify(userService, never()).saveOrUpdate(any());
     }
 
-    @Test
-    void registrationWithDifferentPasswordsIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"username\":\"alice\",\"nickname\":\"Alice\",\"password\":\"one\","
-                + "\"confirmPassword\":\"two\",\"email\":\"alice@example.com\",\"token\":\"tk\"}";
+    @ParameterizedTest
+    @CsvSource({"one,two,passwords do not match", "'   ','   ',password must not be blank"})
+    void registrationRejectsInvalidPasswords(String password, String confirmation, String message)
+        throws Exception {
+        String body = """
+            {"username":"alice","nickname":"Alice","password":"%s","confirmPassword":"%s",
+             "email":"alice@example.com","token":"tk"}
+            """.formatted(password, confirmation);
 
         mockMvc
             .perform(
                 post("/sys/user/register/save").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.msg").value("passwords do not match"));
+            .andExpect(jsonPath("$.msg").value(message));
 
         verify(registrationService, never()).register(any());
     }
 
-    @Test
-    void registrationWithBlankPasswordsIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"username\":\"alice\",\"nickname\":\"Alice\",\"password\":\"   \","
-                + "\"confirmPassword\":\"   \",\"email\":\"alice@example.com\",\"token\":\"tk\"}";
-
-        mockMvc
-            .perform(
-                post("/sys/user/register/save").contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.msg").value("password must not be blank"));
-
-        verify(registrationService, never()).register(any());
-    }
-
-    @Test
-    void newUserWithoutPasswordIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"id\":null,\"username\":\"alice\",\"nickname\":\"Alice\","
-                + "\"avatar\":\"https://example.com/avatar.png\",\"email\":\"alice@example.com\","
-                + "\"phone\":\"13800000000\",\"status\":1,\"roles\":[\"ROLE_USER\"]}";
-
-        mockMvc
-            .perform(post("/sys/user/save").contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.msg").value("password required when creating user"));
-
-        verify(userService, never()).saveOrUpdate(any());
-    }
-
-    @Test
-    void newUserWithBlankPasswordIsRejectedBeforeHandler() throws Exception {
-        String body =
-            "{\"id\":null,\"username\":\"alice\",\"nickname\":\"Alice\","
-                + "\"avatar\":\"https://example.com/avatar.png\",\"password\":\"   \","
-                + "\"email\":\"alice@example.com\",\"phone\":\"13800000000\","
-                + "\"status\":1,\"roles\":[\"ROLE_USER\"]}";
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"password\":\"   \","})
+    void newUserRequiresNonBlankPassword(String passwordField) throws Exception {
+        String body = """
+            {"username":"alice","nickname":"Alice","avatar":"https://example.com/avatar.png",
+             %s"email":"alice@example.com","phone":"13800000000","status":1,"roles":["ROLE_USER"]}
+            """.formatted(passwordField);
 
         mockMvc
             .perform(post("/sys/user/save").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -270,26 +191,20 @@ class UserControllerTest {
 
     @Test
     void infoNotFoundReturns404() throws Exception {
-        when(userService.findInfo(anyLong())).thenThrow(new MissException("not found"));
-
-        mockMvc
-            .perform(get("/sys/user/info/9"))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.msg").value("not found"));
+        when(userService.findInfo(9L)).thenThrow(new MissException("not found"));
+        assertMissing("/sys/user/info/9");
     }
 
-    @Test
-    void unknownPathReturns404() throws Exception {
-        mockMvc.perform(get("/sys/user/unknown")).andExpect(status().isNotFound());
+    @ParameterizedTest
+    @ValueSource(strings = {"user", "role", "menu", "authority"})
+    void unknownPathReturns404(String resource) throws Exception {
+        mockMvc.perform(get("/sys/{resource}/unknown", resource)).andExpect(status().isNotFound());
     }
 
     @Test
     void internalPasswordLockUsesPatch() throws Exception {
-        when(userInternalHttpHandler.lockAfterPasswordFailures(any(ServerRequest.class)))
-            .thenReturn(ServerResponse.ok().build());
-
+        mockMvc.perform(get("/inner/user/42/password-lock")).andExpect(status().isNotFound());
         mockMvc.perform(patch("/inner/user/42/password-lock")).andExpect(status().isOk());
-
-        verify(userInternalHttpHandler).lockAfterPasswordFailures(any(ServerRequest.class));
+        verify(identityService).lockAfterPasswordFailures(42L);
     }
 }

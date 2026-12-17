@@ -20,8 +20,4 @@ public record RoleAuthorization(
         authorityCodes = authorityCodes == null ? Set.of() : Set.copyOf(authorityCodes);
         dataPermissions = dataPermissions == null ? List.of() : List.copyOf(dataPermissions);
     }
-
-    public static RoleAuthorization missing(Long roleId) {
-        return new RoleAuthorization(roleId, false, null, null, Set.of(), List.of());
-    }
 }
