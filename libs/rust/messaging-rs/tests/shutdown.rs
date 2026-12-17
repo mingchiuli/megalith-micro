@@ -4,7 +4,7 @@ use lapin::{
     options::{BasicPublishOptions, QueueDeclareOptions},
     types::FieldTable,
 };
-use megalith_messaging::{consume, declare_topology};
+use megalith_messaging_rs::{consume, declare_topology};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Notify;
 

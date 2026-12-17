@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::post,
 };
-use megalith_otel::{OtlpConfig, OtlpSignal};
+use megalith_otel_rs::{OtlpConfig, OtlpSignal};
 use std::{collections::BTreeSet, net::TcpListener, sync::mpsc, thread};
 use tokio::sync::oneshot;
 

@@ -19,22 +19,25 @@ must succeed together. Updating a search index or evicting cached content can be
 
 [![Megalith Micro: browser and SSR requests share one authorization gateway. Seven applications connect to private data services through WireGuard.](docs/architecture.svg)](docs/architecture.svg)
 
-**Reading.** VPS nginx terminates TLS and sends page requests to Vue SSR on Bun. Each render has its own router,
-state and HTTP client. SSR prefetch and browser API requests use the same Rust gateway.
-For each routed request, Auth resolves the destination and principal in one call. The gateway
-passes that identity to the selected service; browser JavaScript never reads the HttpOnly tokens.
+**Reading.** VPS nginx terminates TLS and sends page requests to Vue SSR on Bun. Each render
+has its own router, state and HTTP client. SSR and browser API requests both go through
+[`micro-gateway-rs`](micro-gateway-rs/), which calls [`micro-auth-rs`](micro-auth-rs/) once
+to resolve the destination and principal. Browser JavaScript never reads the HttpOnly tokens.
 
-**Editing.** The browser buffers changes in IndexedDB. Sync merges Yjs updates with Yrs
-and shares them through Redis Streams, so editors can reconnect to any replica. Base owns the
-working draft, revision history and published revision pointer in MariaDB.
+**Editing.** The browser buffers changes in IndexedDB. [`micro-sync-rs`](micro-sync-rs/)
+merges Yjs updates with Yrs and shares them through Redis Streams, so editors can reconnect
+to any replica. Base owns the working draft, revision history and published revision pointer
+in MariaDB.
 
 **Publishing.** Base commits the change and its outbox entry together. RabbitMQ delivers
-confirmed events to independent consumers. Search updates Meilisearch projections, Exhibit
-invalidates published content, and Auth invalidates permissions and routes on access changes.
-Article details still resolve the current publication from Base.
+confirmed events to independent consumers. [`micro-search-rs`](micro-search-rs/) updates
+Meilisearch, [`micro-exhibit-rs`](micro-exhibit-rs/) invalidates cached article content,
+and Auth invalidates permissions and routes on access changes. Exhibit checks the current
+publication with Base on every detail request.
 
 **Deployment.** Each application ships as a native executable in its own OCI image:
 GraalVM Native Image for Spring Boot, Rust release binaries and a standalone Bun server.
+The diagram uses [module names, which can differ from Compose service names](docs/reference.md#deployable-applications).
 Redis runs alongside them on the US VPS, keeping cache, lock and editing traffic local.
 
 **Cross-border networking.** OpenWrt in mainland China opens a WSS connection to the US VPS.

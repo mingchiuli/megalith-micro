@@ -52,7 +52,7 @@
   <path class="wire" d="M690 114H824"/>
   <text x="757" y="101" class="label">Pages / assets</text>
   <rect x="824" y="72" width="260" height="84" rx="12" class="card"/>
-  <text x="954" y="106" class="name">megalith-frontend</text>
+  <text x="954" y="106" class="name">micro-frontend-ts</text>
   <text x="954" y="134">Bun · Vue SSR</text>
 
   <path class="wire" d="M560 156V226"/>
@@ -64,7 +64,7 @@
   <text x="560" y="260" class="name light">micro-gateway-rs</text>
   <text x="560" y="288" class="light">HTTP · WebSocket</text>
   <rect x="36" y="226" width="232" height="84" rx="12" class="card"/>
-  <text x="152" y="260" class="name">micro-auth</text>
+  <text x="152" y="260" class="name">micro-auth-rs</text>
   <text x="152" y="288">JWT · roles · routing</text>
   <path class="wire" marker-start="url(#back)" d="M268 268H414"/>
   <text x="341" y="252" class="label">Authorize once</text>
@@ -81,17 +81,17 @@
   <text x="135" y="337" class="label">Snapshots</text>
   <text x="135" y="360" class="label">and tickets</text>
   <rect x="36" y="395" width="232" height="100" rx="12" class="card"/>
-  <text x="152" y="426" class="name">micro-base</text>
+  <text x="152" y="426" class="name">micro-base-java</text>
   <text x="152" y="454">Users · drafts · revisions</text>
   <text x="152" y="478">Spring Boot · GraalVM</text>
   <rect x="308" y="395" width="232" height="100" rx="12" class="card"/>
-  <text x="424" y="426" class="name">micro-exhibit</text>
+  <text x="424" y="426" class="name">micro-exhibit-rs</text>
   <text x="424" y="454">Articles · visits · feeds</text>
   <text x="424" y="478">Content masking</text>
   <path class="wire" d="M308 445H268"/>
   <path class="wire" d="M540 445H580"/>
   <rect x="580" y="395" width="232" height="100" rx="12" class="card"/>
-  <text x="696" y="426" class="name">micro-search</text>
+  <text x="696" y="426" class="name">micro-search-rs</text>
   <text x="696" y="454">Search · ranking</text>
   <text x="696" y="478">Indexes Base snapshots</text>
   <rect x="852" y="395" width="232" height="100" rx="12" class="card"/>

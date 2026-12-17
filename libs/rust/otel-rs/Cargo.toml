@@ -6,9 +6,6 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lib]
-name = "megalith_otel"
-
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true

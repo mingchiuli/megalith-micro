@@ -13,12 +13,12 @@
 | MariaDB | `micro-base` | User and blog domain data, working drafts, immutable revisions, and transactional outbox rows |
 | Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, period visitor counts, distributed task locks, and collaboration Streams/state |
 | RabbitMQ | User/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
-| Meilisearch | `micro-search` | Public, admin and revision search projections |
+| Meilisearch | `micro-search-rs` | Public, admin and revision search projections |
 | OpenObserve | Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
 
-`micro-exhibit` reads article and author details together from `micro-base` and recommendations
-from `micro-search`. It also calls `micro-base` to increment article views. `micro-base`
-uses `micro-search` for search/list projections and batched read-count updates. Search maintenance
+`micro-exhibit-rs` reads article and author details together from `micro-base-java` and recommendations
+from `micro-search-rs`. It also calls Base to increment article views. Base
+uses `micro-search-rs` for search/list projections and batched read-count updates. Search maintenance
 reads authoritative snapshots from `micro-base`. Auth cache misses fetch user access and role
 authorization snapshots from `micro-base`; collaboration tickets use fresh authorization reads.
 Role status, authority codes, and data permissions come from those role authorization snapshots.
@@ -160,14 +160,14 @@ The durable fanout exchanges and consumer queues are:
 | `BlogChangedMessage` | `blog.change.fanout.exchange` | `blog.change.queue.es`, `blog.change.queue.cache`, `blog.change.queue.recycle` |
 | `BlogAdminIndexMessage` | `blog.admin.change.fanout.exchange` | `blog.admin.change.queue.es` |
 
-| Event | Producer | Consumer | Responsibility |
+| Event | Producer module | Consumer module | Responsibility |
 | --- | --- | --- | --- |
-| `AuthCacheEvictMessage` | `micro-base` | `micro-auth` | Invalidate authorization, menu, and route caches |
-| `UserDeletedMessage` | `micro-base` | `micro-base` | Delete the user's blogs and emit the corresponding blog events |
-| `BlogChangedMessage` | `micro-base` | `micro-search` | Update the search index |
-| `BlogAdminIndexMessage` | `micro-base` | `micro-search` | Update admin blog and immutable revision projections |
-| `BlogChangedMessage` | `micro-base` | `micro-exhibit` | Evict published content and invalidate obsolete read tokens |
-| `BlogChangedMessage` | `micro-base` | `micro-base` | Retain recycle-bin metadata for operator removals |
+| `AuthCacheEvictMessage` | `micro-base-java` | `micro-auth-rs` | Invalidate authorization, menu, and route caches |
+| `UserDeletedMessage` | `micro-base-java` | `micro-base-java` | Delete the user's blogs and emit the corresponding blog events |
+| `BlogChangedMessage` | `micro-base-java` | `micro-search-rs` | Update the search index |
+| `BlogAdminIndexMessage` | `micro-base-java` | `micro-search-rs` | Update admin blog and immutable revision projections |
+| `BlogChangedMessage` | `micro-base-java` | `micro-exhibit-rs` | Evict published content and invalidate obsolete read tokens |
+| `BlogChangedMessage` | `micro-base-java` | `micro-base-java` | Retain recycle-bin metadata for operator removals |
 
 Domain writes and outbox entries commit in the same database transaction. The publisher removes
 an outbox entry after RabbitMQ confirms publication and retries failed publications with bounded
@@ -334,19 +334,21 @@ endpoint select USER or BLOG explicitly. The search source inspects only the BLO
 
 ### Rust application boundaries
 
-Rust image names and executable paths use the `-rs` module suffix. Compose service names stay
-stable: `micro-auth-rs` and `micro-exhibit-rs` are deployed as `micro-auth:8081` and
+Rust module directories, Cargo packages, binaries and images use the `-rs` suffix.
+Library targets use the Rust spelling `_rs`; workspace dependencies can use shorter import aliases.
+Compose service names stay stable: `micro-auth-rs` and `micro-exhibit-rs` run as `micro-auth:8081` and
 `micro-exhibit:8083`. Both use the workspace path dependency `libs/rust/cache-rs`, the
 typed contracts in `libs/rust/api-rs`, service wiring in `libs/rust/service-runtime-rs`, and the
-same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`. Auth explicitly registers the JSON password, email, and SMS
+same confirmed RabbitMQ retry/dead-letter protocol as search through `libs/rust/messaging-rs`.
+Auth explicitly registers the JSON password, email, and SMS
 `POST /login` handler previously installed by Spring Security. See the
 [base cutover instructions](migration/cutover.md) and the
 [migration acceptance report](migration/acceptance.md).
 
 `micro-search-rs` runs on Tokio and Axum at port 8085. It owns the search HTTP contract.
-`micro-base` and `micro-exhibit` keep their typed clients in their outbound HTTP adapters.
+`micro-base-java` and `micro-exhibit-rs` keep their typed clients in their outbound HTTP adapters.
 The `megalith-micro-search-rs` image serves `micro-search:8085`. The binary embeds
-`micro-search-rs/application.yml`. The Rust services use the `megalith-otel` workspace
+`micro-search-rs/application.yml`. The Rust services use the `megalith-otel-rs` workspace
 crate in `libs/rust/otel-rs` for OTLP traces, metrics, logs and W3C propagation.
 Compose may supply the existing dotted Spring configuration keys or their uppercase environment
 forms, including the Redis password, RabbitMQ credentials and Meilisearch key. The rebuild reads
@@ -625,11 +627,11 @@ bun run frontend:dev
 ```
 
 The frontend development server listens on `http://127.0.0.1:1919` and expects the gateway at
-`http://127.0.0.1:8088`. For local HTTP login, run `micro-auth` with
+`http://127.0.0.1:8088`. For local HTTP login, run `micro-auth-rs` with
 `MEGALITH_AUTH_COOKIE_SECURE=false`.
 
 The development defaults use MariaDB, Redis, RabbitMQ, Meilisearch on port 7700 and
-OpenObserve on port 5080. Supply the Meilisearch key to `micro-search` and inject the
+OpenObserve on port 5080. Supply the Meilisearch key to `micro-search-rs` and inject the
 OTLP endpoints and authorization headers through the application environment.
 For an existing blog database follow the [search rebuild procedure](#collaboration-compatibility-and-search-rebuilds)
 and call `POST /inner/search/index/rebuild` on the local search service. Set
