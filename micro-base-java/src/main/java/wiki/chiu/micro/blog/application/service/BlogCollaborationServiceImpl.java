@@ -11,7 +11,6 @@ import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
 import wiki.chiu.micro.blog.application.port.out.BlogRuntimeStore;
 import wiki.chiu.micro.blog.application.port.out.CollaborationRoomInitializer;
 import wiki.chiu.micro.blog.application.port.out.CollaborationTicketGateway;
-import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.error.ExceptionMessage;
 import wiki.chiu.micro.common.exception.MissException;
@@ -42,8 +41,8 @@ public class BlogCollaborationServiceImpl implements BlogCollaborationService {
 
     @Override
     public String issueReadToken(Long blogId, Long userId, List<DataPermissionEnum> dataPermissions) {
-        Blog blog = blogs.findById(blogId).orElseThrow(() -> new MissException(NO_FOUND));
-        accessPolicy.requireEdit(blog, userId, dataPermissions);
+        var blog = blogs.publishedOwner(blogId).orElseThrow(() -> new MissException(NO_FOUND));
+        accessPolicy.requireOwnerOrEditor(blog.userId(), userId, dataPermissions);
         String token = UUID.randomUUID().toString();
         runtimeStore.saveReadToken(blogId, token);
         return token;

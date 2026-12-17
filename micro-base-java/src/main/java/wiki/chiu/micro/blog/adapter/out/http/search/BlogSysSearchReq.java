@@ -11,28 +11,8 @@ public record BlogSysSearchReq(
     LocalDateTime createEnd,
     Long userId,
     Boolean allData,
-    Boolean draftOnly) {
-
-    public BlogSysSearchReq(
-        Integer page,
-        Integer pageSize,
-        String keywords,
-        Integer status,
-        LocalDateTime createStart,
-        LocalDateTime createEnd,
-        Long userId,
-        Boolean allData) {
-        this(
-            page,
-            pageSize,
-            keywords,
-            status,
-            createStart,
-            createEnd,
-            userId,
-            allData,
-            false);
-    }
+    Boolean draftOnly,
+    boolean idsOnly) {
 
     public static BlogSysSearchReq.BlogSearchReqBuilder builder() {
         return new BlogSysSearchReq.BlogSearchReqBuilder();
@@ -48,6 +28,7 @@ public record BlogSysSearchReq(
         private Long userId;
         private Boolean allData;
         private Boolean draftOnly;
+        private boolean idsOnly;
 
         public BlogSysSearchReq.BlogSearchReqBuilder page(Integer page) {
             this.page = page;
@@ -94,6 +75,11 @@ public record BlogSysSearchReq(
             return this;
         }
 
+        public BlogSearchReqBuilder idsOnly(boolean idsOnly) {
+            this.idsOnly = idsOnly;
+            return this;
+        }
+
         public BlogSysSearchReq build() {
             return new BlogSysSearchReq(
                 page,
@@ -104,7 +90,8 @@ public record BlogSysSearchReq(
                 createEnd,
                 userId,
                 allData,
-                draftOnly);
+                draftOnly,
+                idsOnly);
         }
     }
 }

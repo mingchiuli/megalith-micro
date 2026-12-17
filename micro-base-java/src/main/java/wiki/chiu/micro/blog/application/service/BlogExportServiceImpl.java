@@ -17,8 +17,6 @@ import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.port.in.BlogExportService;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogSearchGateway;
-import wiki.chiu.micro.blog.domain.BlogIdentity;
-import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 
 public class BlogExportServiceImpl implements BlogExportService {
@@ -41,7 +39,7 @@ public class BlogExportServiceImpl implements BlogExportService {
             new BlogSearchSelection(
                 query.status(), query.createStart(), query.createEnd(), userId, allData);
         Page<BlogListItem> first =
-            search.searchAdmin(new BlogSearchQuery(1, PAGE_SIZE, query.keywords(), selection));
+            search.searchAdmin(new BlogSearchQuery(1, PAGE_SIZE, query.keywords(), selection, true));
 
         return IntStream.rangeClosed(1, first.totalPages())
             .mapToObj(
@@ -51,23 +49,16 @@ public class BlogExportServiceImpl implements BlogExportService {
                         : loadPage(
                             search.searchAdmin(
                                 new BlogSearchQuery(
-                                    page, PAGE_SIZE, query.keywords(), selection)),
+                                    page, PAGE_SIZE, query.keywords(), selection, true)),
                             selection));
     }
 
     private BlogExportPage loadPage(
         Page<BlogListItem> page, BlogSearchSelection selection) {
         List<Long> ids = page.content().stream().map(BlogListItem::id).toList();
-        Map<Long, BlogIdentity> identities = authoring.findIdentities(ids).stream()
-            .filter(identity -> selection.allData() || identity.userId().equals(selection.userId()))
-            .collect(Collectors.toMap(BlogIdentity::id, Function.identity()));
-        List<Long> allowedIds = ids.stream().filter(identities::containsKey).distinct().toList();
-        Map<Long, List<BlogVersion>> versions = allowedIds.isEmpty() ? Map.of()
-            : authoring.findVersionsByBlogIds(allowedIds).stream()
-                .collect(Collectors.groupingBy(BlogVersion::blogId));
-        List<BlogExportRow> rows = allowedIds.stream()
-            .map(id -> new BlogExportRow(identities.get(id), versions.getOrDefault(id, List.of())))
-            .toList();
-        return new BlogExportPage(rows);
+        Map<Long, BlogExportRow> rows = authoring.exportRows(ids, selection.userId(), selection.allData()).stream()
+            .filter(row -> selection.allData() || row.blog().userId().equals(selection.userId()))
+            .collect(Collectors.toMap(row -> row.blog().id(), Function.identity()));
+        return new BlogExportPage(ids.stream().distinct().filter(rows::containsKey).map(rows::get).toList());
     }
 }

@@ -502,6 +502,15 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     let cursor = first["data"]["nextCursor"]
         .as_str()
         .context("missing cursor")?;
+    let warm: Value = f
+        .http
+        .get(f.url(feed))
+        .query(&[("size", "2")])
+        .send()
+        .await?
+        .json()
+        .await?;
+    assert_eq!(warm["data"]["nextCursor"], cursor);
     f.post(
         "/inner/blog/views/batch",
         json!([{"blogId":1,"readCount":150},{"blogId":1,"readCount":12}]),
@@ -552,6 +561,14 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     let query = json!({"userId":42,"allData":false,"page":1,"pageSize":5,"draftOnly":true,"keywords":"草稿"});
     let page = f.post("/inner/blog/admin/search", query.clone()).await?;
     assert_eq!(page["content"][0]["readCount"], 150);
+    let mut export = query.clone();
+    export["idsOnly"] = true.into();
+    assert_eq!(
+        f.post("/inner/blog/admin/search", export).await?["content"],
+        json!([{"id":1}])
+    );
+    let warm = f.post("/inner/blog/admin/search", query.clone()).await?;
+    assert_eq!(warm["content"][0]["readCount"], 150);
     publish(
         ch,
         false,

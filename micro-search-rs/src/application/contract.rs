@@ -13,6 +13,8 @@ pub struct AdminQuery {
     pub user_id: i64,
     pub all_data: bool,
     pub draft_only: Option<bool>,
+    #[serde(default)]
+    pub ids_only: bool,
 }
 
 #[derive(Deserialize)]

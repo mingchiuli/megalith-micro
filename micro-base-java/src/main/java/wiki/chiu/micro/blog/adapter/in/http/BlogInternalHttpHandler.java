@@ -10,8 +10,6 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogDetailRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogHttpService;
-import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
-import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
 import wiki.chiu.micro.blog.application.port.in.BlogQueryService;
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.common.web.ValidatedRequest;
@@ -40,29 +38,6 @@ public class BlogInternalHttpHandler implements BlogHttpService {
     @Override
     public Result<BlogDetailRpcVo> detail(Long blogId, Long knownRevisionId) {
         return Result.success(BlogViewConvertor.toDetailRpc(blogQueryService.detail(blogId, knownRevisionId)));
-    }
-
-    public ServerResponse publication(ServerRequest request) {
-        Long blogId = v.positive(pathVariable(request, "blogId", Long::valueOf), "blogId");
-        return ok(publication(blogId));
-    }
-
-    public ServerResponse publicationContent(ServerRequest request) {
-        Long blogId = v.positive(pathVariable(request, "blogId", Long::valueOf), "blogId");
-        Long revisionId = v.positive(pathVariable(request, "revisionId", Long::valueOf), "revisionId");
-        return ok(publicationContent(blogId, revisionId));
-    }
-
-    @Override
-    public Result<BlogPublicationRpcVo> publication(Long blogId) {
-        var identity = blogQueryService.publication(blogId);
-        return Result.success(BlogViewConvertor.toPublicationRpc(identity));
-    }
-
-    @Override
-    public Result<BlogPublicationContentRpcVo> publicationContent(Long blogId, Long revisionId) {
-        var version = blogQueryService.publicationContent(blogId, revisionId);
-        return Result.success(BlogViewConvertor.toPublicationContentRpc(version));
     }
 
     public ServerResponse setReadCount(ServerRequest request) {

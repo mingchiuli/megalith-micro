@@ -33,9 +33,27 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             self.cfg.index_uid(IndexKind::Public)
         )
     }
+    // Called under public_lock. Failed mutations leave no epoch. Drain pending tasks
+    // before exposing a new generation to readers on any replica.
+    pub(super) async fn public_epoch(&self, index: &str) -> Result<uuid::Uuid> {
+        if let Some(epoch) = self.store.public_epoch(index).await? {
+            return Ok(epoch);
+        }
+        self.engine.drain(index).await?;
+        self.store.start_public_epoch(index).await
+    }
+
     pub async fn initialize(&self) -> Result<()> {
         self.store
             .locked(self.task_lock("search:index-rebuild"), false, async {
+                self.store
+                    .locked(
+                        self.public_lock(),
+                        true,
+                        self.store
+                            .invalidate_public(self.cfg.index_uid(IndexKind::Public)),
+                    )
+                    .await?;
                 for kind in IndexKind::ALL {
                     self.engine
                         .configure(kind, self.cfg.index_uid(kind), self.cfg.max_hits)
@@ -53,7 +71,10 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         self.store
             .locked(self.public_lock(), true, async {
                 self.engine.drain(index).await?;
-                let old = self.engine.doc(index, id).await?;
+                let old = self
+                    .engine
+                    .doc(index, id, &["revision", "readCount"])
+                    .await?;
                 if old["revision"].as_i64().is_some_and(|v| v >= revision) {
                     return Ok(());
                 }
@@ -71,7 +92,10 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                     }
                     BlogOperation::Remove => domain::public_tombstone(id, revision),
                 };
-                self.engine.write(index, vec![doc]).await
+                self.store.invalidate_public(index).await?;
+                self.engine.write(index, vec![doc]).await?;
+                self.store.start_public_epoch(index).await?;
+                Ok(())
             })
             .await
     }
@@ -83,7 +107,7 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             .locked(format!("megalith:search:{admin}:{id}:lock"), false, async {
                 self.engine.drain(admin).await?;
                 self.engine.drain(rev).await?;
-                let old = self.engine.doc(admin, id).await?;
+                let old = self.engine.doc(admin, id, &[]).await?;
                 let generation = domain::history_generation(&event.blog)?;
                 let update =
                     domain::admin_update(&old, generation, number(&event.blog, "adminRevision")?)?;
@@ -107,7 +131,11 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                         let revision_id = number(row, "id")?;
                         let previous = match versions.remove(&revision_id) {
                             Some(doc) => doc,
-                            None => self.engine.doc(rev, revision_id).await?,
+                            None => {
+                                self.engine
+                                    .doc(rev, revision_id, &["firstPublishedAt"])
+                                    .await?
+                            }
                         };
                         versions.insert(
                             revision_id,
@@ -155,7 +183,9 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                     }
                 }
                 if !updates.is_empty() {
+                    self.store.invalidate_public(index).await?;
                     self.engine.update_read_counts(index, updates).await?;
+                    self.store.start_public_epoch(index).await?;
                 }
                 Ok(())
             })
@@ -195,6 +225,9 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             self.broker.quiescent().await?;
             self.store
                 .locked(self.public_lock(), true, async {
+                    self.store
+                        .invalidate_public(self.cfg.index_uid(IndexKind::Public))
+                        .await?;
                     swap_started = true;
                     self.engine.swap(&stages).await
                 })

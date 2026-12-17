@@ -21,9 +21,4 @@ public record BlogVersion(
     LocalDateTime firstPublishedAt,
     Long createdBy,
     LocalDateTime createdAt,
-    List<BlogSensitiveSpan> sensitiveContent) {
-
-    public boolean published() {
-        return firstPublishedAt != null;
-    }
-}
+    List<BlogSensitiveSpan> sensitiveContent) {}

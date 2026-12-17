@@ -6,11 +6,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.UploadObject;
 import wiki.chiu.micro.blog.application.port.in.BlogAssetService;
 import wiki.chiu.micro.blog.application.port.out.BlogAssetStorage;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
-import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.MissException;
 
@@ -39,8 +39,8 @@ public class BlogAssetServiceImpl implements BlogAssetService {
         String objectName = storage.objectName(url);
         boolean ownObject = objectName.startsWith(ownerPrefix(userId));
         boolean managedBlogObject =
-            blogId != null
-                && blogs.findById(blogId).stream()
+            !ownObject && blogId != null
+                && blogs.publishedOwner(blogId).stream()
                 .anyMatch(
                     blog ->
                         canEdit(blog, userId, dataPermissions)
@@ -57,14 +57,14 @@ public class BlogAssetServiceImpl implements BlogAssetService {
         if (blogId == null) {
             return userId;
         }
-        Blog blog = blogs.findById(blogId).orElseThrow(() -> new MissException(NO_AUTH));
+        BlogOwnership blog = blogs.publishedOwner(blogId).orElseThrow(() -> new MissException(NO_AUTH));
         if (!canEdit(blog, userId, dataPermissions)) {
             throw new MissException(NO_AUTH);
         }
         return blog.userId();
     }
 
-    private boolean canEdit(Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
+    private boolean canEdit(BlogOwnership blog, Long userId, List<DataPermissionEnum> dataPermissions) {
         return Objects.equals(blog.userId(), userId)
             || dataPermissions.contains(DataPermissionEnum.BLOG_EDIT_ALL);
     }

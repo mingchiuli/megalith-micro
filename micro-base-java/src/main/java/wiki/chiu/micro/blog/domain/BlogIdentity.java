@@ -24,12 +24,4 @@ public record BlogIdentity(
         this(id, userId, created, readCount, publishedRevisionId, publishedAt, offlineAt, accessMode,
             publicationRevision, adminRevision, collaborationEpoch, 0L);
     }
-
-    public boolean published() {
-        return publishedRevisionId != null;
-    }
-
-    public boolean online() {
-        return published() && offlineAt == null;
-    }
 }

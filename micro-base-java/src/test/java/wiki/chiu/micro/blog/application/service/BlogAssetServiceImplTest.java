@@ -15,11 +15,10 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.UploadObject;
 import wiki.chiu.micro.blog.application.port.out.BlogAssetStorage;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
-import wiki.chiu.micro.blog.domain.Blog;
-import wiki.chiu.micro.blog.domain.BlogFixtures;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.MissException;
 
@@ -53,8 +52,7 @@ class BlogAssetServiceImplTest {
 
     @Test
     void allEditPermissionStoresAndDeletesAssetsUnderBlogOwner() {
-        Blog blog = BlogFixtures.builder().id(7L).userId(41L).link("https://cdn/old.png").build();
-        when(blogs.findById(7L)).thenReturn(Optional.of(blog));
+        when(blogs.publishedOwner(7L)).thenReturn(Optional.of(new BlogOwnership(41L, "https://cdn/old.png")));
         when(storage.storeImage(anyString(), any())).thenReturn("https://cdn/new.png");
         when(storage.objectName("https://cdn/old.png")).thenReturn("blog/41/old.png");
 

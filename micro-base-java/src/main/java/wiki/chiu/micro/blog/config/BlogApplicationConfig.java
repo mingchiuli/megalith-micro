@@ -60,8 +60,8 @@ public class BlogApplicationConfig {
     }
 
     @Bean
-    BlogQueryService blogQueryService(BlogWriter writer, BlogAuthoringReader authoring, BlogDetailReader details) {
-        return new BlogQueryServiceImpl(writer, authoring, details);
+    BlogQueryService blogQueryService(BlogWriter writer, BlogDetailReader details) {
+        return new BlogQueryServiceImpl(writer, details);
     }
 
     @Bean

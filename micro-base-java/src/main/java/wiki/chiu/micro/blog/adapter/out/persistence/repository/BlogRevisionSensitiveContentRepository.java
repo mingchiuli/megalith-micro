@@ -14,8 +14,6 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionSensitive
 public interface BlogRevisionSensitiveContentRepository
     extends JpaRepository<@NonNull BlogRevisionSensitiveContentEntity, @NonNull Long> {
 
-    List<BlogRevisionSensitiveContentEntity> findByRevisionId(Long revisionId);
-
     List<BlogRevisionSensitiveContentEntity> findByRevisionIdIn(Collection<Long> revisionIds);
 
     @Modifying

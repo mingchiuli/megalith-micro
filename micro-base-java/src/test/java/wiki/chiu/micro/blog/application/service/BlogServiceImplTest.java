@@ -29,7 +29,9 @@ import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
 import wiki.chiu.micro.blog.application.model.BlogDraft;
 import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
+import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringWriter;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
@@ -76,8 +78,7 @@ class BlogServiceImplTest {
     void returnsOnlyTheOneTimeReadToken() {
         BlogQueryStore blogs = mock(BlogQueryStore.class);
         BlogRuntimeStore runtimeStore = mock(BlogRuntimeStore.class);
-        when(blogs.findById(7L))
-            .thenReturn(Optional.of(BlogFixtures.builder().id(7L).userId(42L).build()));
+        when(blogs.publishedOwner(7L)).thenReturn(Optional.of(new BlogOwnership(42L, null)));
         BlogCollaborationServiceImpl service =
             new BlogCollaborationServiceImpl(
                 blogs,
@@ -299,11 +300,7 @@ class BlogServiceImplTest {
                 11L, 7L, 1L, BlogRevisionOrigin.PUBLICATION, null,
                 "title", "description", "content", "", BlogRenderMode.NORMAL,
                 now, 42L, now, List.of());
-        when(reader.findIdentity(7L)).thenReturn(Optional.of(identity));
-        when(reader.findDraft(7L)).thenReturn(Optional.of(draft));
-        when(reader.findPublishedVersion(7L)).thenReturn(Optional.of(published));
-        when(reader.findVersion(7L, 11L)).thenReturn(Optional.of(published));
-        when(reader.findLatestVersion(7L)).thenReturn(Optional.of(published));
+        when(reader.findWriteState(7L, 11L)).thenReturn(Optional.of(new BlogWriteState(identity, draft, published, 1)));
         BlogServiceImpl service =
             new BlogServiceImpl(
                 blogs,
@@ -327,8 +324,8 @@ class BlogServiceImplTest {
     void publishingRejectsAnIncompleteArchivedVersion(String field, BlogVersion version) {
         BlogAuthoringReader reader = mock(BlogAuthoringReader.class);
         BlogAuthoringWriter writer = mock(BlogAuthoringWriter.class);
-        when(reader.findIdentity(7L)).thenReturn(Optional.of(identity(7L, 1L)));
-        when(reader.findVersion(7L, version.id())).thenReturn(Optional.of(version));
+        when(reader.findWriteState(7L, version.id()))
+            .thenReturn(Optional.of(new BlogWriteState(identity(7L, 1L), null, version, 2)));
         var service = new BlogServiceImpl(mock(BlogQueryStore.class), mock(BlogRuntimeStore.class),
             mock(BlogWrapper.class), mock(BlogSearchGateway.class), new BlogAccessPolicy(), reader, writer);
 
@@ -355,7 +352,8 @@ class BlogServiceImplTest {
     void oldEpochSaveIsRejectedEvenWhenDraftRevisionIsUnspecified() {
         BlogAuthoringReader reader = mock(BlogAuthoringReader.class);
         BlogAuthoringWriter writer = mock(BlogAuthoringWriter.class);
-        when(reader.findIdentity(7L)).thenReturn(Optional.of(identity(7L, 1L)));
+        when(reader.findWriteState(7L, null))
+            .thenReturn(Optional.of(new BlogWriteState(identity(7L, 1L), null, null, 0)));
         var service = new BlogServiceImpl(mock(BlogQueryStore.class), mock(BlogRuntimeStore.class),
             mock(BlogWrapper.class), mock(BlogSearchGateway.class), new BlogAccessPolicy(), reader, writer);
         var oldDraft = new BlogDraft(7L, null, "title", "description",

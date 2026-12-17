@@ -11,6 +11,10 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct Store(ConnectionManager);
 impl Store {
+    fn epoch_key(index: &str) -> String {
+        format!("megalith:search:{index}:public-epoch")
+    }
+
     pub async fn connect(url: &str, timeout: Duration) -> Result<Self> {
         let config = ConnectionManagerConfig::new().set_response_timeout(Some(timeout));
         Ok(Self(
@@ -128,6 +132,50 @@ impl SearchState for Store {
     async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>> {
         let raw: Option<String> = self.0.clone().get(key).await?;
         Ok(raw.map(|id| id.parse()).transpose()?)
+    }
+
+    async fn invalidate_public(&self, index: &str) -> Result<()> {
+        self.0.clone().del::<_, ()>(Self::epoch_key(index)).await?;
+        Ok(())
+    }
+
+    async fn public_epoch(&self, index: &str) -> Result<Option<Uuid>> {
+        self.snapshot_id(&Self::epoch_key(index)).await
+    }
+
+    async fn start_public_epoch(&self, index: &str) -> Result<Uuid> {
+        let id = Uuid::new_v4();
+        self.0
+            .clone()
+            .set::<_, _, ()>(Self::epoch_key(index), id.to_string())
+            .await?;
+        Ok(id)
+    }
+
+    async fn cached_counts(&self, key: &str, ids: &[i64]) -> Result<Vec<Option<i64>>> {
+        Ok(redis::cmd("HMGET")
+            .arg(key)
+            .arg(ids)
+            .query_async(&mut self.0.clone())
+            .await?)
+    }
+
+    async fn cache_counts(&self, key: &str, counts: &[(i64, i64)], ttl: Duration) -> Result<()> {
+        if !counts.is_empty() {
+            redis::pipe()
+                .atomic()
+                .cmd("HSET")
+                .arg(key)
+                .arg(counts)
+                .ignore()
+                .cmd("PEXPIRE")
+                .arg(key)
+                .arg(ttl.as_millis() as u64)
+                .ignore()
+                .query_async::<()>(&mut self.0.clone())
+                .await?;
+        }
+        Ok(())
     }
 
     async fn save_snapshot(

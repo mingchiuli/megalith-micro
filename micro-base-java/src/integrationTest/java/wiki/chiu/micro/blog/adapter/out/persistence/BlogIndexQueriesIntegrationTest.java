@@ -2,6 +2,7 @@ package wiki.chiu.micro.blog.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static wiki.chiu.micro.ReadBudget.oneSelect;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -95,21 +96,28 @@ class BlogIndexQueriesIntegrationTest {
             context.getBean(BlogDraftSensitiveContentRepository.class)
                 .save(new BlogDraftSensitiveContentEntity(null, id, 0, 2, 3));
 
-            var state = ScopedValue.where(SqlCapture.BEFORE_STATEMENT, sql -> {
-                if (sql.contains(" from m_blog_draft_sensitive_content ")) {
-                    CompletableFuture.runAsync(() -> tx.executeWithoutResult(status -> {
-                        jdbc.update("UPDATE m_blog_draft SET content = 'new text' WHERE blog_id = ?", id);
-                        jdbc.update("UPDATE m_blog_draft_sensitive_content SET end_index = 6 WHERE blog_id = ?", id);
-                    })).orTimeout(10, TimeUnit.SECONDS).join();
-                }
-            }).call(() -> reader.findEditorState(id)).orElseThrow();
+            tx.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
+            var state = tx.execute(ignored -> {
+                var before = reader.findEditorState(id).orElseThrow();
+                CompletableFuture.runAsync(() -> transactionallyReplaceDraft(context, jdbc, id))
+                    .orTimeout(10, TimeUnit.SECONDS).join();
+                assertThat(reader.findEditorState(id)).contains(before);
+                return before;
+            });
 
             assertThat(state.draft().content()).isEqualTo("old text");
             assertThat(state.draft().sensitiveContent()).containsExactly(new BlogSensitiveSpan(0, 2, 3));
-            var updated = reader.findEditorState(id).orElseThrow().draft();
+            var updated = oneSelect(context, () -> reader.findEditorState(id)).orElseThrow().draft();
             assertThat(updated.content()).isEqualTo("new text");
             assertThat(updated.sensitiveContent()).containsExactly(new BlogSensitiveSpan(0, 6, 3));
         }
+    }
+
+    private void transactionallyReplaceDraft(AnnotationConfigApplicationContext context, JdbcTemplate jdbc, Long id) {
+        new TransactionTemplate(context.getBean(PlatformTransactionManager.class)).executeWithoutResult(status -> {
+            jdbc.update("UPDATE m_blog_draft SET content = 'new text' WHERE blog_id = ?", id);
+            jdbc.update("UPDATE m_blog_draft_sensitive_content SET end_index = 6 WHERE blog_id = ?", id);
+        });
     }
 
     @Test
@@ -133,13 +141,7 @@ class BlogIndexQueriesIntegrationTest {
                         return List.of(first.getId(), second.getId());
                     });
 
-            var adapter =
-                new JpaBlogQueryAdapter(
-                    blogs,
-                    revisions,
-                    context.getBean(BlogDraftRepository.class),
-                    context.getBean(BlogDraftSensitiveContentRepository.class),
-                    context.getBean(BlogRevisionSensitiveContentRepository.class));
+            var adapter = queryAdapter(context);
 
             SqlCapture.clear();
             assertThat(adapter.findReadCountsByIds(ids)).containsExactlyInAnyOrder(
@@ -189,13 +191,7 @@ class BlogIndexQueriesIntegrationTest {
                                 LocalDateTime.now()));
                         return blog.getId();
                     });
-            var adapter =
-                new JpaBlogQueryAdapter(
-                    blogs,
-                    context.getBean(BlogRevisionRepository.class),
-                    drafts,
-                    context.getBean(BlogDraftSensitiveContentRepository.class),
-                    context.getBean(BlogRevisionSensitiveContentRepository.class));
+            var adapter = queryAdapter(context);
 
             var target = adapter.findDeletionTargetsByIds(List.of(blogId)).getFirst();
 
@@ -244,6 +240,32 @@ class BlogIndexQueriesIntegrationTest {
     }
 
     @Test
+    void versionReadsStayWithinTheArticleAndKeepTheRightSpansAcrossGaps() {
+        try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
+            var blogs = context.getBean(BlogRepository.class);
+            var revisions = context.getBean(BlogRevisionRepository.class);
+            var spans = context.getBean(BlogRevisionSensitiveContentRepository.class);
+            var reader = context.getBean(BlogAuthoringReader.class);
+            var blog = blogs.save(blog(0, 0));
+            var other = blogs.save(blog(0, 0));
+            var previous = revisions.save(revision(blog, 1));
+            var foreign = revisions.save(revision(other, 1));
+            var current = revisions.save(new BlogRevisionEntity(null, blog.getId(), 4L, BlogRevisionOrigin.DRAFT,
+                null, "four", "summary", "body", "", BlogRenderMode.SENSITIVE_FILTER, null, 42L, LocalDateTime.now()));
+            spans.save(new BlogRevisionSensitiveContentEntity(null, current.getId(), 1, 3, 3));
+            var pair = oneSelect(context, () -> reader.findVersionState(blog.getId(), current.getId(), true)).orElseThrow();
+            assertThat(pair.previous().id()).isEqualTo(previous.getId());
+            assertThat(pair.previous().sensitiveContent()).isEmpty();
+            assertThat(pair.selected().sensitiveContent()).containsExactly(new BlogSensitiveSpan(1, 3, 3));
+            assertThat(reader.findVersionState(blog.getId(), current.getId(), false).orElseThrow().previous()).isNull();
+            assertThat(reader.findVersionState(blog.getId(), foreign.getId(), true).orElseThrow().selected()).isNull();
+            var write = oneSelect(context, () -> reader.findWriteState(blog.getId(), previous.getId())).orElseThrow();
+            assertThat(write.latestVersionNo()).isEqualTo(4);
+            assertThat(write.revision().id()).isEqualTo(previous.getId());
+        }
+    }
+
+    @Test
     void publicSourceCountExcludesUnpublishedDraftIdentities() {
         try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
             var blogs = context.getBean(BlogRepository.class);
@@ -282,9 +304,10 @@ class BlogIndexQueriesIntegrationTest {
                 unpublished.setFirstPublishedAt(null);
                 return List.of(blog.getId(), revisions.save(unpublished).getId());
             });
-            var reader = authoringReader(context);
-            var original = reader.findIdentity(ids.getFirst()).orElseThrow();
-            var selected = reader.findVersion(ids.getFirst(), ids.getLast()).orElseThrow();
+            var reader = context.getBean(BlogAuthoringReader.class);
+            var state = reader.findWriteState(ids.getFirst(), ids.getLast()).orElseThrow();
+            var original = state.identity();
+            var selected = state.revision();
             var events = new OutboxServiceImpl(new OutboxStoreAdapter(context.getBean(OutboxEventRepository.class)), event -> "{}");
             var writer = new JpaBlogAuthoringAdapter(blogs, revisions, context.getBean(BlogDraftRepository.class),
                 context.getBean(BlogRevisionSensitiveContentRepository.class),
@@ -304,7 +327,7 @@ class BlogIndexQueriesIntegrationTest {
                 new BlogDraftWriteCommand(stale, null, new BlogContentCommand("title", "description", "old content", "",
                     BlogRenderMode.NORMAL, List.of()), selected, 42L, LocalDateTime.now()))))
                 .isInstanceOf(BaseException.class);
-            assertThat(reader.findDraft(original.id())).isEmpty();
+            assertThat(reader.findEditorState(original.id()).orElseThrow().draft()).isNull();
             transaction.executeWithoutResult(status -> writer.deleteDraft(
                 new BlogDraftDeleteCommand(published, null, selected)));
             assertThat(reader.findIdentity(original.id()).orElseThrow().collaborationEpoch())
@@ -349,9 +372,8 @@ class BlogIndexQueriesIntegrationTest {
             var queries = queryAdapter(context);
             SqlCapture.clear();
 
-            var targets = queries.findDeletionTargetsByIds(ids);
+            var targets = oneSelect(context, () -> queries.findDeletionTargetsByIds(ids));
 
-            assertThat(SqlCapture.statements()).hasSize(4).allMatch(sql -> sql.startsWith("select"));
             assertThat(targets).hasSize(20);
             assertThat(targets.getFirst().blog().title()).isEqualTo("title-0");
             assertThat(targets.getFirst().blog().sensitiveContent())
@@ -359,20 +381,20 @@ class BlogIndexQueriesIntegrationTest {
             assertThat(targets.get(1).blog().title()).isEqualTo("draft");
             assertThat(targets.getLast().blog().title()).isEmpty();
             SqlCapture.clear();
-            assertThat(queries.findDeletionTargetsByUserIds(List.of(42L))).hasSize(20);
-            assertThat(SqlCapture.statements()).hasSize(4);
+            assertThat(oneSelect(context, () -> queries.findDeletionTargetsByUserIds(List.of(42L)))).hasSize(20);
 
-            var reader = authoringReader(context);
+            var reader = context.getBean(BlogAuthoringReader.class);
             SqlCapture.clear();
-            assertThat(reader.findIdentities(ids)).hasSize(20);
-            assertThat(reader.findVersionsByBlogIds(ids)).hasSize(10)
+            var export = oneSelect(context, () -> reader.exportRows(ids, 42L, false));
+            assertThat(export).hasSize(20);
+            assertThat(export.stream().flatMap(row -> row.versions().stream()).toList()).hasSize(10)
                 .allSatisfy(version -> assertThat(version.sensitiveContent()).hasSize(1));
-            assertThat(SqlCapture.statements()).hasSize(3);
+            assertThat(reader.exportRows(ids, 7L, false)).isEmpty();
+            assertThat(reader.exportRows(ids, 7L, true)).hasSize(20);
             SqlCapture.clear();
             assertThat(queries.findDeletionTargetsByIds(List.of())).isEmpty();
             assertThat(queries.findDeletionTargetsByUserIds(List.of())).isEmpty();
-            assertThat(reader.findIdentities(List.of())).isEmpty();
-            assertThat(reader.findVersionsByBlogIds(List.of())).isEmpty();
+            assertThat(reader.exportRows(List.of(), 42L, false)).isEmpty();
             assertThat(SqlCapture.statements()).isEmpty();
         }
     }
@@ -402,17 +424,18 @@ class BlogIndexQueriesIntegrationTest {
                 }
                 return result;
             });
-            var reader = authoringReader(context);
+            var reader = context.getBean(BlogAuthoringReader.class);
             var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, revisionSpans, draftSpans, events, new BlogMaintenanceMode(false));
-            var identity = reader.findIdentity(ids.getFirst()).orElseThrow();
-            var draft = reader.findDraft(ids.getFirst()).orElseThrow();
+            var state = reader.findWriteState(ids.getFirst(), null).orElseThrow();
+            var identity = state.identity();
+            var draft = state.draft();
             SqlCapture.clear();
             transaction.executeWithoutResult(status -> authoring.saveDraft(new BlogDraftWriteCommand(
                 identity, draft, new BlogContentCommand("new draft", "description", "content", "",
                     BlogRenderMode.NORMAL, List.of(new BlogSensitiveSpan(2, 4, 3))),
                 null, 42L, LocalDateTime.now())));
             assertThat(SqlCapture.statements()).noneMatch(sql -> sql.startsWith("select"));
-            assertThat(reader.findDraft(ids.getFirst()).orElseThrow().sensitiveContent())
+            assertThat(reader.findEditorState(ids.getFirst()).orElseThrow().draft().sensitiveContent())
                 .containsExactly(new BlogSensitiveSpan(2, 4, 3));
 
             var targets = queryAdapter(context).findDeletionTargetsByIds(ids);
@@ -463,9 +486,10 @@ class BlogIndexQueriesIntegrationTest {
                 draftSpans.save(new BlogDraftSensitiveContentEntity(null, blog.getId(), 1, 3, 3));
                 return blog.getId();
             });
-            var reader = authoringReader(context);
-            var identity = reader.findIdentity(id).orElseThrow();
-            var draft = reader.findDraft(id).orElseThrow();
+            var reader = context.getBean(BlogAuthoringReader.class);
+            var state = reader.findWriteState(id, null).orElseThrow();
+            var identity = state.identity();
+            var draft = state.draft();
             var targets = queryAdapter(context).findDeletionTargetsByIds(List.of(id));
             var draftLocked = new CountDownLatch(1);
             var resumeSave = new CountDownLatch(1);
@@ -512,8 +536,9 @@ class BlogIndexQueriesIntegrationTest {
                 }
             }
             assertThat(blogs.count()).isEqualTo(1);
-            assertThat(reader.findDraft(id).orElseThrow().title()).isEqualTo("saved");
-            assertThat(reader.findDraft(id).orElseThrow().sensitiveContent())
+            var saved = reader.findEditorState(id).orElseThrow().draft();
+            assertThat(saved.title()).isEqualTo("saved");
+            assertThat(saved.sensitiveContent())
                 .containsExactly(new BlogSensitiveSpan(2, 4, 3));
             assertThat(outbox.count()).isEqualTo(1);
         }
@@ -552,7 +577,8 @@ class BlogIndexQueriesIntegrationTest {
             assertThat(source.findAdminSnapshotsAfter(0, 10).getFirst().blog().historyGeneration())
                 .isEqualTo(recovered.getHistoryGeneration());
             assertThat(recovered.getAccessMode()).isEqualTo(1);
-            assertThat(queryAdapter(context).findById(700L).orElseThrow().sensitiveContent())
+            var reader = context.getBean(BlogAuthoringReader.class);
+            assertThat(reader.findEditorState(700L).orElseThrow().published().sensitiveContent())
                 .containsExactly(new BlogSensitiveSpan(1, 3, 3));
             assertThat(outbox.count()).isEqualTo(2);
             assertThatThrownBy(() -> transaction.executeWithoutResult(status -> writer.recoverDeletedBlog(deleted, event)))
@@ -568,7 +594,7 @@ class BlogIndexQueriesIntegrationTest {
         return new JpaBlogQueryAdapter(context.getBean(BlogRepository.class),
             context.getBean(BlogRevisionRepository.class), context.getBean(BlogDraftRepository.class),
             context.getBean(BlogDraftSensitiveContentRepository.class),
-            context.getBean(BlogRevisionSensitiveContentRepository.class));
+            context.getBean(BlogRevisionSensitiveContentRepository.class), context.getBean(BlogSnapshotQuery.class));
     }
 
     @Test
@@ -623,13 +649,6 @@ class BlogIndexQueriesIntegrationTest {
         }
     }
 
-    private JpaBlogAuthoringReader authoringReader(AnnotationConfigApplicationContext context) {
-        return new JpaBlogAuthoringReader(context.getBean(BlogRepository.class),
-            context.getBean(BlogRevisionRepository.class), context.getBean(BlogDraftRepository.class),
-            context.getBean(BlogDraftSensitiveContentRepository.class),
-            context.getBean(BlogRevisionSensitiveContentRepository.class));
-    }
-
     private BlogRevisionEntity revision(BlogEntity blog, long revision) {
         var date = LocalDateTime.of(2026, 9, 1, 12, 0);
         return new BlogRevisionEntity(
@@ -650,7 +669,7 @@ class BlogIndexQueriesIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
-    @Import(JpaBlogAuthoringReader.class)
+    @Import({JpaBlogAuthoringReader.class, BlogSnapshotQuery.class})
     @EnableJpaRepositories(basePackageClasses = {BlogRepository.class, OutboxEventRepository.class})
     static class PersistenceConfiguration {
 

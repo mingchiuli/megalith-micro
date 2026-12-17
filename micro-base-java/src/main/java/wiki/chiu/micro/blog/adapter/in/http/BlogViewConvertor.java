@@ -166,16 +166,6 @@ public final class BlogViewConvertor {
                 body.content(), body.renderMode(), body.sensitiveContent()));
     }
 
-    public static BlogPublicationRpcVo toPublicationRpc(BlogIdentity identity) {
-        return new BlogPublicationRpcVo(identity.publishedRevisionId(), identity.userId(),
-            identity.accessMode(), identity.created(), identity.publishedAt(), identity.readCount());
-    }
-
-    public static BlogPublicationContentRpcVo toPublicationContentRpc(BlogVersion version) {
-        return new BlogPublicationContentRpcVo(version.title(), version.description(),
-            version.content(), version.renderMode(), version.sensitiveContent());
-    }
-
     public static BlogIndexSourceStatus toIndexSourceStatus(IndexSourceStatus status) {
         return new BlogIndexSourceStatus(status.readOnly(), status.readyEvents(), status.pausedEvents(),
             status.total(), status.publishedTotal(), status.revisionTotal());

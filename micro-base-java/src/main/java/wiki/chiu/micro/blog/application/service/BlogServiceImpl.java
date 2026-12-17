@@ -23,8 +23,10 @@ import wiki.chiu.micro.blog.application.model.BlogSearchQuery;
 import wiki.chiu.micro.blog.application.model.BlogSearchSelection;
 import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
+import wiki.chiu.micro.blog.application.model.BlogVersionState;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
+import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.application.model.DeletedBlogEntry;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
 import wiki.chiu.micro.blog.application.model.DeletedBlogPage;
@@ -99,7 +101,7 @@ public class BlogServiceImpl implements BlogService {
         BlogDraft blog,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
-        PreparedBlog prepared = prepareEditable(blogId, userId, dataPermissions);
+        BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
         requireEpoch(prepared.identity(), blog.collaborationEpoch());
         requireDraftRevision(blogId, blog.draftRevision(), prepared.draft());
         return authoringWriter.saveDraft(
@@ -107,7 +109,7 @@ public class BlogServiceImpl implements BlogService {
                 prepared.identity(),
                 prepared.draft(),
                 BlogModelConvertor.command(blog),
-                prepared.publishedRevision(),
+                prepared.revision(),
                 userId,
                 LocalDateTime.now()));
     }
@@ -115,11 +117,11 @@ public class BlogServiceImpl implements BlogService {
     @Override
     public void deleteDraft(
         Long blogId, Long userId, List<DataPermissionEnum> dataPermissions, String collaborationEpoch) {
-        PreparedBlog prepared = prepareEditable(blogId, userId, dataPermissions);
+        BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
         requireEpoch(prepared.identity(), collaborationEpoch);
         authoringWriter.deleteDraft(
             new BlogDraftDeleteCommand(
-                prepared.identity(), prepared.draft(), prepared.publishedRevision()));
+                prepared.identity(), prepared.draft(), prepared.revision()));
     }
 
     @Override
@@ -128,20 +130,16 @@ public class BlogServiceImpl implements BlogService {
         BlogDraft blog,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
-        PreparedBlog prepared = prepareEditable(blogId, userId, dataPermissions);
+        BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
         requireEpoch(prepared.identity(), blog.collaborationEpoch());
         requireDraftRevision(blogId, blog.draftRevision(), prepared.draft());
-        long nextVersion =
-            authoring.findLatestVersion(blogId)
-                .map(version -> version.versionNo() + 1)
-                .orElse(1L);
         return authoringWriter.saveDraftVersion(
             new BlogVersionWriteCommand(
                 prepared.identity(),
                 prepared.draft(),
                 BlogModelConvertor.command(blog),
-                prepared.publishedRevision(),
-                nextVersion,
+                prepared.revision(),
+                prepared.latestVersionNo() + 1,
                 userId,
                 LocalDateTime.now()));
     }
@@ -153,20 +151,18 @@ public class BlogServiceImpl implements BlogService {
         Integer accessMode,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
-        PreparedBlog prepared = prepareEditable(blogId, userId, dataPermissions);
-        BlogVersion selected =
-            authoring.findVersion(blogId, revisionId)
-                .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        BlogWriteState prepared = prepareWrite(blogId, revisionId, userId, dataPermissions);
+        BlogVersion selected = prepared.revision();
+        if (selected == null || !selected.id().equals(revisionId)) {
+            throw new MissException(NO_FOUND.getMsg());
+        }
         // Publishing another version can archive an unfinished working draft.
         requireNotBlank(selected.title(), "title");
         requireNotBlank(selected.description(), "description");
         requireNotBlank(selected.content(), "content");
-        BlogVersion latest =
-            authoring.findLatestVersion(blogId)
-                .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
         if (selected.firstPublishedAt() == null
             && selected.origin() == BlogRevisionOrigin.DRAFT
-            && !selected.versionNo().equals(latest.versionNo())) {
+            && selected.versionNo() != prepared.latestVersionNo()) {
             throw conflict(blogId);
         }
         BlogWorkingDraft draft = prepared.draft();
@@ -178,7 +174,7 @@ public class BlogServiceImpl implements BlogService {
                 selected,
                 draft,
                 archived,
-                latest.versionNo() + 1,
+                prepared.latestVersionNo() + 1,
                 accessMode,
                 userId,
                 LocalDateTime.now()));
@@ -197,19 +193,28 @@ public class BlogServiceImpl implements BlogService {
     @Override
     public BlogVersion findVersion(
         Long blogId, Long revisionId, Long userId, List<DataPermissionEnum> dataPermissions) {
-        prepareEditable(blogId, userId, dataPermissions);
-        return authoring.findVersion(blogId, revisionId)
-            .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        return readVersion(blogId, revisionId, userId, dataPermissions, false).selected();
     }
 
     @Override
     public BlogVersionComparison compareVersion(
         Long blogId, Long revisionId, Long userId, List<DataPermissionEnum> dataPermissions) {
-        BlogVersion current = findVersion(blogId, revisionId, userId, dataPermissions);
-        BlogVersion previous =
-            authoring.findPreviousVersion(blogId, revisionId)
-                .orElseThrow(() -> new MissException("previous revision not found"));
-        return new BlogVersionComparison(previous, current);
+        var state = readVersion(blogId, revisionId, userId, dataPermissions, true);
+        if (state.previous() == null) {
+            throw new MissException("previous revision not found");
+        }
+        return new BlogVersionComparison(state.previous(), state.selected());
+    }
+
+    private BlogVersionState readVersion(Long blogId, Long revisionId, Long userId,
+        List<DataPermissionEnum> dataPermissions, boolean includePrevious) {
+        var state = authoring.findVersionState(blogId, revisionId, includePrevious)
+            .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        accessPolicy.requireEdit(state.identity(), userId, dataPermissions);
+        if (state.selected() == null) {
+            throw new MissException(NO_FOUND.getMsg());
+        }
+        return state;
     }
 
     @Override
@@ -220,7 +225,8 @@ public class BlogServiceImpl implements BlogService {
         String keywords,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
-        prepareEditable(blogId, userId, dataPermissions);
+        var identity = authoring.findIdentity(blogId).orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        accessPolicy.requireEdit(identity, userId, dataPermissions);
         return blogSearch.searchVersions(
             blogId,
             page,
@@ -230,25 +236,21 @@ public class BlogServiceImpl implements BlogService {
             dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL));
     }
 
-    private PreparedBlog prepareEditable(
-        Long blogId, Long userId, List<DataPermissionEnum> dataPermissions) {
-        BlogIdentity identity =
-            authoring.findIdentity(blogId).orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
-        accessPolicy.requireEdit(identity, userId, dataPermissions);
-        return new PreparedBlog(
-            identity,
-            authoring.findDraft(blogId).orElse(null),
-            authoring.findPublishedVersion(blogId).orElse(null));
+    private BlogWriteState prepareWrite(
+        Long blogId, Long revisionId, Long userId, List<DataPermissionEnum> dataPermissions) {
+        var state = authoring.findWriteState(blogId, revisionId)
+            .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        accessPolicy.requireEdit(state.identity(), userId, dataPermissions);
+        return state;
     }
 
     private void changeStatus(
         Long blogId, Long userId, List<DataPermissionEnum> dataPermissions, boolean online) {
-        PreparedBlog prepared = prepareEditable(blogId, userId, dataPermissions);
-        BlogVersion published =
-            prepared.publishedRevision() == null
-                ? authoring.findPublishedVersion(blogId)
-                    .orElseThrow(() -> new MissException(NO_FOUND.getMsg()))
-                : prepared.publishedRevision();
+        BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
+        BlogVersion published = prepared.revision();
+        if (published == null) {
+            throw new MissException(NO_FOUND.getMsg());
+        }
         authoringWriter.changeStatus(
             new BlogStatusWriteCommand(
                 prepared.identity(),
@@ -367,11 +369,5 @@ public class BlogServiceImpl implements BlogService {
             deleted,
             new BlogEventContext(
                 BlogOperateEnum.REMOVE, operatorUserId));
-    }
-
-    private record PreparedBlog(
-        BlogIdentity identity,
-        BlogWorkingDraft draft,
-        BlogVersion publishedRevision) {
     }
 }

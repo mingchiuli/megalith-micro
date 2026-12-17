@@ -4,9 +4,10 @@ import java.util.List;
 import java.util.Optional;
 
 import wiki.chiu.micro.blog.application.model.BlogEditorState;
+import wiki.chiu.micro.blog.application.model.BlogExportRow;
+import wiki.chiu.micro.blog.application.model.BlogVersionState;
+import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
-import wiki.chiu.micro.blog.domain.BlogVersion;
-import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 
 public interface BlogAuthoringReader {
 
@@ -14,21 +15,9 @@ public interface BlogAuthoringReader {
 
     Optional<BlogIdentity> findIdentity(Long blogId);
 
-    List<BlogIdentity> findIdentities(List<Long> blogIds);
+    List<BlogExportRow> exportRows(List<Long> blogIds, Long userId, boolean allData);
 
-    List<BlogVersion> findVersionsByBlogIds(List<Long> blogIds);
+    Optional<BlogWriteState> findWriteState(Long blogId, Long revisionToPublish);
 
-    Optional<BlogWorkingDraft> findDraft(Long blogId);
-
-    Optional<BlogVersion> findOnlineVersion(Long blogId);
-
-    Optional<BlogVersion> findVersion(Long blogId, Long revisionId);
-
-    Optional<BlogVersion> findPreviousVersion(Long blogId, Long revisionId);
-
-    Optional<BlogVersion> findPublishedVersion(Long blogId);
-
-    Optional<BlogVersion> findLatestVersion(Long blogId);
-
-    List<BlogVersion> findVersions(Long blogId);
+    Optional<BlogVersionState> findVersionState(Long blogId, Long revisionId, boolean includePrevious);
 }

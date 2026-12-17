@@ -33,6 +33,7 @@ public final class SearchRpcConvertor {
             .createEnd(query.selection().createEnd())
             .userId(query.selection().userId())
             .allData(query.selection().allData())
+            .idsOnly(query.idsOnly())
             .draftOnly(
                 Objects.equals(
                     query.selection().status(),

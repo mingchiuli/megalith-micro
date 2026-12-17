@@ -2,8 +2,6 @@ package wiki.chiu.micro.blog.adapter.out.persistence.convertor;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftSensitiveContentEntity;
@@ -12,6 +10,7 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionSensitiveContentEntity;
 import wiki.chiu.micro.blog.application.model.BlogContentCommand;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
+import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
@@ -55,37 +54,29 @@ public final class BlogPersistenceConvertor {
             entity.getAdminRevision(), entity.getCollaborationEpoch(), entity.getHistoryGeneration());
     }
 
-    public static Blog toPublishedBlog(
-        BlogEntity entity, BlogRevisionEntity revision, List<BlogSensitiveSpan> spans) {
-        if (entity == null || revision == null) {
+    public static Blog toPublishedBlog(BlogIdentity identity, BlogVersion version) {
+        if (version == null) {
             return null;
         }
-        return new Blog(
-            entity.getId(),
-            entity.getUserId(),
-            revision.getTitle(),
-            revision.getDescription(),
-            revision.getContent(),
-            entity.getCreated(),
-            revision.getFirstPublishedAt() == null
-                ? revision.getCreatedAt()
-                : revision.getFirstPublishedAt(),
-            status(entity, revision),
-            revision.getLink(),
-            entity.getReadCount(),
-            entity.getPublicationRevision(),
-            spans);
+        return new Blog(identity.id(), identity.userId(), version.title(), version.description(),
+            version.content(), identity.created(),
+            version.firstPublishedAt() == null ? version.createdAt() : version.firstPublishedAt(),
+            status(identity, version.renderMode()), version.link(), identity.readCount(),
+            identity.publicationRevision(), version.sensitiveContent());
     }
 
     public static Integer status(BlogEntity blog, BlogRevisionEntity revision) {
         if (revision == null) {
             return BlogStatusEnum.DRAFT.getCode();
         }
-        if (blog.getOfflineAt() != null
-            || BlogAccessMode.of(blog.getAccessMode()) == BlogAccessMode.RESTRICTED) {
+        return status(toIdentity(blog), revision.getRenderMode());
+    }
+
+    private static Integer status(BlogIdentity blog, BlogRenderMode mode) {
+        if (blog.offlineAt() != null || blog.accessMode() == BlogAccessMode.RESTRICTED) {
             return BlogStatusEnum.HIDE.getCode();
         }
-        return revision.getRenderMode().getCode() == BlogStatusEnum.SENSITIVE_FILTER.getCode()
+        return mode.getCode() == BlogStatusEnum.SENSITIVE_FILTER.getCode()
             ? BlogStatusEnum.SENSITIVE_FILTER.getCode()
             : BlogStatusEnum.NORMAL.getCode();
     }
@@ -134,17 +125,6 @@ public final class BlogPersistenceConvertor {
     public static BlogSensitiveSpan toSpan(BlogDraftSensitiveContentEntity entity) {
         return new BlogSensitiveSpan(
             entity.getStartIndex(), entity.getEndIndex(), entity.getType());
-    }
-
-    public static List<BlogVersion> toVersions(
-        List<BlogRevisionEntity> entities,
-        List<BlogRevisionSensitiveContentEntity> sensitive) {
-        Map<Long, List<BlogSensitiveSpan>> spansByRevision = sensitive.stream()
-            .collect(Collectors.groupingBy(BlogRevisionSensitiveContentEntity::getRevisionId,
-                Collectors.mapping(BlogPersistenceConvertor::toSpan, Collectors.toList())));
-        return entities.stream()
-            .map(entity -> toVersion(entity, spansByRevision.getOrDefault(entity.getId(), List.of())))
-            .toList();
     }
 
     public static BlogSnapshot snapshot(
@@ -224,21 +204,6 @@ public final class BlogPersistenceConvertor {
             revision.getCreatedBy(),
             revision.getCreatedAt(),
             spans, historyGeneration);
-    }
-
-    public static Blog draftProjection(BlogEntity blog, BlogDraftEntity draft) {
-        return new Blog(
-            blog.getId(),
-            blog.getUserId(),
-            draft.getTitle(),
-            draft.getDescription(),
-            draft.getContent(),
-            blog.getCreated(),
-            draft.getUpdatedAt(),
-            BlogStatusEnum.DRAFT.getCode(),
-            draft.getLink(),
-            blog.getReadCount(),
-            blog.getAdminRevision());
     }
 
     public static BlogWorkingDraft draftResult(
@@ -600,20 +565,16 @@ public final class BlogPersistenceConvertor {
             revisionSnapshot(revision, blog.sensitiveContent(), identity.historyGeneration()));
     }
 
-    public static BlogDeletionTarget toDeletionTarget(
-        BlogEntity entity, BlogRevisionEntity revision, BlogDraftEntity draft, List<BlogSensitiveSpan> spans) {
-        Blog blog;
-        if (revision != null) {
-            blog = toPublishedBlog(entity, revision, spans);
-        } else if (draft != null) {
-            blog = draftProjection(entity, draft);
-        } else {
-            blog = new Blog(
-                entity.getId(), entity.getUserId(), "", "", "", entity.getCreated(),
-                entity.getCreated(), BlogStatusEnum.DRAFT.getCode(), "", entity.getReadCount(),
-                entity.getAdminRevision());
+    public static BlogDeletionTarget toDeletionTarget(BlogEditorState state) {
+        var identity = state.identity();
+        var blog = state.published();
+        if (blog == null) {
+            var draft = state.draft();
+            blog = new Blog(identity.id(), identity.userId(), draft == null ? "" : draft.title(),
+                draft == null ? "" : draft.description(), draft == null ? "" : draft.content(), identity.created(),
+                draft == null ? identity.created() : draft.updatedAt(), BlogStatusEnum.DRAFT.getCode(),
+                draft == null ? "" : draft.link(), identity.readCount(), identity.adminRevision());
         }
-        BlogIdentity identity = toIdentity(entity);
         return new BlogDeletionTarget(
             blog,
             new BlogIdentity(

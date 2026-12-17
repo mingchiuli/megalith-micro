@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Optional;
 
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
-import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
 import wiki.chiu.micro.common.model.BlogRevisionSnapshot;
 import wiki.chiu.micro.common.model.BlogSnapshot;
@@ -22,12 +22,11 @@ public interface BlogQueryStore {
 
     List<BlogRevisionSnapshot> findRevisionSnapshotsAfter(long afterRevisionId, int limit);
 
-    Optional<Blog> findById(Long blogId);
+    Optional<BlogOwnership> publishedOwner(Long blogId);
 
     List<BlogDeletionTarget> findDeletionTargetsByIds(List<Long> blogIds);
 
     List<BlogDeletionTarget> findDeletionTargetsByUserIds(List<Long> userIds);
 
     long count();
-
 }

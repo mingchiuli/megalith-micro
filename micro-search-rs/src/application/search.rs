@@ -67,11 +67,46 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         } else {
             ["publishedTitle", "publishedDescription", "publishedContent"]
         };
-        let params = json!({
+        let mut params = json!({
             "q": q.keywords.unwrap_or_default(), "page": q.page, "hitsPerPage": q.page_size,
             "filter": filters, "attributesToSearchOn": fields, "sort": ["createdMillis:desc", "id:asc"]
         });
+        params["attributesToRetrieve"] = if q.ids_only {
+            json!(["id"])
+        } else {
+            let prefix = if draft { "draft" } else { "published" };
+            json!([
+                "id",
+                "userId",
+                "publishedRevisionId",
+                "publicationRevision",
+                "adminRevision",
+                "readCount",
+                "created",
+                "status",
+                "accessMode",
+                "renderMode",
+                "hasDraft",
+                "draftNewer",
+                "draftRevision",
+                "basePublishedRevisionId",
+                "draftUpdatedAt",
+                "publishedAt",
+                fields[0],
+                fields[1],
+                fields[2],
+                format!("{prefix}Link")
+            ])
+        };
         let (hits, total) = self.query(IndexKind::Admin, params).await?;
+        if q.ids_only {
+            return Ok(SearchPage {
+                total,
+                current_page: q.page,
+                size: q.page_size,
+                content: hits,
+            });
+        }
         let mut content = hits
             .iter()
             .map(|doc| domain::admin_read(doc, draft))
@@ -83,15 +118,8 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             .filter_map(|doc| doc["id"].as_i64())
             .collect();
         if !ids.is_empty() {
-            let counts = match self
-                .engine
-                .read_counts(self.cfg.index_uid(IndexKind::Public), &ids)
-                .await
-            {
-                Ok(rows) => rows
-                    .into_iter()
-                    .filter_map(|row| Some((row["id"].as_i64()?, row["readCount"].as_i64()?)))
-                    .collect::<HashMap<_, _>>(),
+            let counts = match self.page_counts(&ids).await {
+                Ok(counts) => counts,
                 Err(error) => {
                     tracing::warn!(%error, "public read counts unavailable; using database fallback");
                     HashMap::new()
@@ -110,10 +138,55 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             content,
         })
     }
+    async fn page_counts(&self, ids: &[i64]) -> Result<HashMap<i64, i64>> {
+        let index = self.cfg.index_uid(IndexKind::Public);
+        self.store
+            .locked(self.public_lock(), true, async {
+                let key = format!(
+                    "megalith:search:{index}:counts:{}",
+                    self.public_epoch(index).await?
+                );
+                let values = self.store.cached_counts(&key, ids).await?;
+                let mut counts = HashMap::new();
+                let mut missing = Vec::new();
+                for (&id, value) in ids.iter().zip(values) {
+                    if let Some(value) = value {
+                        counts.insert(id, value);
+                    } else {
+                        missing.push(id);
+                    }
+                }
+                if !missing.is_empty() {
+                    let fresh: Vec<_> = self
+                        .engine
+                        .read_counts(index, &missing)
+                        .await?
+                        .iter()
+                        .filter_map(|row| Some((row["id"].as_i64()?, row["readCount"].as_i64()?)))
+                        .collect();
+                    self.store
+                        .cache_counts(&key, &fresh, self.cfg.snapshot_ttl)
+                        .await?;
+                    counts.extend(fresh);
+                }
+                Ok(counts)
+            })
+            .await
+    }
+
     pub async fn revisions(&self, q: RevisionQuery) -> Result<SearchPage> {
         let article = self
             .engine
-            .doc(self.cfg.index_uid(IndexKind::Admin), q.blog_id)
+            .doc(
+                self.cfg.index_uid(IndexKind::Admin),
+                q.blog_id,
+                &[
+                    "publishedRevisionId",
+                    "historyGeneration",
+                    "deleted",
+                    "userId",
+                ],
+            )
             .await?;
         if article.is_null()
             || article["deleted"] == true
@@ -134,7 +207,9 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         ];
         let params = json!({
             "q": q.keywords.unwrap_or_default(), "page": q.page, "hitsPerPage": q.page_size,
-            "filter": filters, "sort": ["versionNo:desc"]
+            "filter": filters, "sort": ["versionNo:desc"],
+            "attributesToRetrieve": ["id","blogId","versionNo","origin","baseRevisionId","title",
+                "firstPublishedAt","createdBy","createdAt"]
         });
         let (hits, total) = self.query(IndexKind::Revision, params).await?;
         let content = hits

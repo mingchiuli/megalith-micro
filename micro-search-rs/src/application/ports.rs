@@ -7,10 +7,9 @@ use uuid::Uuid;
 pub(crate) trait SearchIndexes: IndexWriter {
     async fn ready(&self) -> bool;
     async fn search(&self, index: &str, query: Value) -> Result<Value>;
-    async fn doc(&self, index: &str, id: i64) -> Result<Value>;
+    async fn doc(&self, index: &str, id: i64, fields: &[&str]) -> Result<Value>;
     async fn read_counts(&self, index: &str, ids: &[i64]) -> Result<Vec<Value>>;
     async fn update_read_counts(&self, index: &str, updates: Vec<Value>) -> Result<()>;
-    async fn generation(&self, index: &str) -> Result<String>;
     async fn recommendation_candidates(&self, index: &str) -> Result<Vec<Value>>;
     async fn drain(&self, index: &str) -> Result<()>;
     async fn delete_history(&self, index: &str, id: i64, generation: i64) -> Result<()>;
@@ -35,6 +34,11 @@ pub(crate) trait SearchState: Send + Sync {
         ttl: Duration,
     ) -> Result<Option<Vec<Value>>>;
     async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>>;
+    async fn invalidate_public(&self, index: &str) -> Result<()>;
+    async fn public_epoch(&self, index: &str) -> Result<Option<Uuid>>;
+    async fn start_public_epoch(&self, index: &str) -> Result<Uuid>;
+    async fn cached_counts(&self, key: &str, ids: &[i64]) -> Result<Vec<Option<i64>>>;
+    async fn cache_counts(&self, key: &str, counts: &[(i64, i64)], ttl: Duration) -> Result<()>;
     async fn save_snapshot(
         &self,
         index: &str,

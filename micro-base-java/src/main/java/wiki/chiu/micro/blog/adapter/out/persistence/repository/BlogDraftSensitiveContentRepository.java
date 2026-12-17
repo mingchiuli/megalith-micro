@@ -14,8 +14,6 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftSensitiveCon
 public interface BlogDraftSensitiveContentRepository
     extends JpaRepository<@NonNull BlogDraftSensitiveContentEntity, @NonNull Long> {
 
-    List<BlogDraftSensitiveContentEntity> findByBlogId(Long blogId);
-
     List<BlogDraftSensitiveContentEntity> findByBlogIdIn(Collection<Long> blogIds);
 
     @Modifying

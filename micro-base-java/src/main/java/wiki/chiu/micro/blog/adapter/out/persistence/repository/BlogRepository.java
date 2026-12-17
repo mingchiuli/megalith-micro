@@ -2,6 +2,7 @@ package wiki.chiu.micro.blog.adapter.out.persistence.repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import org.jspecify.annotations.NonNull;
 import org.springframework.data.domain.Pageable;
@@ -11,9 +12,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
 
 public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonNull Long> {
+
+    @Query("""
+        SELECT new wiki.chiu.micro.blog.application.model.BlogOwnership(
+            (SELECT b.userId FROM BlogEntity b WHERE b.id = :id), r.link)
+        FROM BlogRevisionEntity r
+        WHERE r.blogId = :id AND r.id = (SELECT b.publishedRevisionId FROM BlogEntity b WHERE b.id = :id)
+        """)
+    Optional<BlogOwnership> publishedOwner(@Param("id") Long id);
 
     @Query("""
         SELECT new wiki.chiu.micro.blog.application.model.BlogReadCount(b.id, COALESCE(b.readCount, 0L))
@@ -106,8 +116,6 @@ public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonN
         @Param("id") Long id,
         @Param("publicationRevision") Long publicationRevision,
         @Param("adminRevision") Long adminRevision, @Param("collaborationEpoch") String collaborationEpoch);
-
-    List<BlogEntity> findByUserIdIn(List<Long> userIds);
 
     long countByPublishedRevisionIdIsNotNull();
 

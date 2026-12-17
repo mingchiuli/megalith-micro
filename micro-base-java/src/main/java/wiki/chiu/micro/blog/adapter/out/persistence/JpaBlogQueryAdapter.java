@@ -20,9 +20,9 @@ import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
+import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
-import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
 import wiki.chiu.micro.common.model.BlogRevisionSnapshot;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
@@ -36,13 +36,16 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
     private final BlogDraftRepository drafts;
     private final BlogDraftSensitiveContentRepository draftSensitive;
     private final BlogRevisionSensitiveContentRepository revisionSensitive;
+    private final BlogSnapshotQuery snapshots;
 
     public JpaBlogQueryAdapter(
         BlogRepository blogs,
         BlogRevisionRepository revisions,
         BlogDraftRepository drafts,
         BlogDraftSensitiveContentRepository draftSensitive,
-        BlogRevisionSensitiveContentRepository revisionSensitive) {
+        BlogRevisionSensitiveContentRepository revisionSensitive,
+        BlogSnapshotQuery snapshots) {
+        this.snapshots = snapshots;
         this.blogs = blogs;
         this.revisions = revisions;
         this.drafts = drafts;
@@ -190,18 +193,18 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
     }
 
     @Override
-    public Optional<Blog> findById(Long blogId) {
-        return blogs.findById(blogId).flatMap(this::published);
+    public Optional<BlogOwnership> publishedOwner(Long blogId) {
+        return blogs.publishedOwner(blogId);
     }
 
     @Override
     public List<BlogDeletionTarget> findDeletionTargetsByIds(List<Long> blogIds) {
-        return blogIds.isEmpty() ? List.of() : deletionTargets(blogs.findAllById(blogIds));
+        return deletionTargets(blogIds, false);
     }
 
     @Override
     public List<BlogDeletionTarget> findDeletionTargetsByUserIds(List<Long> userIds) {
-        return userIds.isEmpty() ? List.of() : deletionTargets(blogs.findByUserIdIn(userIds));
+        return deletionTargets(userIds, true);
     }
 
     @Override
@@ -209,65 +212,12 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
         return blogs.countByPublishedRevisionIdIsNotNull();
     }
 
-    private Optional<Blog> published(BlogEntity blog) {
-        if (blog.getPublishedRevisionId() == null) {
-            return Optional.empty();
-        }
-        return revisions.findById(blog.getPublishedRevisionId())
-            .map(
-                revision ->
-                    BlogPersistenceConvertor.toPublishedBlog(
-                        blog, revision, spans(revision.getId())));
-    }
-
-    private List<BlogDeletionTarget> deletionTargets(List<BlogEntity> entities) {
-        if (entities.isEmpty()) {
+    private List<BlogDeletionTarget> deletionTargets(List<Long> ids, boolean byOwner) {
+        if (ids.isEmpty()) {
             return List.of();
         }
-        List<Long> revisionIds =
-            entities.stream()
-                .map(BlogEntity::getPublishedRevisionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, BlogRevisionEntity> revisionsById =
-            revisionIds.isEmpty()
-                ? Map.of()
-                : revisions.findAllById(revisionIds).stream()
-                    .collect(Collectors.toMap(BlogRevisionEntity::getId, Function.identity()));
-        Map<Long, List<BlogSensitiveSpan>> spansByRevision =
-            revisionIds.isEmpty()
-                ? Map.of()
-                : revisionSensitive.findByRevisionIdIn(revisionIds).stream()
-                    .collect(Collectors.groupingBy(
-                        span -> span.getRevisionId(),
-                        Collectors.mapping(BlogPersistenceConvertor::toSpan, Collectors.toList())));
-        List<Long> draftIds =
-            entities.stream()
-                .filter(blog -> blog.getPublishedRevisionId() == null
-                    || !revisionsById.containsKey(blog.getPublishedRevisionId()))
-                .map(BlogEntity::getId)
-                .toList();
-        Map<Long, BlogDraftEntity> draftsByBlog =
-            draftIds.isEmpty()
-                ? Map.of()
-                : drafts.findByBlogIdIn(draftIds).stream()
-                    .collect(Collectors.toMap(BlogDraftEntity::getBlogId, Function.identity()));
-        return entities.stream()
-            .map(entity -> {
-                BlogRevisionEntity revision = entity.getPublishedRevisionId() == null
-                    ? null : revisionsById.get(entity.getPublishedRevisionId());
-                BlogDraftEntity draft = draftsByBlog.get(entity.getId());
-                return BlogPersistenceConvertor.toDeletionTarget(
-                    entity, revision, draft,
-                    revision == null ? List.of() : spansByRevision.getOrDefault(revision.getId(), List.of()));
-            })
-            .toList();
-    }
-
-    private List<BlogSensitiveSpan> spans(Long revisionId) {
-        return revisionSensitive.findByRevisionId(revisionId).stream()
-            .map(BlogPersistenceConvertor::toSpan)
+        return snapshots.deletion(ids, byOwner).stream()
+            .map(row -> BlogPersistenceConvertor.toDeletionTarget(row.editorState()))
             .toList();
     }
 }

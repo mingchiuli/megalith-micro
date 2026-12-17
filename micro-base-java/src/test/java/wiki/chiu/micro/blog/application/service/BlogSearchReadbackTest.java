@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import wiki.chiu.micro.blog.application.model.BlogDownloadQuery;
 import wiki.chiu.micro.blog.application.model.BlogExportPage;
+import wiki.chiu.micro.blog.application.model.BlogExportRow;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogQuery;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
@@ -86,9 +87,9 @@ class BlogSearchReadbackTest {
     @Test
     void exportUsesEsAndDoesNotIncludeRowsOutsideTheCurrentUserScope() {
         when(search.searchAdmin(any())).thenReturn(adminPage(3L, 2L, 1L, 99L));
-        when(authoring.findIdentities(List.of(3L, 2L, 1L, 99L)))
-            .thenReturn(List.of(identity(1L, 42L), identity(2L, 7L), identity(3L, 42L)));
-        when(authoring.findVersionsByBlogIds(List.of(3L, 1L))).thenReturn(List.of());
+        when(authoring.exportRows(List.of(3L, 2L, 1L, 99L), 42L, false))
+            .thenReturn(List.of(new BlogExportRow(identity(1L, 42L), List.of()),
+                new BlogExportRow(identity(2L, 7L), List.of()), new BlogExportRow(identity(3L, 42L), List.of())));
 
         List<BlogExportPage> pages =
             new BlogExportServiceImpl(search, authoring)
@@ -100,9 +101,8 @@ class BlogSearchReadbackTest {
             .extracting(row -> row.blog().id())
             .containsExactly(3L, 1L);
         assertThat(pages.getFirst().revisions()).isEmpty();
-        verify(authoring).findVersionsByBlogIds(List.of(3L, 1L));
+        verify(authoring).exportRows(List.of(3L, 2L, 1L, 99L), 42L, false);
         verify(authoring, never()).findIdentity(any());
-        verify(authoring, never()).findVersions(any());
     }
 
     private Page<BlogListItem> adminPage(Long... ids) {

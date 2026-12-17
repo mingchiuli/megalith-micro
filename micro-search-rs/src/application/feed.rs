@@ -95,47 +95,31 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         {
             return page(rows, size, c.snapshot, c.offset, false);
         }
-        loop {
-            let generation = self
-                .store
-                .locked(self.public_lock(), true, self.engine.generation(index))
-                .await?;
-            let key = format!("megalith:search:{index}:cards:{generation}");
-            if let Some(reply) = self.cached_first_page(index, &key, size, restart).await? {
-                return Ok(reply);
-            }
-            let reply = self
-                .store
-                .locked(format!("{key}:build"), false, async {
-                    if let Some(reply) = self.cached_first_page(index, &key, size, restart).await? {
-                        return Ok(Some(reply));
-                    }
-                    let candidates = self
-                        .store
-                        .locked(self.public_lock(), true, async {
-                            if self.engine.generation(index).await? != generation {
-                                return Ok(None);
-                            }
-                            Ok(Some(self.engine.recommendation_candidates(index).await?))
-                        })
-                        .await?;
-                    let Some(rows) = candidates else {
-                        return Ok(None);
-                    };
-                    let rows = tokio::task::spawn_blocking(move || {
-                        domain::rank_recommendations(rows, Timestamp::now().as_millisecond())
-                    })
-                    .await??;
-                    let id = self
-                        .store
-                        .save_snapshot(index, &key, &rows, self.cfg.snapshot_ttl)
-                        .await?;
-                    Ok(Some(page(rows, size, id, 0, restart)?))
-                })
-                .await?;
-            if let Some(reply) = reply {
-                return Ok(reply);
-            }
+        let key_for = |epoch| format!("megalith:search:{index}:cards:{epoch}");
+        if let Some(epoch) = self.store.public_epoch(index).await?
+            && let Some(reply) = self
+                .cached_first_page(index, &key_for(epoch), size, restart)
+                .await?
+        {
+            return Ok(reply);
         }
+        self.store
+            .locked(self.public_lock(), true, async {
+                let key = key_for(self.public_epoch(index).await?);
+                if let Some(reply) = self.cached_first_page(index, &key, size, restart).await? {
+                    return Ok(reply);
+                }
+                let rows = self.engine.recommendation_candidates(index).await?;
+                let rows = tokio::task::spawn_blocking(move || {
+                    domain::rank_recommendations(rows, Timestamp::now().as_millisecond())
+                })
+                .await??;
+                let id = self
+                    .store
+                    .save_snapshot(index, &key, &rows, self.cfg.snapshot_ttl)
+                    .await?;
+                page(rows, size, id, 0, restart)
+            })
+            .await
     }
 }

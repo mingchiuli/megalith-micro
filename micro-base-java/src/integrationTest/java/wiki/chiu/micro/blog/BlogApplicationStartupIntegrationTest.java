@@ -204,7 +204,7 @@ class BlogApplicationStartupIntegrationTest {
         assertThat(json.readTree(downstream.content.get()).get("content").asString()).isEmpty();
         assertThat(downstream.traceparent.get()).isNotBlank();
         assertThat(json.readTree(downstream.ticket.get()).get("roomId").asString()).isEqualTo(ticket.get("roomId").asString());
-        assertThat(get(base + "/inner/blog/" + blogId + "/publication").statusCode()).isEqualTo(404);
+        assertThat(get(base + "/inner/blog/" + blogId + "/detail").statusCode()).isEqualTo(404);
         verifyDraftRoundTrip(base, principal, blogId, epoch);
         verifySearchAndDownload(base, principal, downstream);
         verifyRecycleRoundTrip(base, principal, blogId);
@@ -260,6 +260,7 @@ class BlogApplicationStartupIntegrationTest {
             .contains("attachment; filename=blogs.sql");
         var export = json.readTree(downstream.search.get());
         assertThat(export.get("keywords").asString()).isEqualTo("export");
+        assertThat(export.get("idsOnly").asBoolean()).isTrue();
         assertThat(export.get("status").asInt()).isEqualTo(2);
     }
 
@@ -315,11 +316,13 @@ class BlogApplicationStartupIntegrationTest {
 
         var published = postJson(article + "/publish", principal, Map.of("revisionId", versionId));
         assertThat(published.statusCode()).as(published.body()).isEqualTo(200);
-        String publication = base + "/inner/blog/" + blogId + "/publication";
+        var token = postJson(base + "/sys/blog/lock/" + blogId, principal, Map.of());
+        assertThat(token.statusCode()).as(token.body()).isEqualTo(200);
         String detail = base + "/inner/blog/" + blogId + "/detail";
         var fresh = get(detail);
         assertThat(fresh.statusCode()).as(fresh.body()).isEqualTo(200);
         var snapshot = json.readTree(fresh.body()).get("data");
+        assertThat(snapshot.get("publication").get("revisionId").asLong()).isEqualTo(versionId);
         assertThat(snapshot.get("nickname").asString()).isEqualTo("writer");
         assertThat(snapshot.get("avatar").asString()).isEqualTo("image");
         assertThat(snapshot.get("body").get("content").asString()).isEqualTo(markdown);
@@ -328,21 +331,12 @@ class BlogApplicationStartupIntegrationTest {
         assertThat(same.path("body").isNull() || same.path("body").isMissingNode()).isTrue();
         var stale = get(detail + "?knownRevisionId=" + (versionId + 1));
         assertThat(json.readTree(stale.body()).get("data")).isEqualTo(snapshot);
-        var metadata = get(publication);
-        assertThat(metadata.statusCode()).as(metadata.body()).isEqualTo(200);
-        assertThat(json.readTree(metadata.body()).get("data").get("revisionId").asLong()).isEqualTo(versionId);
-        String contentUrl = publication + "/" + versionId + "/content";
-        var content = get(contentUrl);
-        assertThat(content.statusCode()).as(content.body()).isEqualTo(200);
-        assertThat(json.readTree(content.body()).get("data").get("content").asString()).isEqualTo(markdown);
-        assertThat(get(publication + "/" + (versionId + 1) + "/content").statusCode()).isEqualTo(409);
 
         assertThat(postJson(article + "/offline", principal, Map.of()).statusCode()).isEqualTo(200);
-        assertThat(get(publication).statusCode()).isEqualTo(404);
-        assertThat(get(contentUrl).statusCode()).isEqualTo(404);
+        assertThat(get(detail).statusCode()).isEqualTo(404);
         assertThat(get(detail + "?knownRevisionId=" + versionId).statusCode()).isEqualTo(404);
         assertThat(postJson(article + "/online", principal, Map.of()).statusCode()).isEqualTo(200);
-        assertThat(get(contentUrl).statusCode()).isEqualTo(200);
+        assertThat(get(detail).statusCode()).isEqualTo(200);
     }
 
     private HttpResponse<String> get(String url) throws Exception {
@@ -377,8 +371,8 @@ class BlogApplicationStartupIntegrationTest {
             .POST(HttpRequest.BodyPublishers.ofString("[" + blogId + "]"))
             .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(deletion.statusCode()).as(deletion.body()).isEqualTo(200);
-        String publication = base + "/inner/blog/" + blogId + "/publication";
-        assertThat(get(publication).statusCode()).isEqualTo(404);
+        String detail = base + "/inner/blog/" + blogId + "/detail";
+        assertThat(get(detail).statusCode()).isEqualTo(404);
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (System.nanoTime() < deadline) {
             var response = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/deleted?currentPage=1&size=100"))
@@ -392,7 +386,7 @@ class BlogApplicationStartupIntegrationTest {
                     String recoveryId = rows.get(index).get("recoveryId").asString();
                     assertThat(postJson(base + "/sys/blog/recover/" + recoveryId, principal, Map.of()).statusCode())
                         .isEqualTo(200);
-                    assertThat(get(publication).statusCode()).isEqualTo(200);
+                    assertThat(get(detail).statusCode()).isEqualTo(200);
                     return;
                 }
             }

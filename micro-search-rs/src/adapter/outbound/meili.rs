@@ -116,14 +116,14 @@ impl SearchIndexes for Meili {
         )
         .await
     }
-    async fn doc(&self, index: &str, id: i64) -> Result<Value> {
+    async fn doc(&self, index: &str, id: i64, fields: &[&str]) -> Result<Value> {
+        let mut path = format!("/indexes/{index}/documents/{id}");
+        if !fields.is_empty() {
+            path.push_str("?fields=");
+            path.push_str(&fields.join(","));
+        }
         Ok(self
-            .send(
-                Method::GET,
-                &format!("/indexes/{index}/documents/{id}"),
-                None,
-                Some("document_not_found"),
-            )
+            .send(Method::GET, &path, None, Some("document_not_found"))
             .await?
             .unwrap_or(Value::Null))
     }
@@ -134,14 +134,6 @@ impl SearchIndexes for Meili {
             .collect();
         tracing::info!(?stages, "submitting index swap");
         self.task(Method::POST, "/swap-indexes", swaps.into()).await
-    }
-
-    async fn generation(&self, index: &str) -> Result<String> {
-        self.drain(index).await?;
-        Ok(self.get(&format!("/indexes/{index}")).await?["updatedAt"]
-            .as_str()
-            .context("missing index generation")?
-            .to_owned())
     }
 
     async fn recommendation_candidates(&self, index: &str) -> Result<Vec<Value>> {
@@ -158,7 +150,7 @@ impl SearchIndexes for Meili {
                 .await?;
             let docs = crate::domain::rows(&batch["results"])?;
             rows.extend_from_slice(docs);
-            if docs.len() < 256 {
+            if docs.len() < 256 || batch["total"].as_u64() == Some(rows.len() as u64) {
                 return Ok(rows);
             }
         }

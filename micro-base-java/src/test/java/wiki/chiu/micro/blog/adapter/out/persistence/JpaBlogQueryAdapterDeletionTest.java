@@ -9,13 +9,15 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
-import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor.Snapshot;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
+import wiki.chiu.micro.blog.domain.BlogIdentity;
+import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
+import wiki.chiu.micro.common.enums.BlogAccessMode;
 import wiki.chiu.micro.common.enums.BlogRenderMode;
 
 class JpaBlogQueryAdapterDeletionTest {
@@ -25,21 +27,21 @@ class JpaBlogQueryAdapterDeletionTest {
     private final BlogDraftRepository drafts = mock(BlogDraftRepository.class);
     private final BlogRevisionSensitiveContentRepository sensitive =
         mock(BlogRevisionSensitiveContentRepository.class);
+    private final BlogSnapshotQuery snapshots = mock(BlogSnapshotQuery.class);
     private final JpaBlogQueryAdapter adapter =
         new JpaBlogQueryAdapter(
             blogs,
             revisions,
             drafts,
             mock(BlogDraftSensitiveContentRepository.class),
-            sensitive);
+            sensitive, snapshots);
 
     @Test
     void deletionTargetsIncludeDraftOnlyBlogsAndBothRevisionCounters() {
         LocalDateTime created = LocalDateTime.of(2026, 10, 20, 10, 0);
-        BlogEntity blog =
-            new BlogEntity(7L, 42L, created, 0L, null, null, null, 0, 0L, 5L);
-        BlogDraftEntity draft =
-            new BlogDraftEntity(
+        var blog = new BlogIdentity(7L, 42L, created, 0L, null, null, null, BlogAccessMode.PUBLIC, 0L, 5L, "epoch");
+        var draft =
+            new BlogWorkingDraft(
                 1L,
                 7L,
                 2L,
@@ -50,9 +52,8 @@ class JpaBlogQueryAdapterDeletionTest {
                 "https://cdn.example/7.png",
                 BlogRenderMode.NORMAL,
                 42L,
-                created.plusHours(1));
-        when(blogs.findAllById(List.of(7L))).thenReturn(List.of(blog));
-        when(drafts.findByBlogIdIn(List.of(7L))).thenReturn(List.of(draft));
+                created.plusHours(1), List.of());
+        when(snapshots.deletion(List.of(7L), false)).thenReturn(List.of(new Snapshot(blog, draft, List.of(), 0)));
 
         var target = adapter.findDeletionTargetsByIds(List.of(7L)).getFirst();
 

@@ -51,17 +51,15 @@ public class BlogAccessPolicy {
         }
     }
 
-    public void requireEdit(Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
-        if (!canEdit(blog, userId, dataPermissions)) {
+    public void requireOwnerOrEditor(Long owner, Long userId, List<DataPermissionEnum> dataPermissions) {
+        if (!canEdit(owner, userId, dataPermissions)) {
             throw new MissException(EDIT_NO_AUTH.getMsg());
         }
     }
 
     public void requireEdit(
         BlogIdentity identity, Long userId, List<DataPermissionEnum> dataPermissions) {
-        if (!canEdit(identity, userId, dataPermissions)) {
-            throw new MissException(EDIT_NO_AUTH.getMsg());
-        }
+        requireOwnerOrEditor(identity.userId(), userId, dataPermissions);
     }
 
     public void requireAuthenticated(Long userId) {
