@@ -7,9 +7,12 @@ import java.time.LocalDateTime;
 
 import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.exception.MissException;
+import wiki.chiu.micro.user.application.model.AuthorizationSnapshot;
+import wiki.chiu.micro.user.application.model.LoginSnapshot;
 import wiki.chiu.micro.user.application.model.UserAccess;
 import wiki.chiu.micro.user.application.port.in.UserIdentityService;
 import wiki.chiu.micro.user.application.port.out.AuthorizationReader;
+import wiki.chiu.micro.user.application.port.out.SessionReader;
 import wiki.chiu.micro.user.application.port.out.UserIdentityWriter;
 import wiki.chiu.micro.user.application.port.out.UserReader;
 import wiki.chiu.micro.user.domain.User;
@@ -19,17 +22,30 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     private final UserReader users;
     private final UserIdentityWriter identityWrapper;
     private final AuthorizationReader authorizationQueries;
+    private final SessionReader sessions;
     private final int unlockBatchSize;
 
     public UserIdentityServiceImpl(
         UserReader users,
         UserIdentityWriter identityWrapper,
         AuthorizationReader authorizationQueries,
+        SessionReader sessions,
         int unlockBatchSize) {
+        this.sessions = sessions;
         this.users = users;
         this.identityWrapper = identityWrapper;
         this.authorizationQueries = authorizationQueries;
         this.unlockBatchSize = unlockBatchSize;
+    }
+
+    @Override
+    public LoginSnapshot loginSnapshot(String login) {
+        return sessions.login(login).orElseThrow(() -> new MissException(USER_MISS.getMsg()));
+    }
+
+    @Override
+    public AuthorizationSnapshot authorization(Long userId) {
+        return sessions.authorization(userId);
     }
 
     @Override

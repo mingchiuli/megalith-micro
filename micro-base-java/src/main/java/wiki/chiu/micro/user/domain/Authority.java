@@ -23,16 +23,4 @@ public record Authority(
         return new Authority(
             null, null, null, null, null, null, null, null, null, null, null);
     }
-
-    public Authority withId(Long newId) {
-        return new Authority(
-            newId, code, remark, protocol, methodType, routePattern, serviceId,
-            created, updated, type, status);
-    }
-
-    public Authority withCreated(LocalDateTime newCreated) {
-        return new Authority(
-            id, code, remark, protocol, methodType, routePattern, serviceId,
-            newCreated, updated, type, status);
-    }
 }

@@ -22,10 +22,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.user.adapter.out.persistence.RoleDataPermissionWrapper;
-import wiki.chiu.micro.user.application.port.out.RoleDataPermissionReader;
+import wiki.chiu.micro.user.application.model.RoleView;
+import wiki.chiu.micro.user.application.port.out.AccountViewReader;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
-import wiki.chiu.micro.user.domain.RoleDataPermission;
 import wiki.chiu.micro.user.domain.Role;
+import wiki.chiu.micro.user.domain.RoleDataPermission;
 
 @ExtendWith(MockitoExtension.class)
 class RoleDataPermissionServiceImplTest {
@@ -33,7 +34,7 @@ class RoleDataPermissionServiceImplTest {
     @Mock
     private RoleReader roles;
     @Mock
-    private RoleDataPermissionReader dataPermissions;
+    private AccountViewReader views;
     @Mock
     private RoleDataPermissionWrapper wrapper;
     @InjectMocks
@@ -41,13 +42,8 @@ class RoleDataPermissionServiceImplTest {
 
     @Test
     void returnsDistinctSortedPermissions() {
-        when(roles.findById(7L)).thenReturn(Optional.of(new Role(7L, null, null, null, null, null, null)));
-        when(dataPermissions.findByRoleId(7L))
-            .thenReturn(
-                List.of(
-                    permission(7L, DataPermissionEnum.BLOG_EDIT_ALL),
-                    permission(7L, DataPermissionEnum.BLOG_VIEW_ALL),
-                    permission(7L, DataPermissionEnum.BLOG_EDIT_ALL)));
+        when(views.role(7L)).thenReturn(Optional.of(new RoleView(Role.blank(), List.of(
+            DataPermissionEnum.BLOG_EDIT_ALL, DataPermissionEnum.BLOG_VIEW_ALL, DataPermissionEnum.BLOG_EDIT_ALL))));
 
         assertEquals(
             List.of(DataPermissionEnum.BLOG_VIEW_ALL, DataPermissionEnum.BLOG_EDIT_ALL),
@@ -84,9 +80,5 @@ class RoleDataPermissionServiceImplTest {
         verify(wrapper, never())
             .saveDataPermissions(
                 anyLong(), anyList());
-    }
-
-    private RoleDataPermission permission(Long roleId, DataPermissionEnum dataPermission) {
-        return new RoleDataPermission(null, roleId, dataPermission, null, null);
     }
 }

@@ -3,7 +3,6 @@ package wiki.chiu.micro.user.application.service;
 import java.util.List;
 
 import wiki.chiu.micro.user.application.model.AuthorityDraft;
-import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuDraft;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;
@@ -79,11 +78,6 @@ public final class UserModelConvertor {
         List<String> roles) {
         return new UserDraft(
             existingId, request.username(), request.nickname(), request.avatar(), request.password(), request.email(), request.phone(), status, roles);
-    }
-
-    public static MenuAuthorityView toView(Authority authority, List<Long> ids) {
-        return new MenuAuthorityView(
-            authority.id(), authority.code(), ids.contains(authority.id()));
     }
 
     public static List<MenuSelection> toSelections(

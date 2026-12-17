@@ -1,8 +1,10 @@
 package wiki.chiu.micro.user.application.port.out;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import wiki.chiu.micro.user.application.model.MenuExport;
 import wiki.chiu.micro.user.domain.Menu;
 
 public interface MenuReader {
@@ -11,11 +13,15 @@ public interface MenuReader {
 
     List<Menu> findAll();
 
-    List<Menu> findAllById(Iterable<Long> ids);
-
     List<Menu> findAllByOrderByOrderNumDesc();
 
-    List<Menu> findByParentId(Long parentId);
+    List<Menu> navigation(String role);
+
+    Map<String, List<Menu>> navigationByRole();
+
+    MenuExport export();
+
+    MenuExport assignments(Long roleId);
 
     boolean existsByParentId(Long parentId);
 }

@@ -3,7 +3,9 @@ use axum::{Json, Router, routing::get};
 use cache_rs::{Cache, CacheConfig, Contract, EvictionConfig};
 use megalith_api::client::BaseClient;
 use micro_auth_rs::{
-    adapter::outbound::directory::{AUTHORITIES, Directory},
+    adapter::outbound::directory::{
+        AUTHORITIES, AuthCacheEvictMessage, Directory, ROLE_NAVIGATION,
+    },
     application::{ports::UserDirectory, route_warmup},
     domain::authorization::Authority,
 };
@@ -95,7 +97,7 @@ async fn retries_then_warms_idle_routes_after_expiry_and_eviction() -> Result<()
     ));
 
     wait_for_version(&mut redis, &key, 1).await?;
-    assert_eq!(directory.authorities(false).await?[0].id, Some(1));
+    assert_eq!(directory.authorities().await?[0].id, Some(1));
     assert_eq!(loads.load(Ordering::SeqCst), 2, "a hit must not call Base");
     wait_for_version(&mut redis, &key, 2).await?;
     directory.cache.evict([key.clone()].into()).await?;
@@ -106,4 +108,75 @@ async fn retries_then_warms_idle_routes_after_expiry_and_eviction() -> Result<()
     server.abort();
     redis.del::<_, ()>(&key).await?;
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated Redis 8"]
+async fn ticket_grants_are_live_and_navigation_is_shared_but_filtered() -> Result<()> {
+    let redis = redis::Client::open(std::env::var("CACHE_TEST_REDIS_URL")?)?
+        .get_connection_manager()
+        .await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()?;
+    let base = BaseClient::new(http, &format!("http://{}", listener.local_addr()?));
+    let tickets = Arc::new(AtomicI64::new(0));
+    let navs = Arc::new(AtomicI64::new(0));
+    let live = tickets.clone();
+    let menus = navs.clone();
+    let app = Router::new()
+        .route(
+            "/user/authorization/7",
+            get(move || async move {
+                let status = live.fetch_add(1, Ordering::SeqCst);
+                Json(json!({"code":200,"data":{
+                    "access":{"userId":7,"exists":true,"status":status},"routes":[],"roles":[]
+                }}))
+            }),
+        )
+        .route(
+            "/menu/navigation",
+            get(move || async move {
+                menus.fetch_add(1, Ordering::SeqCst);
+                Json(json!({"code":200,"data":{"a":[{"id":1}],"b":[{"id":2}],"other":[{"id":3}]}}))
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let cache = Cache::start(
+        CacheConfig::default(),
+        redis,
+        EvictionConfig {
+            redis_topic: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        },
+        &[ROLE_NAVIGATION],
+    )
+    .await?;
+    let directory = Directory {
+        base,
+        cache: Arc::new(cache),
+    };
+    let change: AuthCacheEvictMessage = serde_json::from_value(json!({
+        "roleCodes":["a"],"evictMenus":true,"evictRoutes":false
+    }))?;
+    directory.evict(&change).await?;
+    for status in [0, 1] {
+        let snapshot = directory.authorization(Some(7), true).await?;
+        assert_eq!(snapshot.access.unwrap().status, Some(status));
+    }
+    assert_eq!(tickets.load(Ordering::SeqCst), 2);
+    let pair = directory.navigation(&["a".into(), "b".into()]).await?;
+    assert_eq!(
+        pair.iter().map(|m| m.id).collect::<Vec<_>>(),
+        [Some(1), Some(2)]
+    );
+    assert_eq!(directory.navigation(&["b".into()]).await?[0].id, Some(2));
+    assert_eq!(navs.load(Ordering::SeqCst), 1);
+    directory.evict(&change).await?;
+    assert_eq!(directory.navigation(&["a".into()]).await?[0].id, Some(1));
+    assert_eq!(navs.load(Ordering::SeqCst), 2);
+    directory.evict(&change).await?;
+    server.abort();
+    Arc::into_inner(directory.cache).unwrap().shutdown().await
 }

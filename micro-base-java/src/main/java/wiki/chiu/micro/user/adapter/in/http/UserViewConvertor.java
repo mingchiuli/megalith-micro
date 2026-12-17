@@ -1,13 +1,19 @@
 package wiki.chiu.micro.user.adapter.in.http;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorizationSnapshotRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.LoginSnapshotRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
+import wiki.chiu.micro.user.application.model.AuthorizationSnapshot;
+import wiki.chiu.micro.user.application.model.LoginSnapshot;
 import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;
@@ -164,6 +170,15 @@ public final class UserViewConvertor {
         return PageConvertor.of(page, page.content().stream().map(UserViewConvertor::toVo).toList());
     }
 
+    public static AuthorizationSnapshotRpcVo toRpc(AuthorizationSnapshot snapshot) {
+        return new AuthorizationSnapshotRpcVo(
+            toRpc(snapshot.access()), toRpcs(snapshot.roles()), toAuthorityRpcs(snapshot.routes()));
+    }
+
+    public static LoginSnapshotRpcVo toRpc(LoginSnapshot snapshot) {
+        return new LoginSnapshotRpcVo(snapshot.userId(), snapshot.password(), snapshot.status(), snapshot.enabledRole());
+    }
+
     public static UserAccessRpcVo toRpc(UserAccess access) {
         return new UserAccessRpcVo(
             access.userId(), access.exists(), access.status(), access.roleIds());
@@ -232,6 +247,11 @@ public final class UserViewConvertor {
             .orderNum(menu.orderNum())
             .status(menu.status())
             .build();
+    }
+
+    public static Map<String, List<MenuRpcVo>> toNavigation(Map<String, List<Menu>> navigation) {
+        return navigation.entrySet().stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, entry -> toMenuRpcs(entry.getValue())));
     }
 
     public static List<MenuRpcVo> toMenuRpcs(List<Menu> menus) {

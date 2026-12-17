@@ -16,17 +16,6 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleMenuEntity;
  */
 public interface RoleMenuRepository extends JpaRepository<RoleMenuEntity, Long> {
 
-    record MenuId(Long menuId) {
-    }
-
-    List<MenuId> findProjectedByRoleId(Long roleId);
-
-    default List<Long> findMenuIdsByRoleId(Long id) {
-        return findProjectedByRoleId(id).stream().map(MenuId::menuId).toList();
-    }
-
-    List<RoleMenuEntity> findByRoleIdIn(List<Long> ids);
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("DELETE FROM RoleMenuEntity roleMenu WHERE roleMenu.roleId = :roleId")

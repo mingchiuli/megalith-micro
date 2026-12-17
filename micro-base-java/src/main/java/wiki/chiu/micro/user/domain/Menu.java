@@ -24,12 +24,6 @@ public record Menu(
         return new Menu(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
-    public Menu withId(Long newId) {
-        return new Menu(
-            newId, parentId, title, name, url, component, type, icon, orderNum, status, created,
-            updated);
-    }
-
     public Menu withUpdated(LocalDateTime newUpdated) {
         return new Menu(
             id, parentId, title, name, url, component, type, icon, orderNum, status, created,
@@ -39,12 +33,6 @@ public record Menu(
     public Menu withStatus(Integer newStatus) {
         return new Menu(
             id, parentId, title, name, url, component, type, icon, orderNum, newStatus, created,
-            updated);
-    }
-
-    public Menu withCreated(LocalDateTime newCreated) {
-        return new Menu(
-            id, parentId, title, name, url, component, type, icon, orderNum, status, newCreated,
             updated);
     }
 }

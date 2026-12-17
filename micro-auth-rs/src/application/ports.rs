@@ -1,19 +1,26 @@
 use crate::domain::{Channel, authorization::Authority};
 use anyhow::Result;
 use async_trait::async_trait;
-use megalith_api::user::{MenuRpcVo, RoleAuthorizationRpcVo, UserAccessRpcVo, UserEntityRpcVo};
+use megalith_api::user::{
+    LoginSnapshot, MenuRpcVo, RoleAuthorizationRpcVo, UserAccessRpcVo, UserEntityRpcVo,
+};
+
+pub struct Authorization {
+    pub routes: Vec<Authority>,
+    pub access: Option<UserAccessRpcVo>,
+    pub roles: Vec<RoleAuthorizationRpcVo>,
+}
 
 #[async_trait]
 pub trait UserDirectory: Send + Sync {
     async fn find_by_id(&self, id: i64) -> Result<UserEntityRpcVo>;
-    async fn find_by_login(&self, name: &str) -> Result<UserEntityRpcVo>;
+    async fn login_snapshot(&self, name: &str) -> Result<LoginSnapshot>;
     async fn require_recipient(&self, channel: Channel, name: &str) -> Result<()>;
     async fn lock_account(&self, id: i64) -> Result<()>;
     async fn update_login(&self, name: &str) -> Result<()>;
-    async fn user_access(&self, id: i64, fresh: bool) -> Result<UserAccessRpcVo>;
-    async fn authorities(&self, fresh: bool) -> Result<Vec<Authority>>;
-    async fn roles(&self, ids: &[i64], fresh: bool) -> Result<Vec<RoleAuthorizationRpcVo>>;
-    async fn navigation(&self, role: &str) -> Result<Vec<MenuRpcVo>>;
+    async fn authorization(&self, id: Option<i64>, fresh: bool) -> Result<Authorization>;
+    async fn authorities(&self) -> Result<Vec<Authority>>;
+    async fn navigation(&self, roles: &[String]) -> Result<Vec<MenuRpcVo>>;
 }
 
 #[async_trait]

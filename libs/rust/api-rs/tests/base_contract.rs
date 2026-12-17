@@ -12,12 +12,22 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
         .build()?;
     let base = BaseClient::new(http, &std::env::var("MICRO_BASE_TEST_URL")?);
 
+    let login = base.login_snapshot("contract-reader").await?;
+    assert_eq!(login.user_id, 101);
+    assert!(login.enabled_role);
+    assert!(base.navigation().await?.is_empty());
+    let fresh = base.authorization(101).await?;
+    assert_eq!(fresh.access.role_ids, [201]);
+    assert_eq!(fresh.roles.len(), 1);
+    assert_eq!(fresh.roles[0].data_permissions, ["BLOG_VIEW_ALL"]);
+    assert!(!base.authorization(999999).await?.access.exists);
+
     let access = base.user_access(101).await?;
     assert!(access.exists);
     assert_eq!(access.user_id, Some(101));
     assert_eq!(access.role_ids, [201]);
     assert_eq!(access.status, Some(0));
-    let roles = base.roles(&access.role_ids).await?;
+    let roles = base.all_roles().await?;
     assert_eq!(roles.len(), 1);
     assert!(roles[0].exists);
     assert_eq!(roles[0].role_id, Some(201));

@@ -4,6 +4,7 @@ import static wiki.chiu.micro.common.web.FunctionalWeb.ok;
 import static wiki.chiu.micro.common.web.FunctionalWeb.requiredParam;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -25,6 +26,15 @@ public class MenuInternalHttpHandler implements MenuHttpService {
 
     public ServerResponse getCurrentUserNav(ServerRequest request) {
         return ok(getCurrentUserNav(requiredParam(request, "role")));
+    }
+
+    public ServerResponse navigationByRole(ServerRequest request) {
+        return ok(navigationByRole());
+    }
+
+    @Override
+    public Result<Map<String, List<MenuRpcVo>>> navigationByRole() {
+        return Result.success(() -> UserViewConvertor.toNavigation(roleMenuService.navigationByRole()));
     }
 
     @Override

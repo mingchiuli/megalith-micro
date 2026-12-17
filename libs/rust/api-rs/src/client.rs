@@ -130,9 +130,12 @@ impl BaseClient {
     pub async fn user(&self, id: i64) -> Result<UserEntityRpcVo, RpcError> {
         required(self.request(Method::GET, &format!("/user/{id}"))).await
     }
-    pub async fn user_by_login(&self, name: &str) -> Result<UserEntityRpcVo, RpcError> {
+    pub async fn authorization(&self, id: i64) -> Result<AuthorizationSnapshot, RpcError> {
+        required(self.request(Method::GET, &format!("/user/authorization/{id}"))).await
+    }
+    pub async fn login_snapshot(&self, name: &str) -> Result<LoginSnapshot, RpcError> {
         required(
-            self.request(Method::GET, "/user/login/query")
+            self.request(Method::GET, "/user/login/snapshot")
                 .query(&[("username", name)]),
         )
         .await
@@ -173,15 +176,10 @@ impl BaseClient {
     pub async fn all_roles(&self) -> Result<Vec<RoleAuthorizationRpcVo>, RpcError> {
         required(self.request(Method::GET, "/role/authorizations")).await
     }
-    pub async fn roles(&self, ids: &[i64]) -> Result<Vec<RoleAuthorizationRpcVo>, RpcError> {
-        required(self.request(Method::POST, "/role/authorizations").json(ids)).await
-    }
-    pub async fn navigation(&self, role: &str) -> Result<Vec<MenuRpcVo>, RpcError> {
-        required(
-            self.request(Method::GET, "/menu/nav")
-                .query(&[("role", role)]),
-        )
-        .await
+    pub async fn navigation(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Vec<MenuRpcVo>>, RpcError> {
+        required(self.request(Method::GET, "/menu/navigation")).await
     }
     pub async fn detail(
         &self,

@@ -13,6 +13,12 @@ import wiki.chiu.micro.common.result.Result;
 
 public interface UserHttpService {
 
+    @GetExchange("/user/login/snapshot")
+    Result<LoginSnapshotRpcVo> loginSnapshot(@RequestParam String username);
+
+    @GetExchange("/user/authorization/{userId}")
+    Result<AuthorizationSnapshotRpcVo> authorization(@PathVariable Long userId);
+
     @PatchExchange("/user/{userId}/password-lock")
     Result<Void> lockAfterPasswordFailures(@PathVariable Long userId);
 

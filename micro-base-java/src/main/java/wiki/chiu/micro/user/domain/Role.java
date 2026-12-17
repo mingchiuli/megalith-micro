@@ -23,19 +23,7 @@ public record Role(
         return new Role(id, name, code, remark, created, newUpdated, status);
     }
 
-    public Role withId(Long newId) {
-        return new Role(newId, name, code, remark, created, updated, status);
-    }
-
     public Role withRemark(String newRemark) {
         return new Role(id, name, code, newRemark, created, updated, status);
-    }
-
-    public Role withCreated(LocalDateTime newCreated) {
-        return new Role(id, name, code, remark, newCreated, updated, status);
-    }
-
-    public Role withStatus(Integer newStatus) {
-        return new Role(id, name, code, remark, created, updated, newStatus);
     }
 }

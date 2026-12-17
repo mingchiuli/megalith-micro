@@ -3,6 +3,7 @@ package wiki.chiu.micro.user.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static wiki.chiu.micro.ReadBudget.oneSelect;
 
 import jakarta.persistence.EntityManagerFactory;
 
@@ -72,6 +73,7 @@ import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRoleRepository;
 import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorizationReader;
+import wiki.chiu.micro.user.application.port.out.SessionReader;
 import wiki.chiu.micro.user.domain.RoleMenu;
 import wiki.chiu.micro.user.domain.RouteService;
 import wiki.chiu.micro.user.domain.User;
@@ -138,14 +140,15 @@ class PersistenceQueryIntegrationTest {
         Long userId = users.save(user("snapshot-reader", NOW)).getId();
         Long roleId = roles.save(role("snapshot-role")).getId();
 
-        var access = ScopedValue.where(SqlCapture.BEFORE_STATEMENT, sql -> {
-            if (sql.contains(" from m_user_role ")) {
-                CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
-                    jdbc.update("UPDATE m_user SET status = 1 WHERE id = ?", userId);
-                    userRoles.save(userRole(userId, roleId));
-                })).orTimeout(10, TimeUnit.SECONDS).join();
-            }
-        }).call(() -> reader.findUserAccess(userId));
+        var access = repeatableRead().execute(ignored -> {
+            var first = reader.findUserAccess(userId);
+            CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+                jdbc.update("UPDATE m_user SET status = 1 WHERE id = ?", userId);
+                userRoles.save(userRole(userId, roleId));
+            })).orTimeout(10, TimeUnit.SECONDS).join();
+            assertThat(reader.findUserAccess(userId)).isEqualTo(first);
+            return first;
+        });
 
         assertThat(access.status()).isZero();
         assertThat(access.roleIds()).isEmpty();
@@ -160,14 +163,16 @@ class PersistenceQueryIntegrationTest {
         var reader = context.getBean(AuthorizationReader.class);
         var role = roles.save(role("snapshot-" + allRoles));
         Long id = role.getId();
-        var result = ScopedValue.where(SqlCapture.BEFORE_STATEMENT, sql -> {
-            if (sql.contains(" from m_role_data_permission ")) {
-                CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
-                    jdbc.update("UPDATE m_role SET code = ? WHERE id = ?", "updated-" + allRoles, id);
-                    dataPermissions.save(dataPermission(id));
-                })).orTimeout(10, TimeUnit.SECONDS).join();
-            }
-        }).call(() -> allRoles ? reader.findAllRoleAuthorizations() : reader.findRoleAuthorizations(List.of(id)));
+        var result = repeatableRead().execute(ignored -> {
+            var first = allRoles ? reader.findAllRoleAuthorizations() : reader.findRoleAuthorizations(List.of(id));
+            CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+                jdbc.update("UPDATE m_role SET code = ? WHERE id = ?", "updated-" + allRoles, id);
+                dataPermissions.save(dataPermission(id));
+            })).orTimeout(10, TimeUnit.SECONDS).join();
+            assertThat(allRoles ? reader.findAllRoleAuthorizations() : reader.findRoleAuthorizations(List.of(id)))
+                .containsExactlyInAnyOrderElementsOf(first);
+            return first;
+        });
 
         var original = result.stream().filter(item -> id.equals(item.roleId())).findFirst().orElseThrow();
         assertThat(original.code()).isEqualTo(role.getCode());
@@ -175,6 +180,53 @@ class PersistenceQueryIntegrationTest {
         var updated = reader.findRoleAuthorizations(List.of(id)).getFirst();
         assertThat(updated.code()).isEqualTo("updated-" + allRoles);
         assertThat(updated.dataPermissions()).containsExactly(DataPermissionEnum.BLOG_VIEW_ALL);
+    }
+
+    @Test
+    void liveAndCachedGrantsAgreeAndReflectRevocation() {
+        var sessions = context.getBean(SessionReader.class);
+        var access = context.getBean(AuthorizationReader.class);
+        long user = users.save(user("snapshot-login", NOW)).getId();
+        long role = roles.save(new RoleEntity(null, "editor", "snapshot-editor", "", NOW, NOW, 0)).getId();
+        long other = roles.save(role("no-menus")).getId();
+        long target = services.save(new RouteServiceEntity("snapshot", "snapshot.test", 8000)).getId();
+        var authority = authorities.save(new AuthorityEntity(null, "snapshot-edit", "", "http", "POST",
+            "/snapshot", target, NOW, NOW, 1, 0));
+        long menu = menus.save(menu(null, "grant")).getId();
+        userRoles.save(userRole(user, role));
+        roleMenus.save(roleMenu(role, menu));
+        dataPermissions.save(dataPermission(role));
+        menuAuthorities.save(new MenuAuthorityEntity(null, menu, authority.getId(), NOW, NOW));
+        var live = oneSelect(context, () -> sessions.authorization(user));
+        assertThat(live.access()).isEqualTo(oneSelect(context, () -> access.findUserAccess(user)));
+        assertThat(live.roles()).isEqualTo(oneSelect(context, () -> access.findRoleAuthorizations(List.of(role))));
+        assertThat(live.roles().getFirst().authorityCodes()).containsExactly("snapshot-edit");
+        assertThat(live.roles().getFirst().dataPermissions()).containsExactly(DataPermissionEnum.BLOG_VIEW_ALL);
+        assertThat(access.findAllRoleAuthorizations()).contains(live.roles().getFirst());
+        var batch = access.findRoleAuthorizations(List.of(role, -1L, other, role));
+        assertThat(batch).hasSize(3);
+        assertThat(batch.get(1).exists()).isFalse();
+        assertThat(batch.getLast().authorityCodes()).isEmpty();
+        assertThat(access.findRoleAuthorizations(List.of())).isEmpty();
+        assertThat(access.findUserAccess(-1L).exists()).isFalse();
+        assertThat(context.getBean(AuthorityReader.class).assignments(menu, 0, 1))
+            .anyMatch(item -> item.authorityId().equals(authority.getId()) && item.selected());
+        var menuReader = new JpaMenuReader(menus, context.getBean(DataSource.class));
+        assertThat(menuReader.navigation("snapshot-editor")).hasSize(1);
+        assertThat(menuReader.navigationByRole().get("snapshot-editor")).containsExactlyElementsOf(menuReader.navigation("snapshot-editor"));
+        assertThat(oneSelect(context, () -> sessions.login("snapshot-login")).orElseThrow().enabledRole()).isTrue();
+        jdbc.update("UPDATE m_authority SET status = 1 WHERE id = ?", authority.getId());
+        assertThat(sessions.authorization(user).roles().getFirst().authorityCodes()).isEmpty();
+        jdbc.update("UPDATE m_role SET status = 1 WHERE id = ?", role);
+        assertThat(sessions.login("snapshot-login").orElseThrow().enabledRole()).isFalse();
+        assertThat(menuReader.navigation("snapshot-editor")).isEmpty();
+        assertThat(menuReader.navigationByRole()).doesNotContainKey("snapshot-editor");
+    }
+
+    private TransactionTemplate repeatableRead() {
+        var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        tx.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
+        return tx;
     }
 
     @Test
@@ -353,8 +405,8 @@ class PersistenceQueryIntegrationTest {
         assertThat(outbox.count()).isEqualTo(before + 3);
 
         SqlCapture.clear();
-        var routes = reader.findRoutesByStatus(0);
-        assertThat(SqlCapture.statements()).hasSize(2);
+        var routes = oneSelect(context, () -> reader.findRoutesByStatus(0));
+        assertThat(oneSelect(context, reader::export).services()).contains(changed);
         var route = routes.stream().filter(r -> r.authority().code().equals("chat-room")).findFirst().orElseThrow();
         assertThat(route.service()).isEqualTo(changed);
         assertThat(count("""
@@ -464,7 +516,8 @@ class PersistenceQueryIntegrationTest {
         })).isInstanceOf(IllegalStateException.class).hasMessage("outbox unavailable");
 
         assertThat(users.findById(stored.getId()).orElseThrow().getStatus()).isZero();
-        assertThat(userRoles.findByUserId(stored.getId())).hasSize(1);
+        assertThat(count("SELECT COUNT(*) FROM m_user_role WHERE user_id = ? AND role_id = ?",
+            stored.getId(), 12345L)).isOne();
         assertThat(outbox.count()).isEqualTo(count);
         User missing = prepared.withId(Long.MAX_VALUE);
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> writer.saveOrUpdate(missing, List.of())))
@@ -586,7 +639,7 @@ class PersistenceQueryIntegrationTest {
     }
 
     @Test
-    void paginationUsesIdToBreakEqualCreationTimesAndMenuIdsUseProjection() {
+    void paginationBreaksCreationTimeTiesByIdAndKeepsMenuAssignments() {
         var created = LocalDateTime.of(1900, 1, 1, 0, 0);
         List<Long> ids = new java.util.ArrayList<>();
         List<Long> roleIds = new java.util.ArrayList<>();
@@ -595,15 +648,30 @@ class PersistenceQueryIntegrationTest {
             roleIds.add(roles.save(new RoleEntity(null, "page-" + index, "page-" + index,
                 "remark", created, created, 0)).getId());
         }
-        assertThat(users.findPage(1, 2).content()).extracting(UserEntity::getId).containsExactlyElementsOf(ids.subList(0, 2));
-        assertThat(users.findPage(2, 2).content()).extracting(UserEntity::getId).containsExactlyElementsOf(ids.subList(2, 4));
-        assertThat(roles.findPage(1, 2).content()).extracting(RoleEntity::getId).containsExactlyElementsOf(roleIds.subList(0, 2));
-        assertThat(roles.findPage(2, 2).content()).extracting(RoleEntity::getId).containsExactlyElementsOf(roleIds.subList(2, 4));
+        var views = new JdbcAccountViewReader(context.getBean(DataSource.class));
+        userRoles.save(userRole(ids.getFirst(), roleIds.getFirst()));
+        userRoles.save(userRole(ids.getFirst(), roleIds.getLast()));
+        dataPermissions.save(dataPermission(roleIds.getFirst()));
+        var firstUsers = oneSelect(context, () -> views.users(1, 2));
+        assertThat(firstUsers.content()).extracting(v -> v.user().id()).containsExactlyElementsOf(ids.subList(0, 2));
+        assertThat(views.users(2, 2).content()).extracting(v -> v.user().id()).containsExactlyElementsOf(ids.subList(2, 4));
+        assertThat(views.user(ids.getFirst()).orElseThrow().roles()).containsExactly("page-0", "page-3");
+        assertThat(views.users(999, 2).totalElements()).isEqualTo(users.count());
+        var firstRoles = oneSelect(context, () -> views.roles(1, 2));
+        assertThat(firstRoles.content()).extracting(v -> v.role().id()).containsExactlyElementsOf(roleIds.subList(0, 2));
+        assertThat(views.roles(2, 2).content()).extracting(v -> v.role().id()).containsExactlyElementsOf(roleIds.subList(2, 4));
+        assertThat(views.role(roleIds.getFirst()).orElseThrow().dataPermissions()).containsExactly(DataPermissionEnum.BLOG_VIEW_ALL);
+        assertThat(views.roles(999, 2).totalElements()).isEqualTo(roles.count());
         roleMenus.save(roleMenu(roleIds.getFirst(), 99L));
-        SqlCapture.clear();
-        assertThat(roleMenus.findMenuIdsByRoleId(roleIds.getFirst())).containsExactly(99L);
-        assertThat(SqlCapture.statements()).hasSize(1);
-        assertThat(SqlCapture.statements().getFirst().split(" from ")[0]).contains("menu_id").doesNotContain("created");
+        var latest = LocalDateTime.of(2035, 10, 26, 12, 0);
+        jdbc.update("UPDATE m_role_menu SET updated = ? WHERE role_id = ?", latest, roleIds.getFirst());
+        roleMenus.save(new RoleMenuEntity(null, roleIds.getFirst(), 98L, null, null));
+        assertThat(views.roles(1, 2).content().getFirst().role().updated()).isEqualTo(latest);
+        var menuReader = new JpaMenuReader(menus, context.getBean(DataSource.class));
+        var assignments = oneSelect(context, () -> menuReader.assignments(roleIds.getFirst()));
+        assertThat(assignments.roleMenus()).extracting(RoleMenu::menuId).containsExactlyInAnyOrder(98L, 99L);
+        assertThat(menuReader.export().roleMenus()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(new JpaRoleReader(roles, context.getBean(DataSource.class)).export().roles()).hasSize((int) roles.count());
     }
 
     private UserEntity user(String username, LocalDateTime created) {
@@ -696,7 +764,7 @@ class PersistenceQueryIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
-    @Import({JpaAuthorizationReader.class, JpaAuthorityReader.class})
+    @Import({JdbcSessionReader.class, JpaAuthorityReader.class})
     @EnableJpaRepositories(
         basePackages = {
             "wiki.chiu.micro.user.adapter.out.persistence.repository",

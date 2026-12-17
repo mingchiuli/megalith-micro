@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import wiki.chiu.micro.user.application.model.AuthorityExport;
+import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.domain.Authority;
 
@@ -17,7 +18,5 @@ public interface AuthorityReader {
 
     AuthorityExport export();
 
-    List<Authority> findByStatusAndType(Integer status, Integer type);
-
-    List<Authority> findByIdInAndStatus(List<Long> ids, Integer status);
+    List<MenuAuthorityView> assignments(Long menuId, Integer status, Integer type);
 }

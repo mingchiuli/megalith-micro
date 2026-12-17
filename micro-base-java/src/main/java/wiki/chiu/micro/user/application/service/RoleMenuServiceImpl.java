@@ -1,17 +1,16 @@
 package wiki.chiu.micro.user.application.service;
 
-import static wiki.chiu.micro.common.enums.StatusEnum.HIDE;
 import static wiki.chiu.micro.common.error.ExceptionMessage.ROLE_NOT_EXIST;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;
 import wiki.chiu.micro.user.application.port.in.RoleMenuService;
 import wiki.chiu.micro.user.application.port.out.MenuReader;
-import wiki.chiu.micro.user.application.port.out.RoleMenuReader;
 import wiki.chiu.micro.user.application.port.out.RoleMenuWriter;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Menu;
@@ -26,37 +25,35 @@ public class RoleMenuServiceImpl implements RoleMenuService {
 
     private final MenuReader menuRepository;
 
-    private final RoleMenuReader roleMenuReader;
-
     private final RoleMenuWriter roleMenuWrapper;
 
     private final RoleReader roleRepository;
 
     public RoleMenuServiceImpl(
         MenuReader menuRepository,
-        RoleMenuReader roleMenuReader,
         RoleMenuWriter roleMenuWrapper,
         RoleReader roleRepository) {
         this.menuRepository = menuRepository;
-        this.roleMenuReader = roleMenuReader;
         this.roleMenuWrapper = roleMenuWrapper;
         this.roleRepository = roleRepository;
     }
 
     @Override
     public List<MenuSelection> getMenusInfo(Long roleId) {
-        List<MenuNode> menusInfo = MenuTree.buildEnabled(menuRepository.findAll());
-        List<Long> menuIdsByRole = roleMenuReader.findMenuIdsByRoleId(roleId);
+        var snapshot = menuRepository.assignments(roleId);
+        List<MenuNode> menusInfo = MenuTree.buildEnabled(snapshot.menus());
+        List<Long> menuIdsByRole = snapshot.roleMenus().stream().map(RoleMenu::menuId).toList();
         return UserModelConvertor.toSelections(menusInfo, menuIdsByRole);
     }
 
     @Override
     public List<Menu> getCurrentRoleNav(String role) {
-        return roleRepository
-            .findByCode(role)
-            .filter(item -> !HIDE.getCode().equals(item.status()))
-            .map(item -> menuRepository.findAllById(roleMenuReader.findMenuIdsByRoleId(item.id())))
-            .orElseGet(List::of);
+        return menuRepository.navigation(role);
+    }
+
+    @Override
+    public Map<String, List<Menu>> navigationByRole() {
+        return menuRepository.navigationByRole();
     }
 
     @Override

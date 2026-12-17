@@ -57,17 +57,10 @@ impl Auth {
             !principal.trim().is_empty() && !credential.trim().is_empty(),
             "非法登录"
         );
-        let user = self.directory.find_by_login(&principal).await?;
-        let id = user.id.context("用户不存在")?;
-        let access = self.directory.user_access(id, true).await?;
-        let roles = self.directory.roles(&access.role_ids, true).await?;
+        let user = self.directory.login_snapshot(&principal).await?;
+        let id = user.user_id;
         ensure!(user.status == Some(0), "账户被锁");
-        ensure!(
-            roles.iter().any(|r| r.exists
-                && r.status == Some(0)
-                && r.code.as_deref().is_some_and(|s| !s.trim().is_empty())),
-            "role disabled"
-        );
+        ensure!(user.enabled_role, "role disabled");
         match login_type {
             LoginType::Password => {
                 let hash = user.password.unwrap_or_default();
@@ -138,19 +131,15 @@ impl Auth {
             .map(|c| c.user_id())
             .transpose()
             .map_err(|_| WebError::token())?;
-        let routes = self.directory.authorities(fresh).await?;
-        let access = match id {
-            Some(id) => Some(self.directory.user_access(id, fresh).await?),
-            None => None,
-        };
-        let route = authorization::route(&routes, &query.method, &query.route_mapping)
+        let snapshot = self.directory.authorization(id, fresh).await?;
+        let route = authorization::route(&snapshot.routes, &query.method, &query.route_mapping)
             .ok_or_else(WebError::denied)?;
         let mut principal = AuthPrincipal {
             user_id: 0,
             roles: vec![],
             data_permissions: vec![],
         };
-        if let Some(access) = access {
+        if let Some(access) = snapshot.access {
             if !access.exists || access.status != Some(0) {
                 return Err(WebError::denied());
             }
@@ -158,15 +147,10 @@ impl Auth {
                 .user_id
                 .and_then(|i| i.try_into().ok())
                 .ok_or_else(WebError::denied)?;
-            let mut ids = vec![];
-            for id in access.role_ids {
-                if !ids.contains(&id) {
-                    ids.push(id);
-                }
-            }
-            let roles = self.directory.roles(&ids, fresh).await?;
-            let roles = roles
+            let roles = access
+                .role_ids
                 .iter()
+                .filter_map(|id| snapshot.roles.iter().find(|role| role.role_id == Some(*id)))
                 .filter(|r| r.exists && r.status == Some(0))
                 .collect::<Vec<_>>();
             for r in &roles {

@@ -4,7 +4,7 @@ import { API_ENDPOINTS } from '@/config/apiConfig'
 import { useHttp } from '@/http/http'
 import { clearAuthStores } from '@/router'
 import { loginStateStore } from '@/stores'
-import type { LoginType, UserInfo } from '@/type/entity'
+import type { LoginType } from '@/type/entity'
 
 export const useAuth = () => {
   const api = useHttp()
@@ -31,7 +31,8 @@ export const useAuth = () => {
     })
     const loginState = loginStateStore(pinia)
     loginState.login = true
-    loginState.user = await api.GET<UserInfo>(API_ENDPOINTS.AUTH.USER_INFO)
+    // The navigation guard restores user and menu together with the new cookies.
+    loginState.user = undefined
     const redirect = router.currentRoute.value.query.redirect
     const target =
       typeof redirect === 'string' ? redirect : (loginState.sessionExpiredRedirect ?? '/backend')

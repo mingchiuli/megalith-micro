@@ -149,10 +149,13 @@ const getRegisterLink = async (username: string) => {
 type UsersInitialData = { users: PageAdapter<UserSys>; roles: RoleSys[] }
 useUniversalData<UsersInitialData>(
   'admin:users',
-  async () => ({
-    users: await fetchUsers(),
-    roles: await GET<RoleSys[]>(API_ENDPOINTS.ROLE_ADMIN.GET_VALID_ROLES)
-  }),
+  async () => {
+    const [users, roles] = await Promise.all([
+      fetchUsers(),
+      GET<RoleSys[]>(API_ENDPOINTS.ROLE_ADMIN.GET_VALID_ROLES)
+    ])
+    return { users, roles }
+  },
   ({ users, roles }) => {
     applyUsers(users)
     roleList.value = roles

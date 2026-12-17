@@ -3,14 +3,12 @@ package wiki.chiu.micro.user.application.port.out;
 import java.util.List;
 import java.util.Optional;
 
-import wiki.chiu.micro.user.application.model.Page;
+import wiki.chiu.micro.user.application.model.RoleExport;
 import wiki.chiu.micro.user.domain.Role;
 
 public interface RoleReader {
 
     Optional<Role> findById(Long id);
-
-    Optional<Role> findByCode(String code);
 
     List<Role> findAll();
 
@@ -20,5 +18,5 @@ public interface RoleReader {
 
     List<Role> findByStatus(Integer status);
 
-    Page<Role> findPage(int pageNumber, int pageSize);
+    RoleExport export();
 }

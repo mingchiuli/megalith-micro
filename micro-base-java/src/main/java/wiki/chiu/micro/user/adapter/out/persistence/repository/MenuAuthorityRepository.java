@@ -18,10 +18,6 @@ public interface MenuAuthorityRepository
     @Query("DELETE FROM MenuAuthorityEntity menuAuthority WHERE menuAuthority.menuId = :menuId")
     void deleteByMenuId(@Param("menuId") Long menuId);
 
-    List<MenuAuthorityEntity> findByMenuId(Long menuId);
-
-    List<MenuAuthorityEntity> findByMenuIdIn(List<Long> menuIds);
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query(

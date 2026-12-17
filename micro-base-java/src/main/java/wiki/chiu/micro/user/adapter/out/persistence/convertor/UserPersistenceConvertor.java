@@ -1,12 +1,7 @@
 package wiki.chiu.micro.user.adapter.out.persistence.convertor;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
-import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.AuthorityEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.MenuAuthorityEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.MenuEntity;
@@ -16,10 +11,6 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleMenuEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RouteServiceEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserRoleEntity;
-import wiki.chiu.micro.user.application.model.Page;
-import wiki.chiu.micro.user.application.model.ResolvedAuthority;
-import wiki.chiu.micro.user.application.model.RoleAuthorization;
-import wiki.chiu.micro.user.application.model.UserAccess;
 import wiki.chiu.micro.user.domain.Authority;
 import wiki.chiu.micro.user.domain.Menu;
 import wiki.chiu.micro.user.domain.MenuAuthority;
@@ -144,20 +135,6 @@ public final class UserPersistenceConvertor {
         return new RouteServiceEntity(service.name(), service.host(), service.port());
     }
 
-    public static List<ResolvedAuthority> toRoutes(
-        List<AuthorityEntity> rows, List<RouteServiceEntity> services) {
-        var targets = services.stream().collect(
-            Collectors.toMap(RouteServiceEntity::getId, UserPersistenceConvertor::toDomain));
-        return rows.stream().map(row -> {
-            var target = targets.get(row.getServiceId());
-            if (target == null) {
-                // 不缓存残缺快照，避免缺失的精确路由落入宽泛的通配规则。
-                throw new IllegalStateException("Missing service for authority " + row.getId());
-            }
-            return new ResolvedAuthority(toDomain(row), target);
-        }).toList();
-    }
-
     public static Authority toDomain(AuthorityEntity entity) {
         return new Authority(
             entity.getId(),
@@ -192,30 +169,10 @@ public final class UserPersistenceConvertor {
             authority.status());
     }
 
-    public static UserRole toDomain(UserRoleEntity entity) {
-        return new UserRole(
-            entity.getId(), entity.getUserId(), entity.getRoleId(), entity.getCreated(),
-            entity.getUpdated());
-    }
-
-    public static List<UserRole> toUserRoles(List<UserRoleEntity> entities) {
-        return entities.stream().map(UserPersistenceConvertor::toDomain).toList();
-    }
-
     public static UserRoleEntity toEntity(UserRole userRole) {
         return new UserRoleEntity(
             userRole.id(), userRole.userId(), userRole.roleId(), userRole.created(),
             userRole.updated());
-    }
-
-    public static RoleMenu toDomain(RoleMenuEntity entity) {
-        return new RoleMenu(
-            entity.getId(), entity.getRoleId(), entity.getMenuId(), entity.getCreated(),
-            entity.getUpdated());
-    }
-
-    public static List<RoleMenu> toRoleMenus(List<RoleMenuEntity> entities) {
-        return entities.stream().map(UserPersistenceConvertor::toDomain).toList();
     }
 
     public static RoleMenuEntity toEntity(RoleMenu roleMenu) {
@@ -224,71 +181,13 @@ public final class UserPersistenceConvertor {
             roleMenu.updated());
     }
 
-    public static MenuAuthority toDomain(MenuAuthorityEntity entity) {
-        return new MenuAuthority(
-            entity.getId(), entity.getMenuId(), entity.getAuthorityId(), entity.getCreated(),
-            entity.getUpdated());
-    }
-
-    public static List<MenuAuthority> toMenuAuthorities(List<MenuAuthorityEntity> entities) {
-        return entities.stream().map(UserPersistenceConvertor::toDomain).toList();
-    }
-
     public static MenuAuthorityEntity toEntity(MenuAuthority menuAuthority) {
         return new MenuAuthorityEntity(
             menuAuthority.id(), menuAuthority.menuId(), menuAuthority.authorityId(),
             menuAuthority.created(), menuAuthority.updated());
     }
 
-    public static RoleDataPermission toDomain(RoleDataPermissionEntity entity) {
-        return new RoleDataPermission(
-            entity.getId(), entity.getRoleId(), entity.permission(), entity.getCreated(),
-            entity.getUpdated());
-    }
-
-    public static List<RoleDataPermission> toRoleDataPermissions(
-        List<RoleDataPermissionEntity> entities) {
-        return entities.stream().map(UserPersistenceConvertor::toDomain).toList();
-    }
-
     public static RoleDataPermissionEntity toEntity(RoleDataPermission permission) {
         return new RoleDataPermissionEntity(permission.roleId(), permission.permission());
-    }
-
-    public static <T> Page<T> toPage(org.springframework.data.domain.Page<T> page) {
-        return new Page<>(page.getContent(), page.getTotalElements(),
-            page.getNumber(), page.getSize(), page.isFirst(), page.isLast(), page.isEmpty(), page.getTotalPages());
-    }
-
-    public static UserAccess toUserAccess(UserEntity user, List<UserRoleEntity> roles) {
-        return new UserAccess(
-            user.getId(), true, user.getStatus(), roles.stream().map(UserRoleEntity::getRoleId).distinct().toList());
-    }
-
-    public static RoleAuthorization toAuthorization(
-        Long roleId,
-        Map<Long, RoleEntity> rolesById,
-        Map<Long, List<Long>> menuIdsByRole,
-        Map<Long, List<Long>> authorityIdsByMenu,
-        Map<Long, AuthorityEntity> authoritiesById,
-        Map<Long, List<DataPermissionEnum>> permissionsByRole) {
-        RoleEntity role = rolesById.get(roleId);
-        if (role == null) {
-            return RoleAuthorization.missing(roleId);
-        }
-        Set<String> authorityCodes =
-            menuIdsByRole.getOrDefault(roleId, List.of()).stream()
-                .flatMap(menuId -> authorityIdsByMenu.getOrDefault(menuId, List.of()).stream())
-                .map(authoritiesById::get)
-                .filter(Objects::nonNull)
-                .map(AuthorityEntity::getCode)
-                .collect(Collectors.toUnmodifiableSet());
-        return new RoleAuthorization(
-            role.getId(),
-            true,
-            role.getCode(),
-            role.getStatus(),
-            authorityCodes,
-            permissionsByRole.getOrDefault(roleId, List.of()));
     }
 }

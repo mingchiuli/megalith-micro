@@ -6,9 +6,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.UserPersistenceConvertor;
-import wiki.chiu.micro.user.adapter.out.persistence.entity.UserEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRepository;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.port.out.UserReader;
 import wiki.chiu.micro.user.domain.User;
 
@@ -57,11 +55,5 @@ public class JpaUserReader implements UserReader {
     @Override
     public List<Long> findExpiredPasswordLockIds(Integer lockedStatus, int batchSize) {
         return users.findExpiredPasswordLockIds(lockedStatus, batchSize);
-    }
-
-    @Override
-    public Page<User> findPage(int pageNumber, int pageSize) {
-        Page<UserEntity> page = users.findPage(pageNumber, pageSize);
-        return page.withContent(UserPersistenceConvertor.toUsers(page.content()));
     }
 }

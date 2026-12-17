@@ -183,10 +183,10 @@ async fn userinfo(State(auth): State<Auth>, headers: HeaderMap) -> Result<Respon
     })))
 }
 async fn nav(State(auth): State<Auth>, headers: HeaderMap) -> Result<Response, WebError> {
-    let mut menus = vec![];
-    for role in principal(&headers)?.roles {
-        menus.extend(auth.directory.navigation(&role).await?);
-    }
+    let menus = auth
+        .directory
+        .navigation(&principal(&headers)?.roles)
+        .await?;
     Ok(ok(authorization::navigation(menus)))
 }
 #[derive(Deserialize)]

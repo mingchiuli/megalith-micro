@@ -3,7 +3,6 @@ package wiki.chiu.micro.user.application.port.out;
 import java.util.List;
 import java.util.Optional;
 
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.domain.User;
 
 public interface UserReader {
@@ -21,6 +20,4 @@ public interface UserReader {
     List<User> findAll();
 
     List<Long> findExpiredPasswordLockIds(Integer lockedStatus, int batchSize);
-
-    Page<User> findPage(int pageNumber, int pageSize);
 }

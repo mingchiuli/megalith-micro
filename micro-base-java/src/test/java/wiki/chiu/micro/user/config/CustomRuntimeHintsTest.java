@@ -2,24 +2,13 @@ package wiki.chiu.micro.user.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import jakarta.persistence.EntityManagerFactory;
-
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.aot.generate.DefaultGenerationContext;
-import org.springframework.aot.generate.InMemoryGeneratedFiles;
-import org.springframework.aot.generate.NameGenerator;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.annotation.ReflectiveRuntimeHintsRegistrar;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.aot.ApplicationContextAotGenerator;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
-import org.springframework.javapoet.ClassName;
 import org.springframework.web.service.registry.ImportHttpServices;
 
 import wiki.chiu.micro.base.MicroBaseApplication;
@@ -45,11 +34,12 @@ import wiki.chiu.micro.user.adapter.in.http.UserEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityVo;
 import wiki.chiu.micro.user.adapter.in.http.UserInternalHttpHandler;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorizationSnapshotRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.LoginSnapshotRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
-import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleMenuRepository;
 
 class CustomRuntimeHintsTest {
 
@@ -69,25 +59,14 @@ class CustomRuntimeHintsTest {
         for (Class<?> type : List.of(
             Result.class,
             UserEntityRpcVo.class,
+            LoginSnapshotRpcVo.class,
+            AuthorizationSnapshotRpcVo.class,
             UserAccessRpcVo.class,
             RoleAuthorizationRpcVo.class,
             MenuRpcVo.class,
             AuthorityRpcVo.class,
             DataPermissionEnum.class)) {
             assertBinding(hints, type);
-        }
-    }
-
-    @Test
-    void springDataCoversRemovedProjectionBinding() {
-        try (var context = new AnnotationConfigApplicationContext()) {
-            context.register(JpaProjectionConfiguration.class);
-            var generation = new DefaultGenerationContext(
-                new NameGenerator(ClassName.get(getClass())), new InMemoryGeneratedFiles());
-
-            new ApplicationContextAotGenerator().processAheadOfTime(context, generation);
-
-            assertBinding(generation.getRuntimeHints(), RoleMenuRepository.MenuId.class);
         }
     }
 
@@ -152,16 +131,6 @@ class CustomRuntimeHintsTest {
                 .test(hints))
                 .as("Binding accessor hints for %s.%s", type.getName(), component.getName())
                 .isTrue();
-        }
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    @EnableJpaRepositories(basePackageClasses = RoleMenuRepository.class)
-    static class JpaProjectionConfiguration {
-
-        @Bean
-        EntityManagerFactory entityManagerFactory() {
-            throw new IllegalStateException("Only the bean type is needed for AOT processing");
         }
     }
 }

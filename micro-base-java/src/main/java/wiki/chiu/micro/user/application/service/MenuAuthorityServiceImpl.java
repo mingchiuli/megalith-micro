@@ -9,7 +9,6 @@ import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.port.in.MenuAuthorityService;
 import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorityWriter;
-import wiki.chiu.micro.user.application.port.out.MenuAuthorityReader;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.MenuAuthority;
 import wiki.chiu.micro.user.domain.Role;
@@ -18,18 +17,14 @@ public class MenuAuthorityServiceImpl implements MenuAuthorityService {
 
     private final AuthorityWriter menuAuthorityWrapper;
 
-    private final MenuAuthorityReader menuAuthorityReader;
-
     private final AuthorityReader authorityRepository;
     private final RoleReader roleRepository;
 
     public MenuAuthorityServiceImpl(
         AuthorityWriter menuAuthorityWrapper,
-        MenuAuthorityReader menuAuthorityReader,
         AuthorityReader authorityRepository,
         RoleReader roleRepository) {
         this.menuAuthorityWrapper = menuAuthorityWrapper;
-        this.menuAuthorityReader = menuAuthorityReader;
         this.authorityRepository = authorityRepository;
         this.roleRepository = roleRepository;
     }
@@ -46,15 +41,6 @@ public class MenuAuthorityServiceImpl implements MenuAuthorityService {
 
     @Override
     public List<MenuAuthorityView> getAuthoritiesInfo(Long menuId) {
-        List<Long> ids =
-            menuAuthorityReader.findByMenuId(menuId).stream()
-                .map(MenuAuthority::authorityId)
-                .toList();
-
-        return authorityRepository.findByStatusAndType(
-                NORMAL.getCode(), AuthTypeEnum.NEED_AUTH.getCode())
-            .stream()
-            .map(authority -> UserModelConvertor.toView(authority, ids))
-            .toList();
+        return authorityRepository.assignments(menuId, NORMAL.getCode(), AuthTypeEnum.NEED_AUTH.getCode());
     }
 }

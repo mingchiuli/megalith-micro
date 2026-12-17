@@ -9,8 +9,11 @@ import static wiki.chiu.micro.common.error.ExceptionMessage.MENU_NOT_EXIST;
 import static wiki.chiu.micro.common.error.ExceptionMessage.NO_FOUND;
 
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.enums.TypeEnum;
@@ -22,11 +25,9 @@ import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.port.in.MenuService;
 import wiki.chiu.micro.user.application.port.out.MenuReader;
 import wiki.chiu.micro.user.application.port.out.MenuWriter;
-import wiki.chiu.micro.user.application.port.out.RoleMenuReader;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Menu;
 import wiki.chiu.micro.user.domain.Role;
-import wiki.chiu.micro.user.domain.RoleMenu;
 
 /**
  * @author mingchiuli
@@ -38,18 +39,14 @@ public class MenuServiceImpl implements MenuService {
 
     private final MenuReader menuRepository;
 
-    private final RoleMenuReader roleMenuReader;
-
     private final MenuWriter roleMenuAuthorityWrapper;
     private final RoleReader roleRepository;
 
     public MenuServiceImpl(
         MenuReader menuRepository,
-        RoleMenuReader roleMenuReader,
         MenuWriter roleMenuAuthorityWrapper,
         RoleReader roleRepository) {
         this.menuRepository = menuRepository;
-        this.roleMenuReader = roleMenuReader;
         this.roleMenuAuthorityWrapper = roleMenuAuthorityWrapper;
         this.roleRepository = roleRepository;
     }
@@ -91,9 +88,7 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public MenuExport export() {
-        List<Menu> menus = menuRepository.findAll();
-        List<RoleMenu> roleMenus = roleMenuReader.findAll();
-        return new MenuExport(menus, roleMenus);
+        return menuRepository.export();
     }
 
     @Override
@@ -114,14 +109,19 @@ public class MenuServiceImpl implements MenuService {
     }
 
     private void findTargetChildrenMenuId(Long menuId, List<Menu> menuEntities) {
-        List<Menu> menus = menuRepository.findByParentId(menuId);
-        menus.forEach(
-            menu -> {
-                Menu hidden =
-                    menu.withUpdated(LocalDateTime.now()).withStatus(StatusEnum.HIDE.getCode());
-                menuEntities.add(hidden);
-                findTargetChildrenMenuId(hidden.id(), menuEntities);
-            });
+        var children = menuRepository.findAll().stream().collect(Collectors.groupingBy(Menu::parentId));
+        var pending = new ArrayDeque<Long>();
+        var visited = new HashSet<Long>();
+        pending.add(menuId);
+        visited.add(menuId);
+        while (!pending.isEmpty()) {
+            for (Menu child : children.getOrDefault(pending.remove(), List.of())) {
+                if (visited.add(child.id())) {
+                    menuEntities.add(child.withUpdated(LocalDateTime.now()).withStatus(HIDE_STATUS));
+                    pending.add(child.id());
+                }
+            }
+        }
     }
 
     private void validateMenuHierarchy(MenuDraft menu) {

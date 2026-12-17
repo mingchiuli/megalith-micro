@@ -13,10 +13,6 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleDataPermissionEnt
 public interface RoleDataPermissionRepository
     extends JpaRepository<RoleDataPermissionEntity, Long> {
 
-    List<RoleDataPermissionEntity> findByRoleId(Long roleId);
-
-    List<RoleDataPermissionEntity> findByRoleIdIn(List<Long> roleIds);
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query(

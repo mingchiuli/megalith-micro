@@ -2,18 +2,19 @@ package wiki.chiu.micro.user.adapter.out.persistence;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
+import javax.sql.DataSource;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import wiki.chiu.micro.user.adapter.out.persistence.convertor.DirectoryConvertor;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.UserPersistenceConvertor;
-import wiki.chiu.micro.user.adapter.out.persistence.entity.AuthorityEntity;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.AuthorityRepository;
-import wiki.chiu.micro.user.adapter.out.persistence.repository.MenuAuthorityRepository;
-import wiki.chiu.micro.user.adapter.out.persistence.repository.RouteServiceRepository;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
+import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.domain.Authority;
@@ -22,14 +23,11 @@ import wiki.chiu.micro.user.domain.Authority;
 public class JpaAuthorityReader implements AuthorityReader {
 
     private final AuthorityRepository authorities;
-    private final RouteServiceRepository services;
-    private final MenuAuthorityRepository menuAuthorities;
+    private final JdbcClient jdbc;
 
-    public JpaAuthorityReader(AuthorityRepository authorities, RouteServiceRepository services,
-        MenuAuthorityRepository menuAuthorities) {
+    public JpaAuthorityReader(AuthorityRepository authorities, DataSource dataSource) {
         this.authorities = authorities;
-        this.services = services;
-        this.menuAuthorities = menuAuthorities;
+        this.jdbc = JdbcClient.create(dataSource);
     }
 
     @Override
@@ -45,27 +43,35 @@ public class JpaAuthorityReader implements AuthorityReader {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ResolvedAuthority> findRoutesByStatus(Integer status) {
-        var rows = authorities.findByStatus(status);
-        var ids = rows.stream().map(AuthorityEntity::getServiceId).collect(Collectors.toSet());
-        return UserPersistenceConvertor.toRoutes(rows, services.findAllById(ids));
+        return DirectoryConvertor.routes(snapshot(status));
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AuthorityExport export() {
-        return new AuthorityExport(
-            services.findAll().stream().map(UserPersistenceConvertor::toDomain).toList(),
-            findAll(),
-            UserPersistenceConvertor.toMenuAuthorities(menuAuthorities.findAll()));
+        return snapshot(null);
+    }
+
+    private AuthorityExport snapshot(Integer status) {
+        return jdbc.sql("""
+            SELECT 'authority' AS kind, id, code, remark, prototype, method_type, route_pattern, service_id,
+                   created, updated, type, status, NULL AS name, NULL AS host, NULL AS port,
+                   NULL AS menu_id, NULL AS authority_id
+            FROM m_authority WHERE :status IS NULL OR status = :status
+            UNION ALL SELECT 'service', id, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
+                   name, host, port, NULL,NULL FROM m_service
+            UNION ALL SELECT 'assignment', id, NULL,NULL,NULL,NULL,NULL,NULL, created, updated,
+                   NULL,NULL,NULL,NULL,NULL, menu_id, authority_id FROM m_menu_authority WHERE :status IS NULL
+            """).param("status", status).query(DirectoryConvertor::authorities);
     }
 
     @Override
-    public List<Authority> findByStatusAndType(Integer status, Integer type) {
-        return UserPersistenceConvertor.toAuthorities(authorities.findByStatusAndType(status, type));
-    }
-
-    @Override
-    public List<Authority> findByIdInAndStatus(List<Long> ids, Integer status) {
-        return UserPersistenceConvertor.toAuthorities(authorities.findByIdInAndStatus(ids, status));
+    public List<MenuAuthorityView> assignments(Long menuId, Integer status, Integer type) {
+        return jdbc.sql("""
+            SELECT id, code, EXISTS (
+                SELECT 1 FROM m_menu_authority WHERE menu_id = :menuId AND authority_id = a.id
+            ) AS selected FROM m_authority a WHERE status = :status AND type = :type
+            """).param("menuId", menuId).param("status", status).param("type", type)
+            .query(DirectoryConvertor::assignment).list();
     }
 }

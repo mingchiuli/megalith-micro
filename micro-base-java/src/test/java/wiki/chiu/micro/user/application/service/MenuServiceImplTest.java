@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.user.adapter.out.persistence.RoleMenuAuthorityWrapper;
 import wiki.chiu.micro.user.application.port.out.MenuReader;
-import wiki.chiu.micro.user.application.port.out.RoleMenuReader;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Role;
 
@@ -27,7 +26,7 @@ class MenuServiceImplTest {
         RoleMenuAuthorityWrapper wrapper = mock(RoleMenuAuthorityWrapper.class);
         MenuServiceImpl service =
             new MenuServiceImpl(
-                menuRepository, mock(RoleMenuReader.class), wrapper, roleRepository);
+                menuRepository, wrapper, roleRepository);
         when(menuRepository.existsByParentId(3L)).thenReturn(true);
 
         BaseException exception = assertThrows(BaseException.class, () -> service.delete(3L));
@@ -44,7 +43,7 @@ class MenuServiceImplTest {
         RoleMenuAuthorityWrapper wrapper = mock(RoleMenuAuthorityWrapper.class);
         MenuServiceImpl service =
             new MenuServiceImpl(
-                menuRepository, mock(RoleMenuReader.class), wrapper, roleRepository);
+                menuRepository, wrapper, roleRepository);
         when(roleRepository.findAll())
             .thenReturn(
                 List.of(

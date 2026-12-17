@@ -12,10 +12,6 @@ import wiki.chiu.micro.user.adapter.out.persistence.entity.UserRoleEntity;
 
 public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> {
 
-    List<UserRoleEntity> findByUserIdIn(List<Long> userIds);
-
-    List<UserRoleEntity> findByUserId(Long userId);
-
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("DELETE FROM UserRoleEntity userRole WHERE userRole.userId = :userId")

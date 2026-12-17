@@ -14,6 +14,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.common.web.ValidatedRequest;
+import wiki.chiu.micro.user.adapter.in.http.contract.AuthorizationSnapshotRpcVo;
+import wiki.chiu.micro.user.adapter.in.http.contract.LoginSnapshotRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
@@ -42,6 +44,25 @@ public class UserInternalHttpHandler implements UserHttpService {
         this.userIdentityService = userIdentityService;
         this.roleService = roleService;
         this.v = v;
+    }
+
+    public ServerResponse loginSnapshot(ServerRequest request) {
+        return ok(loginSnapshot(requiredParam(request, "username")));
+    }
+
+    public ServerResponse authorization(ServerRequest request) {
+        Long userId = v.positive(pathVariable(request, "userId", Long::valueOf), "userId");
+        return ok(authorization(userId));
+    }
+
+    @Override
+    public Result<LoginSnapshotRpcVo> loginSnapshot(String username) {
+        return Result.success(() -> UserViewConvertor.toRpc(userIdentityService.loginSnapshot(username)));
+    }
+
+    @Override
+    public Result<AuthorizationSnapshotRpcVo> authorization(Long userId) {
+        return Result.success(() -> UserViewConvertor.toRpc(userIdentityService.authorization(userId)));
     }
 
     public ServerResponse findById(ServerRequest request) {

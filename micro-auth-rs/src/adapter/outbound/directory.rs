@@ -1,15 +1,21 @@
-use crate::domain::authorization::Authority;
-use anyhow::{Context, Result};
+use crate::{application::ports::Authorization, domain::authorization::Authority};
+use anyhow::{Context, Result, ensure};
 use cache_rs::{Argument, Cache, Contract, cache};
 use megalith_api::{client::BaseClient, user::*};
 use serde::Deserialize;
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+    time::Duration,
+};
 
 pub const USER_ACCESS: Contract = Contract::new("auth-user-access", 1, Duration::from_secs(1800));
 pub const ROLE_AUTHORIZATION: Contract =
     Contract::new("auth-role-authorization", 1, Duration::from_secs(1800));
-pub const ROLE_NAVIGATION: Contract =
+const LEGACY_NAVIGATION: Contract =
     Contract::new("auth-role-navigation", 1, Duration::from_secs(1800));
+pub const ROLE_NAVIGATION: Contract =
+    Contract::new("auth-role-navigation", 2, Duration::from_secs(1800));
 pub const AUTHORITIES: Contract =
     Contract::new("auth-system-authorities", 1, Duration::from_secs(1800));
 pub const CONTRACTS: [Contract; 4] = [
@@ -30,8 +36,8 @@ impl crate::application::ports::UserDirectory for Directory {
     async fn find_by_id(&self, id: i64) -> Result<UserEntityRpcVo> {
         Ok(self.base.user(id).await?)
     }
-    async fn find_by_login(&self, name: &str) -> Result<UserEntityRpcVo> {
-        Ok(self.base.user_by_login(name).await?)
+    async fn login_snapshot(&self, name: &str) -> Result<LoginSnapshot> {
+        Ok(self.base.login_snapshot(name).await?)
     }
     async fn require_recipient(&self, channel: crate::domain::Channel, name: &str) -> Result<()> {
         match channel {
@@ -47,55 +53,77 @@ impl crate::application::ports::UserDirectory for Directory {
         Ok(self.base.update_login(name).await?)
     }
 
-    async fn user_access(&self, id: i64, fresh: bool) -> Result<UserAccessRpcVo> {
-        if fresh {
-            return Ok(self.base.user_access(id).await?);
+    async fn authorization(&self, id: Option<i64>, fresh: bool) -> Result<Authorization> {
+        if fresh && let Some(id) = id {
+            let snapshot = self.base.authorization(id).await?;
+            ensure!(
+                snapshot.access.user_id == Some(id),
+                "unexpected authorization subject"
+            );
+            return Ok(Authorization {
+                routes: snapshot.routes.into_iter().map(Authority::from).collect(),
+                access: Some(snapshot.access),
+                roles: snapshot.roles,
+            });
         }
-        self.cached_user_access(id)
-            .await?
-            .context("missing user access")
-    }
-    async fn authorities(&self, fresh: bool) -> Result<Vec<Authority>> {
-        let started = std::time::Instant::now();
-        let result = if fresh {
-            self.load_authorities().await
+        let routes = if fresh {
+            self.load_authorities().await?
         } else {
-            self.cached_authorities()
-                .await
-                .and_then(|routes| routes.context("missing authorities"))
+            self.authorities().await?
         };
+        let Some(id) = id else {
+            return Ok(Authorization {
+                routes,
+                access: None,
+                roles: vec![],
+            });
+        };
+        let access = self
+            .cached_user_access(id)
+            .await?
+            .context("missing user access")?;
+        ensure!(
+            access.user_id == Some(id),
+            "unexpected authorization subject"
+        );
+        let roles = if access.exists && access.status == Some(0) && !access.role_ids.is_empty() {
+            self.cached_role_authorizations()
+                .await?
+                .context("missing role authorizations")?
+        } else {
+            vec![]
+        };
+        Ok(Authorization {
+            routes,
+            access: Some(access),
+            roles,
+        })
+    }
+    async fn authorities(&self) -> Result<Vec<Authority>> {
+        let started = std::time::Instant::now();
+        let result = self
+            .cached_authorities()
+            .await
+            .and_then(|routes| routes.context("missing authorities"));
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_secs(1) {
-            tracing::warn!(fresh, elapsed_ms = elapsed.as_millis(), "slow route lookup");
+            tracing::warn!(elapsed_ms = elapsed.as_millis(), "slow route lookup");
         }
         result
     }
-    async fn roles(&self, ids: &[i64], fresh: bool) -> Result<Vec<RoleAuthorizationRpcVo>> {
-        if ids.is_empty() {
+    async fn navigation(&self, roles: &[String]) -> Result<Vec<MenuRpcVo>> {
+        if roles.is_empty() {
             return Ok(Vec::new());
         }
-        if fresh {
-            return Ok(self.base.roles(ids).await?);
-        }
-        let roles = self
-            .cached_role_authorizations()
+        let mut menus = self
+            .cached_navigation()
             .await?
-            .context("missing role authorizations")?;
-        Ok(ids
+            .context("missing navigation")?;
+        Ok(roles
             .iter()
-            .map(|id| {
-                roles
-                    .iter()
-                    .find(|r| r.role_id == Some(*id))
-                    .cloned()
-                    .unwrap_or_else(|| RoleAuthorizationRpcVo::missing(*id))
-            })
+            .filter_map(|role| menus.remove(role))
+            .flatten()
             .collect())
-    }
-    async fn navigation(&self, role: &str) -> Result<Vec<MenuRpcVo>> {
-        self.cached_navigation(role)
-            .await?
-            .context("missing navigation")
     }
 }
 
@@ -111,8 +139,8 @@ impl Directory {
     }
 
     #[cache(ROLE_NAVIGATION)]
-    async fn cached_navigation(&self, role: &str) -> Result<Option<Vec<MenuRpcVo>>> {
-        Ok(Some(self.base.navigation(role).await?))
+    async fn cached_navigation(&self) -> Result<Option<HashMap<String, Vec<MenuRpcVo>>>> {
+        Ok(Some(self.base.navigation().await?))
     }
 
     #[cache(AUTHORITIES)]
@@ -157,10 +185,11 @@ impl AuthCacheEvictMessage {
             keys.insert(ROLE_AUTHORIZATION.descriptor.key(&[]));
         }
         if self.evict_menus {
+            keys.insert(ROLE_NAVIGATION.descriptor.key(&[]));
             keys.extend(
                 self.role_codes
                     .iter()
-                    .map(|code| ROLE_NAVIGATION.descriptor.key(&[Argument::string(code)])),
+                    .map(|code| LEGACY_NAVIGATION.descriptor.key(&[Argument::string(code)])),
             );
         }
         if self.evict_routes {
@@ -173,6 +202,23 @@ impl AuthCacheEvictMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_change_evicts_the_shared_snapshot_and_previous_role_keys() {
+        let event: AuthCacheEvictMessage = serde_json::from_str(
+            r#"{"roleCodes":["editor"],"evictMenus":true,"evictRoutes":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            event.keys(),
+            BTreeSet::from([
+                ROLE_NAVIGATION.descriptor.key(&[]),
+                LEGACY_NAVIGATION
+                    .descriptor
+                    .key(&[Argument::string("editor")]),
+            ])
+        );
+    }
 
     #[test]
     fn service_change_evicts_only_the_shared_route_snapshot() {

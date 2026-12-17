@@ -87,6 +87,7 @@ public class UserRoutes {
                 .POST("/sys/authority/delete", authorityHandler::delete)
                 .GET("/sys/authority/download", authorityHandler::download)
                 .GET("/inner/menu/nav", menuInternalHandler::getCurrentUserNav)
+                .GET("/inner/menu/navigation", menuInternalHandler::navigationByRole)
                 .PATCH(
                     "/inner/user/{userId}/password-lock",
                     userInternalHandler::lockAfterPasswordFailures)
@@ -94,6 +95,8 @@ public class UserRoutes {
                 .GET("/inner/user/email", userInternalHandler::findByEmail)
                 .GET("/inner/user/phone", userInternalHandler::findByPhone)
                 .GET("/inner/user/access/{userId}", userInternalHandler::findUserAccess)
+                .GET("/inner/user/authorization/{userId}", userInternalHandler::authorization)
+                .GET("/inner/user/login/snapshot", userInternalHandler::loginSnapshot)
                 .GET("/inner/role/authorizations", userInternalHandler::findAllRoleAuthorizations)
                 .POST("/inner/role/authorizations", userInternalHandler::findRoleAuthorizations)
                 .GET("/inner/user/login/query", userInternalHandler::findByUsernameOrEmailOrPhone)

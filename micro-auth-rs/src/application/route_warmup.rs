@@ -11,7 +11,7 @@ pub async fn run(
 ) {
     loop {
         // Use the normal read path, not the authoritative ticket lookup.
-        if let Err(error) = directory.authorities(false).await {
+        if let Err(error) = directory.authorities().await {
             tracing::warn!(%error, "route cache warmup failed");
         }
         tokio::select! {

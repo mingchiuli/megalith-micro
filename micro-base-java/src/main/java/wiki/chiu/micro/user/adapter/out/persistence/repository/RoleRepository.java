@@ -2,18 +2,13 @@ package wiki.chiu.micro.user.adapter.out.persistence.repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import wiki.chiu.micro.user.adapter.out.persistence.convertor.UserPersistenceConvertor;
 import wiki.chiu.micro.user.adapter.out.persistence.entity.RoleEntity;
-import wiki.chiu.micro.user.application.model.Page;
 
 /**
  * @author mingchiuli
@@ -54,13 +49,5 @@ public interface RoleRepository extends JpaRepository<RoleEntity, Long> {
 
     List<RoleEntity> findByCodeIn(List<String> roles);
 
-    Optional<RoleEntity> findByCode(String role);
-
     List<RoleEntity> findByStatus(Integer status);
-
-    default Page<RoleEntity> findPage(int pageNumber, int pageSize) {
-        var request = PageRequest.of(pageNumber - 1, pageSize, Sort.by("created", "id").ascending());
-        var page = findAll(request);
-        return UserPersistenceConvertor.toPage(page);
-    }
 }

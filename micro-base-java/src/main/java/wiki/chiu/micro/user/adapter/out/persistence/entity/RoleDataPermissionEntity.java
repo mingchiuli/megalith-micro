@@ -82,10 +82,6 @@ public class RoleDataPermissionEntity {
         return updated;
     }
 
-    public DataPermissionEnum permission() {
-        return DataPermissionEnum.valueOf(permissionCode);
-    }
-
     @Override
     public final boolean equals(Object o) {
         if (this == o) return true;

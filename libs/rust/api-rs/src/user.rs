@@ -1,5 +1,21 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginSnapshot {
+    pub user_id: i64,
+    pub password: Option<String>,
+    pub status: Option<i32>,
+    pub enabled_role: bool,
+}
+
+#[derive(Deserialize)]
+pub struct AuthorizationSnapshot {
+    pub access: UserAccessRpcVo,
+    pub roles: Vec<RoleAuthorizationRpcVo>,
+    pub routes: Vec<AuthorityRpcVo>,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthorityRpcVo {
@@ -78,52 +94,10 @@ pub struct UserAccessRpcVo {
     pub role_ids: Vec<i64>,
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Deserialize)]
 pub struct UserEntityRpcVo {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub password: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub phone: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub created: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub updated: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_login: Option<String>,
-}
-
-impl UserAccessRpcVo {
-    pub fn missing(user_id: i64) -> Self {
-        Self {
-            user_id: Some(user_id),
-            exists: false,
-            status: None,
-            role_ids: Vec::new(),
-        }
-    }
-}
-impl RoleAuthorizationRpcVo {
-    pub fn missing(role_id: i64) -> Self {
-        Self {
-            role_id: Some(role_id),
-            exists: false,
-            code: None,
-            status: None,
-            authority_codes: Vec::new(),
-            data_permissions: Vec::new(),
-        }
-    }
 }
