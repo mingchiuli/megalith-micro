@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1040" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1480" role="img" aria-labelledby="title desc">
   <title id="title">Megalith Micro system architecture</title>
-  <desc id="desc">nginx serves a Vue frontend and routes API and WebSocket requests through Gateway.
+  <desc id="desc">VPS nginx terminates public TLS and routes pages to Vue SSR and API and WebSocket requests to Gateway.
     Auth resolves each route. Base owns MariaDB and the outbox, Exhibit presents articles,
     Search maintains Meilisearch, and Sync coordinates editors through Redis. RabbitMQ delivers
-    events. All seven apps export telemetry to OpenObserve. Deployment and management are private.</desc>
+    events. All seven apps export telemetry to OpenObserve. OpenWrt in mainland China opens a
+    WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
+    filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
+    services. The CI runner connects to the VPS, while operators connect directly to OpenWrt.</desc>
   <defs>
     <style>
       text { font-family: Arial, "Liberation Sans", sans-serif; text-anchor: middle; fill: #334860; font-size: 17px }
@@ -16,6 +19,8 @@
       .event { fill: none; stroke: #087564; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#event) }
       .green { fill: #086958 }
       .light { fill: #fff }
+      .tunnel { fill: #d3e7ff; font-size: 16px }
+      .link { fill: none; stroke: #087564; stroke-width: 2; marker-end: url(#event) }
     </style>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#416ca8"/>
@@ -28,9 +33,9 @@
     </marker>
   </defs>
 
-  <rect width="1120" height="1040" rx="18" fill="#f7f9fd"/>
-  <rect x="16" y="16" width="1088" height="498" rx="14" fill="#eaf1fb"/>
-  <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATION HOST</text>
+  <rect width="1120" height="1480" rx="18" fill="#f7f9fd"/>
+  <rect x="16" y="16" width="1088" height="528" rx="14" fill="#eaf1fb"/>
+  <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATIONS · US VPS</text>
   <text x="905" y="47" class="label">7 applications · Docker Compose</text>
 
   <!-- Browser traffic and independent SSR prefetch -->
@@ -40,8 +45,8 @@
   <path class="wire" d="M296 114H430"/>
   <text x="363" y="101" class="label">HTTPS</text>
   <rect x="430" y="72" width="260" height="84" rx="12" class="card"/>
-  <text x="560" y="106" class="name">nginx</text>
-  <text x="560" y="134">TLS · reverse proxy</text>
+  <text x="560" y="106" class="name">VPS nginx · 443</text>
+  <text x="560" y="134">TLS termination · routing</text>
   <path class="wire" d="M690 114H824"/>
   <text x="757" y="101" class="label">Pages / assets</text>
   <rect x="824" y="72" width="260" height="84" rx="12" class="card"/>
@@ -49,7 +54,8 @@
   <text x="954" y="134">Bun · Vue SSR</text>
 
   <path class="wire" d="M560 156V226"/>
-  <text x="630" y="196" class="label">/api · /wsapi</text>
+  <text x="648" y="183" class="label">/api/ → HTTP</text>
+  <text x="672" y="206" class="label">/wsapi/ → WS upgrade</text>
   <path class="wire" d="M954 156V268H706"/>
   <text x="830" y="254" class="label">SSR prefetch</text>
   <rect x="414" y="226" width="292" height="84" rx="12" fill="#214d89"/>
@@ -91,56 +97,122 @@
   <text x="968" y="454">Yrs · presence</text>
   <text x="968" y="478">Base initializes rooms</text>
 
-  <!-- The transport is shared, not a single application-level client. -->
-  <path class="wire" marker-start="url(#back)" d="M560 514V542"/>
-  <rect x="36" y="542" width="1048" height="52" rx="10" fill="#193652"/>
-  <text x="560" y="575" class="name light">Application traffic  ·  WireGuard over WSS  ·  Router nginx</text>
-  <path class="wire" marker-start="url(#back)" d="M560 594V622"/>
+  <text x="560" y="525" class="label">Docker aliases: *.svc.chiu.wiki (local apps)  ·  VPS dnsmasq: *.infra.chiu.wiki (router services)</text>
 
-  <rect x="16" y="622" width="1088" height="260" rx="14" fill="#e4f4ef"/>
-  <text x="36" y="653" class="section green">02   PRIVATE DATA SERVICES ON THE ROUTER</text>
-  <g transform="translate(36 674)">
+  <!-- The WSS dial direction is opposite to the application request direction. -->
+  <path class="wire" d="M205 544V590"/>
+  <text x="36" y="577" class="section">02   SITE LINK</text>
+  <text x="240" y="577" class="section">CROSS-BORDER APPLICATION TUNNEL · WIREGUARD OVER WSS</text>
+  <rect x="36" y="590" width="338" height="145" rx="12" fill="#193652"/>
+  <text x="205" y="619" class="tunnel">United States · VPS</text>
+  <text x="205" y="650" class="name light">WireGuard server · wg0</text>
+  <text x="205" y="687" class="light">wstunnel server · TCP 8443</text>
+  <text x="205" y="713" class="tunnel">Separate from public nginx</text>
+  <rect x="746" y="590" width="338" height="145" rx="12" fill="#193652"/>
+  <text x="915" y="619" class="tunnel">Mainland China · OpenWrt</text>
+  <text x="915" y="650" class="name light">WireGuard client · chiu_wg</text>
+  <text x="915" y="687" class="light">wstunnel client</text>
+  <text x="915" y="713" class="tunnel">Initiates outbound WSS</text>
+  <!-- A logical boundary on the public path, not a managed tunnel endpoint. -->
+  <rect x="650" y="590" width="50" height="145" rx="8" fill="#fff0d8"/>
+  <path d="M675 590V735" stroke="#a35412" stroke-width="2" stroke-dasharray="5 5"/>
+  <text x="512" y="616" class="label">Requests to data services</text>
+  <path class="wire" d="M374 631H746"/>
+  <text x="512" y="667" class="name">International transit</text>
+  <rect x="638" y="646" width="74" height="32" rx="8" fill="#934510"/>
+  <text x="675" y="668" class="light" font-weight="bold">GFW</text>
+  <path class="link" d="M746 693H374"/>
+  <text x="512" y="721" class="green">WSS connection setup</text>
+
+  <!-- Only the service listeners are reachable over the application tunnel. -->
+  <rect x="16" y="758" width="1088" height="418" rx="14" fill="#e4f4ef"/>
+  <text x="36" y="784" class="section green">03   ROUTER NGINX · PRIVATE SERVICES IN MAINLAND CHINA</text>
+  <path class="link" d="M915 735V795H347V813"/>
+  <path class="link" d="M880 795V813"/>
+  <rect x="36" y="813" width="622" height="63" rx="10" class="store"/>
+  <text x="347" y="839" class="name">TCP stream proxy</text>
+  <text x="347" y="863">SQL · Redis protocol · AMQP</text>
+  <rect x="675" y="813" width="409" height="63" rx="10" class="store"/>
+  <text x="880" y="839" class="name">HTTP reverse proxy</text>
+  <text x="880" y="863">Search API · OTLP ingestion</text>
+  <path class="link" d="M134 876V912"/>
+  <path class="link" d="M347 876V912"/>
+  <path class="link" d="M560 876V912"/>
+  <path class="link" d="M773 876V912"/>
+  <path class="link" d="M986 876V912"/>
+  <g class="green">
+    <text x="166" y="900" class="green">3306</text>
+    <text x="379" y="900" class="green">6379</text>
+    <text x="592" y="900" class="green">5672</text>
+    <text x="805" y="900" class="green">7700</text>
+    <text x="1018" y="900" class="green">5080</text>
+  </g>
+  <g transform="translate(36 912)">
     <rect width="196" height="102" rx="10" class="store"/>
     <text x="98" y="31" class="name">MariaDB</text>
     <text x="98" y="59">Base owns writes</text>
     <text x="98" y="83">Data + outbox</text>
   </g>
-  <g transform="translate(249 674)">
+  <g transform="translate(249 912)">
     <rect width="196" height="102" rx="10" class="store"/>
     <text x="98" y="31" class="name">Redis</text>
     <text x="98" y="59">L2 cache · locks</text>
     <text x="98" y="83">Feeds · room streams</text>
   </g>
-  <g transform="translate(462 674)">
+  <g transform="translate(462 912)">
     <rect width="196" height="102" rx="10" class="store"/>
     <text x="98" y="31" class="name">RabbitMQ</text>
     <text x="98" y="59">Events · retries</text>
     <text x="98" y="83">Cache invalidation</text>
   </g>
-  <g transform="translate(675 674)">
+  <g transform="translate(675 912)">
     <rect width="196" height="102" rx="10" class="store"/>
     <text x="98" y="31" class="name">Meilisearch</text>
     <text x="98" y="59">Public · admin</text>
     <text x="98" y="83">Revision history</text>
   </g>
-  <g transform="translate(888 674)">
+  <g transform="translate(888 912)">
     <rect width="196" height="102" rx="10" class="store"/>
     <text x="98" y="31" class="name">OpenObserve</text>
     <text x="98" y="59">OTLP from all apps</text>
     <text x="98" y="83">Logs · traces · metrics</text>
   </g>
-  <path class="event" d="M134 776V826H527V776"/>
-  <text x="330" y="812" class="green">Base publishes committed events</text>
-  <path class="event" d="M593 776V826H666"/>
-  <rect x="668" y="805" width="416" height="42" rx="10" class="store"/>
-  <text x="876" y="832" class="green">Consumers: Auth · Exhibit · Search · Base</text>
-  <text x="560" y="871" class="green">Consumers invalidate caches, update indexes and clean up deleted content.</text>
+  <path class="event" d="M134 1014V1064H527V1014"/>
+  <text x="330" y="1050" class="green">Base publishes committed events</text>
+  <path class="event" d="M593 1014V1064H666"/>
+  <rect x="668" y="1043" width="416" height="42" rx="10" class="store"/>
+  <text x="876" y="1070" class="green">Consumers: Auth · Exhibit · Search · Base</text>
+  <text x="560" y="1109" class="green">Consumers invalidate caches, update indexes and clean up deleted content.</text>
+  <text x="560" y="1150" class="green">Maintenance only: nginx HTTP 15672 allows GET for selected RabbitMQ search queues, not the full API.</text>
 
-  <text x="36" y="921" class="section">03   SEPARATE ACCESS PATHS</text>
-  <rect x="36" y="941" width="510" height="78" rx="10" class="card"/>
-  <text x="291" y="972" class="name">GitHub Actions → application host</text>
-  <text x="291" y="998">CI WireGuard peer · SSH · Compose deployment</text>
-  <rect x="574" y="941" width="510" height="78" rx="10" class="card"/>
-  <text x="829" y="972" class="name">Operator → home WireGuard</text>
-  <text x="829" y="998">LuCI · RabbitMQ management · OpenObserve UI</text>
+  <!-- Both paths below use native WireGuard, without the WSS transport. -->
+  <text x="36" y="1214" class="section">04   DEPLOYMENT AND ADMINISTRATION · NATIVE WIREGUARD</text>
+  <rect x="36" y="1238" width="252" height="80" rx="10" class="card"/>
+  <text x="162" y="1270" class="name">GitHub Actions</text>
+  <text x="162" y="1297">Temporary WG client</text>
+  <path class="wire" d="M288 1278H416"/>
+  <text x="352" y="1265" class="label">UDP</text>
+  <rect x="416" y="1238" width="280" height="80" rx="10" class="card"/>
+  <text x="556" y="1270" class="name">US VPS · wg0</text>
+  <text x="556" y="1297">WG server · separate CI peer</text>
+  <path class="wire" d="M696 1278H795"/>
+  <text x="746" y="1265" class="label">SSH</text>
+  <rect x="795" y="1238" width="289" height="80" rx="10" class="card"/>
+  <text x="940" y="1270" class="name">VPS deployment</text>
+  <text x="940" y="1297">Compose · changed services</text>
+  <rect x="36" y="1355" width="252" height="80" rx="10" class="card"/>
+  <text x="162" y="1387" class="name">Operator device</text>
+  <text x="162" y="1414">Home WG client</text>
+  <path class="wire" d="M288 1395H416"/>
+  <text x="352" y="1382" class="label">DDNS · UDP</text>
+  <rect x="416" y="1355" width="280" height="80" rx="10" class="card"/>
+  <text x="556" y="1387" class="name">OpenWrt · wg_home</text>
+  <text x="556" y="1414">WG server · private DNS</text>
+  <path class="wire" d="M696 1395H795"/>
+  <text x="746" y="1382" class="label">HTTPS</text>
+  <rect x="795" y="1335" width="289" height="120" rx="10" class="card"/>
+  <text x="940" y="1363" class="name">Router nginx · 9443</text>
+  <text x="940" y="1389">OpenObserve · RabbitMQ UI</text>
+  <path d="M815 1402H1064" stroke="#a8bfde"/>
+  <text x="940" y="1434">uhttpd · 443 → LuCI</text>
 </svg>

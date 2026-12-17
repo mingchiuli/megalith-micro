@@ -19,7 +19,7 @@ must succeed together. Updating a search index or evicting cached content can be
 
 [![Megalith Micro: browser and SSR requests share one authorization gateway. Seven applications connect to private data services through WireGuard.](docs/architecture.svg)](docs/architecture.svg)
 
-**Reading.** nginx sends page requests to Vue SSR on Bun. Each render has its own router,
+**Reading.** VPS nginx terminates TLS and sends page requests to Vue SSR on Bun. Each render has its own router,
 state and HTTP client. SSR prefetch and browser API requests use the same Rust gateway.
 For each routed request, Auth resolves the destination and principal in one call. The gateway
 passes that identity to the selected service; browser JavaScript never reads the HttpOnly tokens.
@@ -35,8 +35,12 @@ Article details still resolve the current publication from Base.
 
 **Deployment.** Each application ships as a native executable in its own OCI image:
 GraalVM Native Image for Spring Boot, Rust release binaries and a standalone Bun server.
-The application host reaches the router’s data services over WireGuard carried by WSS.
-Deployment and administration use separate WireGuard peers, not public management endpoints.
+
+**Cross-border networking.** OpenWrt in mainland China opens a WSS connection to the US VPS.
+The diagram marks the Great Firewall (GFW) at the mainland network boundary. Over this link,
+VPS applications use WireGuard to reach router nginx, which proxies private TCP and HTTP services.
+For deployment, GitHub Actions connects to the VPS; for administration, the operator connects
+directly to OpenWrt. Both use native WireGuard, independent of the application tunnel.
 
 ## Further reading
 

@@ -65,9 +65,31 @@ is observed at the gateway; the browser does not export directly to the private 
 Gateway request metrics use the authorized route pattern, with a bounded `unknown` label when the
 auth response omits it.
 
-The application tunnel uses [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard)
-as its WSS transport. GitHub Actions uses a separate native WireGuard peer on the application
-host. Neither path grants access to the router's full RabbitMQ management API.
+**Public ingress.** VPS nginx terminates HTTPS, serves `/` and `/assets/` through the
+frontend, and strips `/api/` and `/wsapi/` before forwarding to the gateway. It passes the
+WebSocket upgrade headers on `/wsapi/`. SSR prefetch calls the gateway over the Docker network.
+
+**Cross-border link.** The application host is in the United States and the data services
+are in mainland China. The dashed GFW (Great Firewall) line in the [diagram](architecture.svg)
+marks a logical filtering boundary on the mainland side of the international Internet path,
+not a measured network hop, a proxy we operate or the OpenWrt firewall. The two arrows show
+who opens the WSS connection and who sends application requests, not two separate tunnels.
+The paths taken by browsers, CI runners and operators depend on their locations.
+
+WireGuard peers are symmetric. In the diagram, *client* means the peer
+that initiates the connection and *server* means the listening endpoint.
+
+| Path | Client → server | What travels inside |
+| --- | --- | --- |
+| Application | OpenWrt `chiu_wg` → VPS `wg0` via [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) | VPS applications call router nginx over the established tunnel. |
+| Deployment | GitHub Actions runner → VPS `wg0` via native UDP | A separate, temporary peer runs the Compose deployment over SSH. |
+| Administration | Operator device → OpenWrt `wg_home` via native UDP | Private DNS, router administration and management UIs. |
+
+**Private ingress.** The OpenWrt wstunnel client carries WireGuard UDP to the VPS wstunnel
+server on TCP `8443`, independently of public nginx. On the router, nginx `stream` proxies
+MariaDB, Redis and AMQP. Its HTTP listeners proxy Meilisearch, OpenObserve ingestion and
+GET requests for selected RabbitMQ queues. Neither application nor CI peers get the full
+RabbitMQ management API.
 
 For direct administration, the operator connects to a separate WireGuard listener on the router.
 Public DDNS identifies the tunnel endpoint only. The home resolver answers the management
