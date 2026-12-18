@@ -148,8 +148,14 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
 - Use ACME DNS-01 for the management certificate. Verify the chain, all nginx hostnames and the
   key pair before reloading nginx. Check the served certificate after reload. Keep the HTTPS
   listener closed to application traffic until a trusted certificate is available.
-- Verify OpenObserve, RabbitMQ, Zashboard and AdGuard Home over the home tunnel on `9443`, and verify denial
-  from the WAN, LAN and the application peer. For Zashboard, check authenticated API calls and
+- Publish nginx `9443` only on the router's LAN and management tunnel addresses. Match each
+  ingress interface and source before Docker DNAT and restrict forwarding to the published port.
+  Preserve the LAN and management peer allowlists in both active and renewal configurations.
+- Test the five management names from a LAN client with WireGuard off and again over `wg_home`.
+  Confirm they resolve to the corresponding router address, not Fake-IP, while `home.chiu.wiki`
+  still resolves publicly. Verify OpenObserve, RabbitMQ, Zashboard and AdGuard Home on `9443`
+  from both paths, and verify denial from the WAN and the application peer.
+  For Zashboard, check authenticated API calls and
   live WebSocket updates, and confirm the operator peer cannot reach `9090` directly.
   For AdGuard Home, check that the LuCI link opens the login page, anonymous `/control/status`
   returns `401`, and LAN DNS still blocks advertising domains while resolving normal sites.
@@ -160,6 +166,75 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
   application peer. Keep a tested LAN SSH recovery path when changing tunnel or firewall rules.
 - Check the authoritative DDNS record separately from local DNS caches and the active client
   profile. Editing an exported WireGuard file does not change a previously imported tunnel.
+
+### macOS split DNS
+
+Bind the management names to the WireGuard **network service**, not a permanent
+`/etc/resolver/home.chiu.wiki` file. A fixed resolver stays active even when the tunnel
+is down. Do not send the entire `home.chiu.wiki` suffix to the VPN: the public endpoint
+must resolve before WireGuard can connect.
+
+1. Run `scutil --nc list` and find the UUID next to `chiu-home`. Obtain the router's
+   tunnel DNS address from the operator configuration. Confirm the tunnel routes that
+   address and the WireGuard profile does not override global DNS.
+2. Run `sudo scutil --prefs`. Replace `SERVICE_UUID` below with that Mac's UUID:
+
+   ```text
+   get /NetworkServices/SERVICE_UUID/DNS
+   d.show
+   ```
+
+   Record the original dictionary locally. The following example assumes it contains
+   only `__INACTIVE__ : TRUE`. If the path is missing or already has custom settings,
+   stop and review them: `set` replaces the entire DNS dictionary.
+3. In the same session, substitute the actual tunnel resolver for `TUNNEL_DNS` and
+   the same UUID for `SERVICE_UUID`. The `*` marks an array and `#` a number.
+
+   ```text
+   d.init
+   d.add ServerAddresses * TUNNEL_DNS
+   d.add SupplementalMatchDomains * luci.home.chiu.wiki clash.home.chiu.wiki adguard.home.chiu.wiki monitor.home.chiu.wiki mq.home.chiu.wiki
+   d.add SupplementalMatchDomainsNoSearch # 1
+   d.show
+   set /NetworkServices/SERVICE_UUID/DNS
+   commit
+   apply
+   quit
+   ```
+
+4. If a legacy `/etc/resolver/home.chiu.wiki` file points at the tunnel, move it
+   **outside** `/etc/resolver/` for rollback. Leave unrelated resolver files alone.
+
+**Verify** with the tunnel on, then off on the home LAN. Use the macOS resolver rather
+than `dig` or `nslookup`, which can bypass the system's split DNS selection.
+
+```sh
+scutil --dns
+for name in luci clash adguard monitor mq; do
+  dscacheutil -q host -a name "$name.home.chiu.wiki"
+done
+dscacheutil -q host -a name home.chiu.wiki
+```
+
+With WireGuard on, expect five supplemental resolvers and the router's tunnel address.
+With it off, those resolvers should disappear and the five names should return the LAN
+address at home. The public endpoint must resolve publicly in both cases. Recheck the UUID
+and settings after reimporting or editing the profile; a replacement service may have a new UUID.
+
+**Roll back** in `sudo scutil --prefs` by restoring the recorded dictionary. For the
+original inactive-only configuration, use:
+
+```text
+d.init
+d.add __INACTIVE__ ? true
+set /NetworkServices/SERVICE_UUID/DNS
+commit
+apply
+quit
+```
+
+Restore the old resolver file only if intentionally returning to fixed DNS. If results
+are stale, run `dscacheutil -flushcache` and repeat the checks.
 
 ## Pull request checks
 

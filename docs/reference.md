@@ -84,7 +84,7 @@ its own private names; ordinary application DNS lookups do not travel across the
 | --- | --- | --- |
 | `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend`, `redis` |
 | `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
-| `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor`, `mq`, `clash` and `adguard` use the management proxy; `luci` uses uhttpd |
+| `home.chiu.wiki` | LAN and home WireGuard dnsmasq instances | `monitor`, `mq`, `clash` and `adguard` use the management proxy; `luci` uses uhttpd |
 
 Compose service names remain valid for deployment and existing routes. Application URLs use
 the aliases, so `search.svc.chiu.wiki` identifies the search application, whereas
@@ -114,7 +114,7 @@ that initiates the connection and *server* means the listening endpoint.
 | --- | --- | --- |
 | Application | OpenWrt `chiu_wg` → VPS `wg0` via [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) | VPS applications call router nginx over the established tunnel. |
 | Deployment | GitHub Actions runner → VPS `wg0` via native UDP | A separate, temporary peer runs the Compose deployment over SSH. |
-| Administration | Operator device → OpenWrt `wg_home` via native UDP | Private DNS, router administration and management UIs. |
+| Administration | Operator device → OpenWrt over the home LAN or `wg_home` via native UDP | Private DNS, router administration and management UIs. |
 
 **Private ingress.** The OpenWrt wstunnel client carries WireGuard UDP to the VPS wstunnel
 server on TCP `8443`, independently of public nginx. On the router, nginx `stream` proxies
@@ -127,10 +127,20 @@ RabbitMQ management API.
 **Finding the router.** OpenWrt DDNS checks the PPPoE WAN IPv4 address every five minutes.
 It updates the public `home.chiu.wiki` A record through the NameSilo HTTPS API on change
 and forces an update every 72 hours. The operator resolves this endpoint **before** connecting.
-Once connected, home dnsmasq resolves the management names to the router's tunnel address.
-nginx serves OpenObserve, RabbitMQ, Zashboard and AdGuard Home on `9443`; uhttpd serves LuCI on `443`
-and separately on the LAN. No UI is exposed on the WAN.
+
+**Management access.** LAN dnsmasq answers the five management names locally before
+AdGuard Home or OpenClash can process them. The independent `wg_home` resolver answers
+the same names with the tunnel address. Neither resolver overrides the public DDNS endpoint.
+On both addresses, uhttpd serves LuCI on `443` and nginx serves OpenObserve, RabbitMQ,
+Zashboard and AdGuard Home on `9443`. Only the home LAN and the designated management peer
+can reach these UIs, not the WAN or the application peer.
 See the [router cutover checks](../scripts/README.md#router-cutover-checklist).
+
+**macOS split DNS.** The `chiu-home` VPN service sends queries for the five management
+names to the tunnel resolver only while connected. Other names, including the public
+`home.chiu.wiki` endpoint, stay on the normal resolver. Disconnecting removes the VPN
+rules so the home LAN can answer directly. This is a per-Mac setting, not part of the
+exported WireGuard profile. See [setup, verification and rollback](../scripts/README.md#macos-split-dns).
 
 **Zashboard.** The OpenClash button in LuCI opens `https://clash.home.chiu.wiki:9443/ui/zashboard/`.
 The nginx container reaches the OpenWrt host through the mounted `clash.sock` Unix socket.

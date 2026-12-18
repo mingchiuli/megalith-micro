@@ -43,11 +43,11 @@ Redis runs alongside them on the US VPS, keeping cache, lock and editing traffic
 **Cross-border networking.** OpenWrt in mainland China opens a WSS connection to the US VPS.
 The diagram marks the Great Firewall (GFW) at the mainland network boundary. Over this link,
 VPS applications use WireGuard to reach router nginx, which proxies private TCP and HTTP services.
-For deployment, GitHub Actions connects to the VPS; for administration, the operator connects
-directly to OpenWrt. Both use native WireGuard, independent of the application tunnel.
+GitHub Actions deploys to the VPS over native WireGuard. Operators reach OpenWrt directly
+on the home LAN or through a separate native WireGuard tunnel when away.
 
 **DNS and TLS.** OpenWrt updates the public `home.chiu.wiki` address for WireGuard.
-Management names resolve privately inside the tunnel. The VPS and router independently
+The same management names resolve to the router's LAN or tunnel address. The VPS and router independently
 [renew their certificates](docs/reference.md#dynamic-dns-and-certificate-renewal) using DNS-01.
 
 ## Further reading

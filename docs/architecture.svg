@@ -6,7 +6,8 @@
     events. All seven apps export telemetry to OpenObserve. OpenWrt in mainland China opens a
     WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
     filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
-    services. The CI runner connects to the VPS, while operators connect directly to OpenWrt.
+    services. The CI runner connects to the VPS. Operators use the same private management
+    names on the home LAN and over WireGuard when away.
     LuCI uses uhttpd. Router nginx in Docker uses separate mounted Unix sockets and socat
     on OpenWrt to reach the Mihomo controller and AdGuard Home web UI over loopback.
     OpenWrt updates the public WireGuard endpoint via NameSilo DDNS. The VPS and OpenWrt each
@@ -186,8 +187,8 @@
   <text x="560" y="1109" class="green">Consumers invalidate caches, update indexes and clean up deleted content.</text>
   <text x="560" y="1150" class="green">Maintenance only: nginx HTTP 15672 allows GET for selected RabbitMQ search queues, not the full API.</text>
 
-  <!-- Both paths below use native WireGuard, without the WSS transport. -->
-  <text x="36" y="1214" class="section">04   DEPLOYMENT AND ADMINISTRATION · NATIVE WIREGUARD</text>
+  <!-- Local administration needs no tunnel. Remote administration and CI use native WireGuard. -->
+  <text x="36" y="1214" class="section">04   DEPLOYMENT AND ADMINISTRATION · NATIVE WIREGUARD OR HOME LAN</text>
   <rect x="36" y="1238" width="252" height="80" rx="10" class="card"/>
   <text x="162" y="1270" class="name">GitHub Actions</text>
   <text x="162" y="1297">Temporary WG client</text>
@@ -203,12 +204,14 @@
   <text x="940" y="1297">Compose · changed services</text>
   <rect x="36" y="1355" width="252" height="80" rx="10" class="card"/>
   <text x="162" y="1387" class="name">Operator device</text>
-  <text x="162" y="1414">WG client · home.chiu.wiki</text>
-  <path class="wire" d="M288 1395H416"/>
-  <text x="352" y="1382" class="label">WG · UDP</text>
+  <text x="162" y="1414">Same management URLs</text>
+  <path class="wire" d="M288 1379H416"/>
+  <text x="352" y="1370" class="label">Home LAN</text>
+  <path class="wire" d="M288 1419H416"/>
+  <text x="352" y="1410" class="label">Remote WG</text>
   <rect x="416" y="1355" width="280" height="80" rx="10" class="card"/>
-  <text x="556" y="1387" class="name">OpenWrt · wg_home</text>
-  <text x="556" y="1414">WG server · private DNS</text>
+  <text x="556" y="1387" class="name">OpenWrt · split DNS</text>
+  <text x="556" y="1414">br-lan or wg_home</text>
   <path class="wire" d="M696 1395H795"/>
   <text x="746" y="1382" class="label">HTTPS</text>
   <rect x="795" y="1355" width="289" height="80" rx="10" class="card"/>
@@ -265,7 +268,7 @@
   <rect x="802" y="1530" width="282" height="84" rx="10" class="card"/>
   <text x="943" y="1562" class="name">Operator device</text>
   <text x="943" y="1590">Before connecting to wg_home</text>
-  <text x="560" y="1643" class="label">Inside wg_home, private DNS resolves luci, monitor, mq, clash and adguard under home.chiu.wiki to the router.</text>
+  <text x="560" y="1643" class="label">Private DNS: luci, monitor, mq, clash and adguard under home.chiu.wiki → LAN address at home · tunnel address away</text>
 
   <!-- DNS-01 is independent of the WAN address and the operator tunnel. -->
   <rect x="16" y="1676" width="1088" height="318" rx="14" fill="#e4f4ef"/>
