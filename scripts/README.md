@@ -148,9 +148,13 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
 - Use ACME DNS-01 for the management certificate. Verify the chain, all nginx hostnames and the
   key pair before reloading nginx. Check the served certificate after reload. Keep the HTTPS
   listener closed to application traffic until a trusted certificate is available.
-- Verify OpenObserve, RabbitMQ and Zashboard over the home tunnel on `9443`, and verify denial
+- Verify OpenObserve, RabbitMQ, Zashboard and AdGuard Home over the home tunnel on `9443`, and verify denial
   from the WAN, LAN and the application peer. For Zashboard, check authenticated API calls and
   live WebSocket updates, and confirm the operator peer cannot reach `9090` directly.
+  For AdGuard Home, check that the LuCI link opens the login page, anonymous `/control/status`
+  returns `401`, and LAN DNS still blocks advertising domains while resolving normal sites.
+  The APK virtual package records the manually installed core version for LuCI dependencies;
+  update it alongside the binary. Recheck the local dashboard link after LuCI plugin upgrades.
   Test LuCI separately on the router's LAN address from the home LAN (`80`
   and `443`) and on the operator tunnel address (`443`). Verify denial from the WAN and the
   application peer. Keep a tested LAN SSH recovery path when changing tunnel or firewall rules.

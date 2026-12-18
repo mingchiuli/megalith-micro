@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 2246" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 2326" role="img" aria-labelledby="title desc">
   <title id="title">Megalith Micro system architecture</title>
   <desc id="desc">VPS nginx terminates public TLS and routes pages to Vue SSR and API and WebSocket requests to Gateway.
     Auth resolves each route. Base owns MariaDB and the outbox, Exhibit presents articles,
@@ -7,8 +7,8 @@
     WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
     filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
     services. The CI runner connects to the VPS, while operators connect directly to OpenWrt.
-    LuCI uses uhttpd. For Zashboard, router nginx in Docker connects through the mounted
-    clash.sock Unix socket to socat on OpenWrt, which forwards to the local Mihomo controller.
+    LuCI uses uhttpd. Router nginx in Docker uses separate mounted Unix sockets and socat
+    on OpenWrt to reach the Mihomo controller and AdGuard Home web UI over loopback.
     OpenWrt updates the public WireGuard endpoint via NameSilo DDNS. The VPS and OpenWrt each
     renew their own Let's Encrypt certificate using NameSilo DNS-01 challenges.</desc>
   <defs>
@@ -37,7 +37,7 @@
     </marker>
   </defs>
 
-  <rect width="1120" height="2246" rx="18" fill="#f7f9fd"/>
+  <rect width="1120" height="2326" rx="18" fill="#f7f9fd"/>
   <rect x="16" y="16" width="1088" height="604" rx="14" fill="#eaf1fb"/>
   <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATIONS · US VPS</text>
   <text x="905" y="47" class="label">7 applications · Docker Compose</text>
@@ -213,31 +213,42 @@
   <text x="746" y="1382" class="label">HTTPS</text>
   <rect x="795" y="1355" width="289" height="80" rx="10" class="card"/>
   <text x="940" y="1387" class="name">uhttpd · 443</text>
-  <text x="940" y="1414">LuCI · OpenClash settings</text>
+  <text x="940" y="1414">LuCI · OpenClash · AdGuard Home</text>
 
-  <!-- Management traffic only. The mounted socket crosses the container boundary. -->
+  <!-- Only management requests cross these sockets, not LAN DNS or proxy traffic. -->
   <path class="wire" d="M556 1435V1469H181V1502"/>
   <text x="366" y="1459" class="label">HTTPS / WSS</text>
-  <rect x="36" y="1502" width="290" height="114" rx="10" class="card"/>
+  <rect x="36" y="1502" width="290" height="194" rx="10" class="card"/>
   <text x="181" y="1533" class="name">Docker nginx · 9443</text>
   <text x="181" y="1561">OpenObserve · RabbitMQ UI</text>
-  <text x="181" y="1589">Zashboard · clash.home.chiu.wiki</text>
-  <path class="wire" d="M326 1559H493"/>
-  <text x="410" y="1545" class="label">Unix socket</text>
-  <text x="410" y="1585" class="label">clash.sock</text>
-  <rect x="493" y="1502" width="194" height="114" rx="10" class="card"/>
-  <text x="590" y="1533" class="name">socat</text>
-  <text x="590" y="1561">OpenWrt host</text>
-  <text x="590" y="1589">Control traffic only</text>
-  <path class="wire" d="M687 1559H833"/>
-  <text x="760" y="1545" class="label">Loopback</text>
-  <text x="760" y="1585" class="label">TCP 9090</text>
-  <rect x="833" y="1502" width="251" height="114" rx="10" class="card"/>
-  <text x="959" y="1533" class="name">Mihomo controller</text>
-  <text x="959" y="1561">REST API · WebSocket</text>
-  <text x="959" y="1589">No direct WG access</text>
+  <path d="M56 1578H306" stroke="#a8bfde"/>
+  <text x="181" y="1606">Zashboard</text>
+  <text x="181" y="1628" class="label">clash.home.chiu.wiki</text>
+  <text x="181" y="1658">AdGuard Home</text>
+  <text x="181" y="1680" class="label">adguard.home.chiu.wiki</text>
+  <path class="wire" d="M326 1611H430V1546H493"/>
+  <text x="406" y="1533" class="label">clash.sock</text>
+  <path class="wire" d="M326 1662H493"/>
+  <text x="410" y="1649" class="label">adguard.sock</text>
+  <rect x="493" y="1502" width="194" height="194" rx="10" class="card"/>
+  <text x="590" y="1555" class="name">socat</text>
+  <text x="590" y="1586">OpenWrt host</text>
+  <text x="590" y="1614">Unix sockets</text>
+  <text x="590" y="1642">Control traffic only</text>
+  <path class="wire" d="M687 1546H833"/>
+  <text x="760" y="1533" class="label">Loopback</text>
+  <text x="760" y="1572" class="label">TCP 9090</text>
+  <rect x="833" y="1502" width="251" height="88" rx="10" class="card"/>
+  <text x="959" y="1539" class="name">Mihomo controller</text>
+  <text x="959" y="1567">REST API · WebSocket</text>
+  <path class="wire" d="M687 1652H833"/>
+  <text x="760" y="1639" class="label">Loopback</text>
+  <text x="760" y="1678" class="label">TCP 3000</text>
+  <rect x="833" y="1608" width="251" height="88" rx="10" class="card"/>
+  <text x="959" y="1645" class="name">AdGuard Home</text>
+  <text x="959" y="1673">Web UI · separate login</text>
 
-  <g transform="translate(0 160)">
+  <g transform="translate(0 240)">
   <!-- Public A records locate the VPN. Private names are resolved only inside it. -->
   <rect x="16" y="1478" width="1088" height="182" rx="14" fill="#eaf1fb"/>
   <text x="36" y="1510" class="section">05   DYNAMIC DNS · FIND THE HOME WIREGUARD ENDPOINT</text>
@@ -254,7 +265,7 @@
   <rect x="802" y="1530" width="282" height="84" rx="10" class="card"/>
   <text x="943" y="1562" class="name">Operator device</text>
   <text x="943" y="1590">Before connecting to wg_home</text>
-  <text x="560" y="1643" class="label">Inside wg_home, private DNS resolves luci, monitor, mq and clash under home.chiu.wiki to the router.</text>
+  <text x="560" y="1643" class="label">Inside wg_home, private DNS resolves luci, monitor, mq, clash and adguard under home.chiu.wiki to the router.</text>
 
   <!-- DNS-01 is independent of the WAN address and the operator tunnel. -->
   <rect x="16" y="1676" width="1088" height="318" rx="14" fill="#e4f4ef"/>

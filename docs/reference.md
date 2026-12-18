@@ -84,7 +84,7 @@ its own private names; ordinary application DNS lookups do not travel across the
 | --- | --- | --- |
 | `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend`, `redis` |
 | `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
-| `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor`, `mq` and `clash` use the management proxy; `luci` uses uhttpd |
+| `home.chiu.wiki` | Home WireGuard dnsmasq | `monitor`, `mq`, `clash` and `adguard` use the management proxy; `luci` uses uhttpd |
 
 Compose service names remain valid for deployment and existing routes. Application URLs use
 the aliases, so `search.svc.chiu.wiki` identifies the search application, whereas
@@ -128,7 +128,7 @@ RabbitMQ management API.
 It updates the public `home.chiu.wiki` A record through the NameSilo HTTPS API on change
 and forces an update every 72 hours. The operator resolves this endpoint **before** connecting.
 Once connected, home dnsmasq resolves the management names to the router's tunnel address.
-nginx serves OpenObserve, RabbitMQ and Zashboard on `9443`; uhttpd serves LuCI on `443`
+nginx serves OpenObserve, RabbitMQ, Zashboard and AdGuard Home on `9443`; uhttpd serves LuCI on `443`
 and separately on the LAN. No UI is exposed on the WAN.
 See the [router cutover checks](../scripts/README.md#router-cutover-checklist).
 
@@ -138,6 +138,12 @@ On the host, `socat` forwards requests to Mihomo over loopback TCP `9090`. This 
 the dashboard, authenticated API calls and live WebSocket updates, not ordinary proxy traffic.
 The operator peer cannot reach `9090` directly.
 
+**AdGuard Home.** LuCI's Services menu shows the running version and links to
+`https://adguard.home.chiu.wiki:9443/`, which requires a separate login. nginx uses
+`adguard.sock` and a separate `socat` service to reach the web UI on loopback TCP `3000`.
+LAN DNS is independent of this path: dnsmasq prefers AdGuard Home on `5335`, which forwards
+allowed queries to OpenClash on `7874`. The management tunnel keeps its own resolver.
+
 **Proving domain control.** Each host checks for renewal daily and requests a certificate
 only when due. The ACME client writes temporary DNS-01 TXT records through NameSilo;
 Let's Encrypt checks those records, not the DDNS A record. This does not require a public
@@ -146,7 +152,7 @@ HTTP listener on the router. Each host keeps its own private key.
 | Host and certificate | Renewal check | Deployment and verification |
 | --- | --- | --- |
 | VPS: `chiu.wiki`, `*.chiu.wiki` | `megalith-acme-renew.timer` runs `acme.sh` at 03:00 UTC plus up to four hours of jitter. | The deploy hook validates the chain and key, switches the active certificate and reloads nginx. wstunnel checks for file changes every five minutes. A served-certificate mismatch on `443` or `8443` triggers rollback. |
-| OpenWrt: `home.chiu.wiki`, `*.home.chiu.wiki` | Cron calls `/etc/init.d/acme renew` at 00:00 router time. | The ACME hotplug hook deploys to nginx, verifies all three `9443` hostnames and rolls back on failure. The separate `acme.renew` event reloads uhttpd for LuCI. |
+| OpenWrt: `home.chiu.wiki`, `*.home.chiu.wiki` | Cron calls `/etc/init.d/acme renew` at 00:00 router time. | The ACME hotplug hook deploys to nginx, verifies all `9443` hostnames and rolls back on failure. The separate `acme.renew` event reloads uhttpd for LuCI. |
 
 At 03:20 router time, a second job checks the management certificate, logs a warning if
 fewer than 14 days remain and rechecks nginx deployment. This job does not test LuCI;
