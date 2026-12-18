@@ -144,12 +144,14 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
   addresses. Publish only the home WireGuard UDP listener on the WAN.
 - Use a dedicated operator peer and route only the home tunnel address to it. The public
   endpoint must resolve before connection. During a session the home dnsmasq can serve as
-  the client's resolver: it answers both management names and forwards other queries to WAN DNS.
-- Use ACME DNS-01 for the management certificate. Verify the chain, both hostnames and the
+  the client's resolver: it answers management names and forwards other queries to WAN DNS.
+- Use ACME DNS-01 for the management certificate. Verify the chain, all nginx hostnames and the
   key pair before reloading nginx. Check the served certificate after reload. Keep the HTTPS
   listener closed to application traffic until a trusted certificate is available.
-- Verify both UIs over the home tunnel on `9443`, and verify denial from the WAN, LAN and the
-  application peer. Test LuCI separately on the router's LAN address from the home LAN (`80`
+- Verify OpenObserve, RabbitMQ and Zashboard over the home tunnel on `9443`, and verify denial
+  from the WAN, LAN and the application peer. For Zashboard, check authenticated API calls and
+  live WebSocket updates, and confirm the operator peer cannot reach `9090` directly.
+  Test LuCI separately on the router's LAN address from the home LAN (`80`
   and `443`) and on the operator tunnel address (`443`). Verify denial from the WAN and the
   application peer. Keep a tested LAN SSH recovery path when changing tunnel or firewall rules.
 - Check the authoritative DDNS record separately from local DNS caches and the active client
