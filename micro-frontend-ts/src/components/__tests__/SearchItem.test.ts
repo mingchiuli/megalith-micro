@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
-import type { Stubs } from '@vue/test-utils'
+import { DOMWrapper, mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import * as ElIcons from '@element-plus/icons-vue'
 
 const mocks = vi.hoisted(() => ({ GET: vi.fn(), routerPush: vi.fn() }))
 
@@ -27,7 +25,7 @@ const buildPage = (content: BlogDesc[]): SearchPage<BlogDesc> => ({
   additional: null
 })
 
-const mountSearch = (stubs: Stubs = {}) =>
+const mountSearch = () =>
   mount(SearchItem, {
     attachTo: document.body,
     props: {
@@ -35,9 +33,7 @@ const mountSearch = (stubs: Stubs = {}) =>
       searchDialogVisible: true
     },
     global: {
-      plugins: [ElementPlus],
-      components: { ...ElIcons },
-      stubs
+      plugins: [ElementPlus]
     }
   })
 
@@ -48,219 +44,185 @@ describe('SearchItem.vue', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     document.body.innerHTML = ''
   })
 
-  it('打开搜索弹窗不再显示或请求周阅读排行', async () => {
+  const article: BlogDesc = {
+    id: 9,
+    title: 'Vue',
+    description: '',
+    link: '',
+    created: '',
+    status: 0,
+    highlight: {
+      title: ['<em>Vue</em><script>x</script>'],
+      description: ['summary'],
+      content: ['body']
+    }
+  }
+
+  const open = async () => {
     const wrapper = mountSearch()
     await flushPromises()
-    expect(mocks.GET).not.toHaveBeenCalled()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const field = new DOMWrapper(document.querySelector('input')!)
+    const form = new DOMWrapper(document.querySelector('form')!)
+    return { wrapper, field, form }
+  }
+
+  it('opens the search dialog without requesting suggestions or rankings', async () => {
+    const { wrapper, field } = await open()
     expect(document.body.textContent).not.toContain('本周阅读排行')
-    expect(document.querySelector('.hot-blogs')).toBeNull()
+    expect(field.attributes('role')).toBe('combobox')
+    expect(field.attributes('aria-expanded')).toBe('false')
+    expect(document.querySelector('button[type=submit]:disabled')).not.toBeNull()
+    expect(mocks.GET).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('挂载后通过 Teleport 渲染 dialog 内容', async () => {
-    const wrapper = mountSearch()
-    // el-dialog 使用 Teleport + 异步渲染，需要等微任务队列清空
+  it('ignores a blank submission without clearing the feed', async () => {
+    blogsStore().keywords = 'original'
+    const { wrapper, field, form } = await open()
+    await field.setValue('   ')
+    await form.trigger('submit')
+    expect(blogsStore().keywords).toBe('original')
+    expect(mocks.GET).not.toHaveBeenCalled()
+    expect(wrapper.emitted('update:searchDialogVisible')).toBeFalsy()
+    wrapper.unmount()
+  })
+
+  it('cancels in-flight suggestions when the dialog closes', async () => {
+    mocks.GET.mockImplementationOnce(
+      (_url, { signal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        })
+    )
+    const { wrapper, field } = await open()
+    await field.setValue('vue')
+    await vi.advanceTimersByTimeAsync(300)
+    await wrapper.setProps({ searchDialogVisible: false })
     await flushPromises()
-    expect(document.body.textContent).toContain('确定')
+    expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
+    expect(wrapper.emitted('searchError')).toBeFalsy()
     wrapper.unmount()
   })
 
-  it('searchAllInfo 命中结果时 emit transSearchData', async () => {
-    const desc = {
-      id: 1,
-      title: 't',
-      description: 'd',
-      created: '',
-      link: '',
-      status: 0
-    } as BlogDesc
-    mocks.GET.mockResolvedValueOnce(buildPage([desc]))
-
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAllInfo: (q: string, p?: number) => Promise<void>
+  it.each([{ items: [] }, { items: [article] }])(
+    'returns a full search page including empty results: $items.length',
+    async ({ items }) => {
+      const page = buildPage(items)
+      mocks.GET.mockResolvedValueOnce(page)
+      const { wrapper, field, form } = await open()
+      await field.setValue('vue')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(mocks.GET).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('transSearchData')).toEqual([[page]])
+      expect(wrapper.emitted('update:searchDialogVisible')).toEqual([[false]])
+      wrapper.unmount()
     }
-    await exposed.searchAllInfo('vue', 1)
+  )
 
-    expect(mocks.GET).toHaveBeenCalledTimes(1)
-    expect(wrapper.emitted('transSearchData')).toBeTruthy()
-    const payload = wrapper.emitted('transSearchData')![0]![0] as SearchPage<BlogDesc>
-    expect(payload.content).toHaveLength(1)
-    expect(wrapper.emitted('refresh')).toBeFalsy()
-    wrapper.unmount()
-  })
-
-  it('searchAllInfo 无结果时仍 emit 空结果', async () => {
-    mocks.GET.mockResolvedValueOnce(buildPage([]))
-
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAllInfo: (q: string, p?: number) => Promise<void>
-    }
-    await exposed.searchAllInfo('none', 1)
-
-    expect(wrapper.emitted('refresh')).toBeFalsy()
-    const payload = wrapper.emitted('transSearchData')![0]![0] as SearchPage<BlogDesc>
-    expect(payload.content).toEqual([])
-    wrapper.unmount()
-  })
-
-  it('searchAllInfo 请求失败时 emit searchError', async () => {
+  it('reports full search failures and releases the loading state', async () => {
     mocks.GET.mockRejectedValueOnce(new Error('search failed'))
-
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAllInfo: (q: string, p?: number) => Promise<void>
-    }
-    await exposed.searchAllInfo('none', 1)
-
+    const { wrapper, field, form } = await open()
+    await field.setValue('vue')
+    await form.trigger('submit')
+    await flushPromises()
     expect(wrapper.emitted('searchError')).toHaveLength(1)
+    expect(wrapper.emitted('transSearchData')).toBeFalsy()
+    expect(wrapper.emitted('update:loading')?.at(-1)).toEqual([false])
+    wrapper.unmount()
+  })
+
+  it('does not replace the active feed with a cancelled page', async () => {
+    let finish!: (page: SearchPage<BlogDesc>) => void
+    mocks.GET.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const { wrapper } = await open()
+    const request = wrapper.vm.searchAllInfo('vue', 2)
+    wrapper.vm.cancelSearch()
+    finish(buildPage([article]))
+    await request
+    expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
+    expect(wrapper.emitted('transSearchData')).toBeFalsy()
+    expect(wrapper.emitted('update:searchDialogVisible')).toBeFalsy()
+    wrapper.unmount()
+  })
+
+  it('debounces suggestions, ignores superseded responses and opens the keyboard selection once', async () => {
+    let finish!: (page: SearchPage<BlogDesc>) => void
+    mocks.GET.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    ).mockResolvedValueOnce(buildPage([article]))
+    const { wrapper, field, form } = await open()
+    await field.setValue('old')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(document.querySelector('.is-loading')).not.toBeNull()
+    await field.setValue('vue')
+    expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(300)
+    finish(buildPage([]))
+    await flushPromises()
+    const option = document.querySelector('[role=option]')!
+    expect(option.textContent).toContain('summary')
+    expect(option.textContent).toContain('body')
+    expect(option.querySelector('em')?.textContent).toBe('Vue')
+    expect(option.querySelector('script')).toBeNull()
+    await field.trigger('keydown', { key: 'ArrowDown' })
+    expect(option.getAttribute('aria-selected')).toBe('true')
+    await form.trigger('submit')
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'blog', params: { id: 9 } })
+    expect(mocks.GET).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('opens a clicked suggestion without a second search', async () => {
+    mocks.GET.mockResolvedValueOnce(buildPage([{ ...article, highlight: undefined }]))
+    const { wrapper, field } = await open()
+    await field.setValue('vue')
+    await vi.advanceTimersByTimeAsync(300)
+    const option = new DOMWrapper(document.querySelector('[role=option]')!)
+    expect(option.text()).toBe('Vue')
+    await option.trigger('click')
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'blog', params: { id: 9 } })
+    expect(mocks.GET).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('keeps the current feed when the draft is cleared or dismissed', async () => {
+    blogsStore().keywords = 'original'
+    const { wrapper, field } = await open()
+    await field.setValue('   ')
+    await vi.advanceTimersByTimeAsync(300)
+    await field.setValue('draft')
+    await wrapper.setProps({ searchDialogVisible: false })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.GET).not.toHaveBeenCalled()
+    expect(blogsStore().keywords).toBe('original')
     expect(wrapper.emitted('transSearchData')).toBeFalsy()
     wrapper.unmount()
   })
 
-  it('空查询直接 emit refresh，不发起请求', async () => {
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAllInfo: (q: string, p?: number) => Promise<void>
-    }
-    await exposed.searchAllInfo('', 1)
-
-    expect(mocks.GET).not.toHaveBeenCalled()
-    expect(wrapper.emitted('refresh')).toBeTruthy()
-    wrapper.unmount()
-  })
-
-  it('searchAllInfo 命中结果后会关闭 dialog（更新 v-model）', async () => {
-    const desc = {
-      id: 1,
-      title: 't',
-      description: 'd',
-      created: '',
-      link: '',
-      status: 0
-    } as BlogDesc
-    mocks.GET.mockResolvedValueOnce(buildPage([desc]))
-
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAllInfo: (q: string, p?: number) => Promise<void>
-    }
-    await exposed.searchAllInfo('vue', 1)
-
-    const updates = wrapper.emitted('update:searchDialogVisible')
-    expect(updates?.[0]?.[0]).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('新建议请求会取消旧请求且旧响应不会覆盖结果', async () => {
-    type Pending = { resolve: (page: SearchPage<BlogDesc>) => void }
-    const pending: Pending[] = []
-    mocks.GET.mockImplementation(
-      (_url: string, config?: { signal?: AbortSignal }) =>
-        new Promise<SearchPage<BlogDesc>>((resolve, reject) => {
-          pending.push({ resolve })
-          config?.signal?.addEventListener('abort', () =>
-            reject(new DOMException('aborted', 'AbortError'))
-          )
-        })
-    )
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAbstractAsync: (query: string, cb: (items: BlogDesc[]) => void) => void
-    }
-    const oldCallback = vi.fn()
-    const newCallback = vi.fn()
-
-    exposed.searchAbstractAsync('old', oldCallback)
-    exposed.searchAbstractAsync('new', newCallback)
-    const result = {
-      id: 2,
-      title: 'new',
-      description: 'd',
-      created: '',
-      link: '',
-      status: 0
-    } as BlogDesc
-    pending[1]!.resolve(buildPage([result]))
+  it('allows a full search after suggestion failure', async () => {
+    mocks.GET.mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(buildPage([article]))
+    const { wrapper, field, form } = await open()
+    await field.setValue(' vue ')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(document.querySelector('[role=option]')).toBeNull()
+    await form.trigger('submit')
     await flushPromises()
-
-    expect(oldCallback).not.toHaveBeenCalled()
-    expect(newCallback).toHaveBeenCalledOnce()
-    expect(newCallback.mock.calls[0]![0]![0]!.value).toBe('new')
-    wrapper.unmount()
-  })
-
-  it('空建议和失败建议都返回空数组', async () => {
-    mocks.GET.mockRejectedValueOnce(new Error('search failed'))
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      searchAbstractAsync: (query: string, cb: (items: BlogDesc[]) => void) => void
-    }
-    const emptyCallback = vi.fn()
-    const failedCallback = vi.fn()
-
-    exposed.searchAbstractAsync('   ', emptyCallback)
-    exposed.searchAbstractAsync('failed', failedCallback)
-    await flushPromises()
-
-    expect(emptyCallback).toHaveBeenCalledWith([])
-    expect(failedCallback).toHaveBeenCalledWith([])
-    wrapper.unmount()
-  })
-
-  it('handles selection, close, clear and failed full search states', async () => {
-    mocks.GET.mockRejectedValueOnce(new Error('search failed'))
-    const wrapper = mountSearch()
-    const exposed = wrapper.vm as unknown as {
-      handleSelect: (item: { id: number }) => void
-      searchBeforeClose: (close: () => void) => void
-      clearSearch: () => void
-      searchAllInfo: (query: string) => Promise<void>
-      highlighted: (label: string, html: string) => string
-    }
-    const close = vi.fn()
-    blogsStore().keywords = 'value'
-
-    exposed.handleSelect({ id: 9 })
-    exposed.clearSearch()
-    exposed.searchBeforeClose(close)
-    await exposed.searchAllInfo('failed')
-
-    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'blog', params: { id: 9 } })
-    expect(blogsStore().keywords).toBe('')
-    expect(close).toHaveBeenCalledOnce()
-    expect(wrapper.emitted('refresh')).toBeTruthy()
-    expect(wrapper.emitted('update:loading')?.at(-1)?.[0]).toBe(false)
-    expect(exposed.highlighted('Title:', '<em>safe</em><script>x</script>')).not.toContain(
-      '<script>'
-    )
-    wrapper.unmount()
-  })
-
-  it('renders every highlighted suggestion field and loading slot', async () => {
-    const autocomplete = defineComponent({
-      setup(_, { slots }) {
-        const item = {
-          highlight: {
-            title: ['<em>title</em>'],
-            description: ['<em>description</em>'],
-            content: ['<em>content</em>']
-          }
-        }
-        return () => h('div', [slots.default?.({ item }), slots.loading?.()])
-      }
-    })
-    const wrapper = mountSearch({ 'el-autocomplete': autocomplete })
-    await flushPromises()
-
-    expect(document.body.innerHTML).toContain('title')
-    expect(document.body.innerHTML).toContain('description')
-    expect(document.body.innerHTML).toContain('content')
-    expect(document.body.querySelector('svg.circular')).not.toBeNull()
+    expect(blogsStore().keywords).toBe('vue')
+    expect(wrapper.emitted('transSearchData')).toHaveLength(1)
     wrapper.unmount()
   })
 })

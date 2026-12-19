@@ -66,13 +66,7 @@ const SearchStub = defineComponent({
     loading: Boolean,
     searchDialogVisible: Boolean
   },
-  emits: [
-    'update:loading',
-    'update:searchDialogVisible',
-    'transSearchData',
-    'refresh',
-    'searchError'
-  ],
+  emits: ['update:loading', 'update:searchDialogVisible', 'transSearchData', 'searchError'],
   setup(_, { expose }) {
     expose({
       searchAllInfo: mocks.searchAllInfo,
@@ -324,7 +318,7 @@ describe('BlogsView feed', () => {
     const wrapper = mountBlogs()
     await flushPromises()
 
-    wrapper.findComponent(SearchStub).vm.$emit('refresh')
+    await wrapper.get('.door').trigger('click')
     await flushPromises()
 
     expect(mocks.cancelSearch).toHaveBeenCalledOnce()

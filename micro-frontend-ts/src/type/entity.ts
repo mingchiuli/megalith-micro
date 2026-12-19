@@ -14,7 +14,6 @@ export interface BlogDesc {
   status: Status
   score?: number
   highlight?: SearchBlogsHighlightStruct
-  value?: string
 }
 
 export interface BlogSys {

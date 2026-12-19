@@ -281,7 +281,8 @@ test('search cards handle loaded and missing covers and autocomplete opens the m
     const field = reader.getByRole('dialog').locator('input')
     await field.fill(prefix + ' 0')
     const suggestion = reader
-      .locator('.select-list [role=option]')
+      .getByRole('dialog')
+      .getByRole('option')
       .filter({ hasText: prefix + ' 0' })
       .first()
     await suggestion.click()

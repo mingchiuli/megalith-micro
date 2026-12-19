@@ -67,9 +67,23 @@ const skeletonLoading = computed(
   () => imageLoading.value || (requestLoading.value && !hasContent.value)
 )
 
-// 初始化主题
+const openSearchShortcut = (event: KeyboardEvent) => {
+  if (
+    !(event.metaKey || event.ctrlKey) ||
+    event.key.toLowerCase() !== 'k' ||
+    event.altKey ||
+    event.shiftKey ||
+    event.isComposing ||
+    readTokenDialogVisible.value
+  )
+    return
+  event.preventDefault()
+  searchDialogVisible.value = true
+}
+
 onMounted(() => {
   theme.initTheme()
+  window.addEventListener('keydown', openSearchShortcut)
 })
 
 let pendingImageIds = new Set<number>()
@@ -100,7 +114,10 @@ const settleImage = (id: number) => {
   finishImageBatch()
 }
 
-onUnmounted(clearImageLoadTimeout)
+onUnmounted(() => {
+  clearImageLoadTimeout()
+  window.removeEventListener('keydown', openSearchShortcut)
+})
 
 const appendUnique = <T extends { id: number }>(current: T[], incoming: T[]) => {
   const ids = new Set(current.map((item) => item.id))
@@ -221,10 +238,6 @@ const retryFeed = () => {
 
 const highlighted = (label: string, html: string) => sanitizeHighlight(label + html)
 
-const search = () => {
-  searchDialogVisible.value = true
-}
-
 const to = (id: number, status: Status) => {
   if (status === Status.NORMAL || status === Status.SENSITIVE_FILTER) {
     void router.push({ name: 'blog', params: { id } })
@@ -261,9 +274,13 @@ const goToBack = () => {
   <div class="front">
     <ReadTokenItem v-model:read-token-dialog-visible="readTokenDialogVisible" :blog-id="blogId" />
     <div class="search-father">
-      <el-button class="search-button" @click="search" type="success">{{
-        $t('common.search')
-      }}</el-button>
+      <el-button
+        class="search-button"
+        aria-keyshortcuts="Meta+k Control+k"
+        @click="searchDialogVisible = true"
+        type="success"
+        >{{ $t('common.search') }}</el-button
+      >
       <el-button
         class="theme-button"
         @click="theme.toggleTheme"
@@ -273,7 +290,6 @@ const goToBack = () => {
       <SearchItem
         ref="searchRef"
         @trans-search-data="fillSearchData"
-        @refresh="clearSearch"
         @search-error="feedError = true"
         v-model:loading="requestLoading"
         v-model:search-dialog-visible="searchDialogVisible"

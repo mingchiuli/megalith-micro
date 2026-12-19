@@ -76,6 +76,9 @@ export const messages = {
       loginAgain: '重新登录'
     },
     blog: {
+      searchArticles: '搜索文章',
+      searchPlaceholder: '搜索标题、摘要或正文',
+      searchSuggestions: '相关文章',
       enterAdmin: '进入后台',
       searchScore: '搜索得分：{score}',
       author: '作者：{name}',
@@ -283,6 +286,9 @@ export const messages = {
       loginAgain: 'Log in again'
     },
     blog: {
+      searchArticles: 'Search articles',
+      searchPlaceholder: 'Search titles, summaries or content',
+      searchSuggestions: 'Related articles',
       enterAdmin: 'Open admin',
       searchScore: 'Search score: {score}',
       author: 'Author: {name}',
