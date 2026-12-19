@@ -3,7 +3,8 @@
   <desc id="desc">VPS nginx terminates public TLS and routes pages to Vue SSR and API and WebSocket requests to Gateway.
     Auth resolves each route. Base owns MariaDB and the outbox, Exhibit presents articles,
     Search maintains Meilisearch, and Sync coordinates editors through Redis on the VPS. RabbitMQ delivers
-    events. All seven apps export telemetry to OpenObserve. OpenWrt in mainland China opens a
+    events. All seven applications are ahead-of-time compiled: one GraalVM Native Image, five Rust
+    services and one Bun AOT server. All export telemetry to OpenObserve. OpenWrt in mainland China opens a
     WSS connection to the US VPS for WireGuard. The Great Firewall (GFW) marks the logical
     filtering boundary on the mainland side. Applications use the tunnel to reach router nginx and private data
     services. The CI runner connects to the VPS. Operators use the same private management
@@ -41,7 +42,7 @@
   <rect width="1120" height="2326" rx="18" fill="#f7f9fd"/>
   <rect x="16" y="16" width="1088" height="604" rx="14" fill="#eaf1fb"/>
   <text class="section" x="36" y="47">01   PUBLIC ENTRY AND APPLICATIONS · US VPS</text>
-  <text x="905" y="47" class="label">7 applications · Docker Compose</text>
+  <text x="846" y="47" class="label">7 AOT servers · 1 Java · 5 Rust · 1 Bun · Docker Compose</text>
 
   <!-- Browser traffic and independent SSR prefetch -->
   <rect x="36" y="72" width="260" height="84" rx="12" fill="#d5e5fc"/>
@@ -56,7 +57,7 @@
   <text x="757" y="101" class="label">Pages / assets</text>
   <rect x="824" y="72" width="260" height="84" rx="12" class="card"/>
   <text x="954" y="106" class="name">micro-frontend-ts</text>
-  <text x="954" y="134">Bun · Vue SSR</text>
+  <text x="954" y="134">Bun AOT · Vue SSR</text>
 
   <path class="wire" d="M560 156V226"/>
   <text x="648" y="183" class="label">/api/ → HTTP</text>
@@ -86,7 +87,7 @@
   <rect x="36" y="395" width="232" height="100" rx="12" class="card"/>
   <text x="152" y="426" class="name">micro-base-java</text>
   <text x="152" y="454">Users · drafts · revisions</text>
-  <text x="152" y="478">Spring Boot · GraalVM</text>
+  <text x="152" y="478">Spring Boot · GraalVM AOT</text>
   <rect x="308" y="395" width="232" height="100" rx="12" class="card"/>
   <text x="424" y="426" class="name">micro-exhibit-rs</text>
   <text x="424" y="454">Articles · visits · feeds</text>

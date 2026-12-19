@@ -58,9 +58,10 @@ bun run frontend:build
 ```
 
 Java tests include ArchUnit and Spring AOT processing; keep reflection and runtime hints in sync.
-Java production artifacts are GraalVM Native Images, Rust services are release binaries, and the
-frontend is a Bun standalone executable. Do not add deployment assumptions that require a JVM, JRE,
-Rust toolchain, Bun runtime, or source tree in a production image.
+Keep all seven production servers ahead-of-time (AOT) compiled: GraalVM Native Image for Java,
+`rustc` release builds for Rust, and Bun AOT (`compile.aot: true`) for Vue SSR. A standalone Bun
+executable alone does not guarantee AOT. Each OCI image must run without a separate JVM, JRE,
+Rust toolchain, Node.js or Bun installation, or source tree.
 
 ## Repository Shape
 

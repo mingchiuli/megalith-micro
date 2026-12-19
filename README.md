@@ -35,8 +35,9 @@ Meilisearch, [`micro-exhibit-rs`](micro-exhibit-rs/) invalidates cached article 
 and Auth invalidates permissions and routes on access changes. Exhibit checks the current
 publication with Base on every detail request.
 
-**Deployment.** Each application ships as a native executable in its own OCI image:
-GraalVM Native Image for Spring Boot, Rust release binaries and a standalone Bun server.
+**Deployment.** All seven server applications [compile ahead of time (AOT)](docs/reference.md#native-executables):
+GraalVM Native Image for Spring Boot, `rustc` for the five Rust services and Bun AOT for Vue SSR.
+Each ships as a native executable in its own OCI image.
 The diagram uses [module names, which can differ from Compose service names](docs/reference.md#deployable-applications).
 Redis runs alongside them on the US VPS, keeping cache, lock and editing traffic local.
 

@@ -594,6 +594,19 @@ See the [frontend type-checking guide](../micro-frontend-ts/docs/type-checking.m
 
 ### Native Executables
 
+All seven production servers use ahead-of-time (AOT) compilation. Each OCI image runs one
+native executable without a separately installed language runtime or compiler.
+
+| Server applications | AOT build | Runtime in the executable |
+| --- | --- | --- |
+| `micro-base-java` | Spring AOT prepares the application; GraalVM Native Image compiles it to machine code. | GraalVM runtime and garbage collector |
+| Gateway, Auth, Exhibit, Search and Sync (`-rs`) | Cargo invokes `rustc` with the release profile. | No managed runtime or tracing garbage collector required |
+| `micro-frontend-ts` | Vite bundles the client and SSR code. [Bun AOT](../micro-frontend-ts/scripts/build-binary.ts) compiles the server with `compile.aot: true`. | Bun runtime and garbage collector, plus embedded client assets |
+
+A standalone Bun executable can also run JavaScript with a JIT, so packaging alone does not
+establish AOT. The AOT requirement applies to the SSR server, not the JavaScript that browsers
+run to hydrate Vue pages.
+
 ```bash
 # Java / GraalVM Native Image
 ./gradlew :micro-base-java:nativeCompile
