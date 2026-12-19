@@ -159,8 +159,37 @@ useHead(() => ({
   margin-bottom: 20px;
 }
 
-.exhibit-mavon-editor {
-  padding: 20px;
+#preview-only {
+  --md-bk-color: var(--el-card-bg-color);
+  --md-color: var(--el-text-color-regular);
+}
+
+#preview-only :deep(.md-editor-preview) {
+  --md-theme-bg-color: var(--el-card-bg-color);
+  --md-theme-bg-color-inset: var(--el-fill-color-light);
+  --md-theme-border-color: var(--el-border-color);
+  --md-theme-table-stripe-color: var(--el-fill-color-lighter);
+  --md-theme-color-hover: var(--el-fill-color);
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+#preview-only :deep(:is(h1, h2, h3, h4, h5, h6, th)) {
+  color: var(--el-text-color-primary);
+}
+
+#preview-only :deep(table) {
+  width: 100%;
+}
+
+#preview-only :deep(th) {
+  background-color: var(--el-fill-color-light);
+}
+
+@media (max-width: 480px) {
+  #preview-only :deep(:is(th, td)) {
+    padding: 8px 5px;
+  }
 }
 
 .exhibit-avatar {
