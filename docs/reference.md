@@ -447,7 +447,7 @@ later saved timestamp.
 
 ### Runtime and configuration
 
-Vite builds the client and SSR bundles, then Bun compiles the server, runtime, and assets into
+Vite builds the client and SSR bundles, then Bun AOT packages the compiled server, runtime and assets into
 `micro-frontend-ts/dist/bin/megalith-frontend`. The service exposes `/actuator/health`, performs
 graceful shutdown, and exports correlated OpenTelemetry traces, metrics, and logs.
 
@@ -535,7 +535,7 @@ loses its response, inspect the Meilisearch swap task and serving indexes before
   Espresso JVM
 - Gradle through the included [Wrapper](../gradle/wrapper/gradle-wrapper.properties)
 - Rust stable with 2024 edition support
-- Bun 1.4.5 for workspace development, CI, and the frontend Docker builder
+- Bun 1.5.0 for workspace development, CI, and the frontend Docker builder
 - Docker for OCI image builds
 
 Example on macOS:
@@ -584,8 +584,8 @@ MICRO_BASE_NATIVE_EXECUTABLE="$PWD/micro-base-java/build/native/nativeCompile/mi
 ```
 
 Rust checks cover formatting, linting, and service behavior; frontend checks cover linting, types,
-tests, and SSR builds. The frontend uses `tsrs` for all three TypeScript projects and the Vize
-content mapper for Vue scripts and templates. A type-check smoke test verifies that invalid
+tests, and SSR builds. The frontend uses `bun fmt` for formatting, `bun check` for all three
+TypeScript projects and the Vize content mapper for Vue scripts and templates. A type-check smoke test verifies that invalid
 scripts, templates, props, emits, component consumers, and Bun sources fail with diagnostics.
 Oxlint uses the same locked version locally and in CI, with `tsrs-lint` enforcing Promise-handling
 rules in TypeScript files. Vue files retain syntax lint and separate type checks; Oxlint's

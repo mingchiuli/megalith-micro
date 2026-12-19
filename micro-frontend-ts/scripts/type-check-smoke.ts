@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const directory = await mkdtemp(path.join(tmpdir(), 'megalith-type-check-'))
-const tsrs = fileURLToPath(new URL('./bin/tsrs', import.meta.resolve('tsrs/package.json')))
 const dependencies = path.dirname(
   path.dirname(fileURLToPath(import.meta.resolve('vue/package.json')))
 )
@@ -30,7 +29,7 @@ const check = async (expected?: { file: string; code: string }) => {
     [
       Bun.which('bun') ?? 'bun',
       '--bun',
-      tsrs,
+      'check',
       '--runExternalCode',
       '--noEmit',
       '--pretty',

@@ -28,6 +28,8 @@ const inlineForwardedParsePlugin: Bun.BunPlugin = {
   }
 }
 
+const browserOnlyPackages = ['dompurify', 'happy-dom', 'isomorphic-dompurify', 'jsdom']
+
 const files: string[] = []
 const glob = new Bun.Glob('**/*')
 for await (const file of glob.scan({ cwd: clientRoot, dot: true, onlyFiles: true })) {
@@ -51,7 +53,8 @@ const [{ startProductionServer }, { render }] = await Promise.all([
   import('../server/production.ts'),
   import('./server/entry-server.js')
 ])
-await startProductionServer(render)
+// AOT keeps each module's directory. Assets are relative to this entry, not server/production.ts.
+await startProductionServer(render, import.meta.dir + '/client')
 `
 )
 
@@ -60,7 +63,7 @@ try {
     entrypoints: [generatedEntry],
     target: 'bun',
     format: 'esm',
-    sourcemap: 'inline',
+    metafile: true,
     minify: { syntax: true, whitespace: true, identifiers: false },
     plugins: [inlineForwardedParsePlugin],
     // Without an explicit production define the standalone bundle picks up Vue's development
@@ -68,6 +71,7 @@ try {
     // rejection and terminated the whole SSR process.
     define: { 'process.env.NODE_ENV': '"production"' },
     compile: {
+      aot: true,
       outfile: binaryPath,
       assets: [clientRoot]
     }
@@ -77,6 +81,15 @@ try {
     for (const log of result.logs) console.error(log)
     process.exitCode = 1
   } else {
+    if (!result.metafile) throw new Error('Missing standalone build metadata')
+    const inputs = Object.keys(result.metafile.inputs).map(
+      (file) => `/${file.replaceAll(path.sep, '/')}`
+    )
+    for (const packageName of browserOnlyPackages) {
+      if (inputs.some((file) => file.includes(`/node_modules/${packageName}/`))) {
+        throw new Error(`${packageName} must not be included in the standalone server`)
+      }
+    }
     console.log(`Standalone executable created at ${path.relative(root, binaryPath)}`)
   }
 } finally {

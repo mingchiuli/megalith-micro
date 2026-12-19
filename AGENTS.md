@@ -28,8 +28,8 @@ for contracts, module boundaries and build instructions. These rules govern chan
 - Java module directories and Gradle subprojects use the `-java` suffix. Rust 2024 directories,
   Cargo packages, image names and executable names use `-rs`. The frontend directory and Bun
   package use `-ts`. Do not infer Compose service names or Maven coordinates from these suffixes.
-- Bun 1.4.5, Vue 3, and Vite for the standalone `micro-frontend-ts` service; `tsrs` with the
-  Vize content mapper checks TypeScript and Vue types. The frontend Docker builder uses Bun 1.4.5.
+- Bun 1.5.0, Vue 3, and Vite for the standalone `micro-frontend-ts` service; `bun check` with the
+  Vize content mapper checks TypeScript and Vue types. The frontend Docker builder uses Bun 1.5.0.
 
 `JAVA_HOME` must point to a GraalVM HotSpot JDK, not the Espresso JVM. On macOS, for example:
 
@@ -275,10 +275,10 @@ outbox inserts. The base migration addresses the four findings below. The MariaD
   paths such as `/role/authorizations` aligned with server routes such as `/inner/role/authorizations`.
 - Rust changes follow Rust 2024 conventions and must pass `rustfmt`; preserve existing async, error,
   and tracing patterns.
-- Frontend TypeScript and Vue changes follow existing patterns, Oxlint, and Oxfmt. Run
-  `bun run frontend:check` before committing frontend changes. `tsrs` checks the app, Vitest, and
+- Frontend TypeScript and Vue changes follow existing patterns, Oxlint, and `bun fmt`. Run
+  `bun run frontend:check` before committing frontend changes. `bun check` checks the app, Vitest, and
   Bun projects; app/Vitest use the Vize `.vue` content mapper with `--runExternalCode`. Launch
-  through `bun --bun tsrs` so mapper subprocesses also use Bun in the build image. Keep the
+  through `bun --bun check` so mapper subprocesses also use Bun in the build image. Keep the
   compiler and mapper versions pinned, and run `bun run --filter megalith-frontend-ts test:type-check`
   when upgrading either. Do not add a wildcard `*.vue` module declaration that erases component
   props or hides missing mapper coverage. Keep `verify` as the full-check script name.

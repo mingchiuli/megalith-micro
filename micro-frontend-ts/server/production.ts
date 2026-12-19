@@ -76,9 +76,8 @@ const pageResult = (result: SsrResponse): HttpResult => ({
   size: Buffer.byteLength(result.body)
 })
 
-export const startProductionServer = async (render: Render): Promise<void> => {
+export const startProductionServer = async (render: Render, clientRoot: string): Promise<void> => {
   installProcessGuards()
-  const clientRoot = path.join(import.meta.dir, 'client')
   const [template, ssrManifest, clientManifest, assetManifest] = await Promise.all([
     Bun.file(path.join(clientRoot, 'index.html')).text(),
     Bun.file(path.join(clientRoot, '.vite/ssr-manifest.json')).json() as Promise<

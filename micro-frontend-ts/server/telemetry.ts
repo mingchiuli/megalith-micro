@@ -1,3 +1,5 @@
+import http from 'node:http'
+import https from 'node:https'
 import { logs, SeverityNumber } from '@opentelemetry/api'
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http'
 import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources'
@@ -19,6 +21,22 @@ process.env.OTEL_TRACES_SAMPLER_ARG ||= '0.05'
 export const serviceName = process.env.OTEL_SERVICE_NAME || 'megalith-frontend'
 export const serviceVersion = process.env.OTEL_SERVICE_VERSION || packageJson.version
 
+const httpInstrumentation = new HttpInstrumentation({
+  disableIncomingRequestInstrumentation: true,
+  redactedQueryParams: [
+    'sig',
+    'Signature',
+    'AWSAccessKeyId',
+    'X-Goog-Signature',
+    'token',
+    'access_token',
+    'refresh_token',
+    'code',
+    'password',
+    'keywords'
+  ]
+})
+
 const sdk = new NodeSDK({
   resource: defaultResource().merge(
     resourceFromAttributes({
@@ -28,26 +46,17 @@ const sdk = new NodeSDK({
       [ATTR_DEPLOYMENT_ENVIRONMENT_NAME]: process.env.NODE_ENV || 'development'
     })
   ),
-  instrumentations: [
-    new HttpInstrumentation({
-      disableIncomingRequestInstrumentation: true,
-      redactedQueryParams: [
-        'sig',
-        'Signature',
-        'AWSAccessKeyId',
-        'X-Goog-Signature',
-        'token',
-        'access_token',
-        'refresh_token',
-        'code',
-        'password',
-        'keywords'
-      ]
-    })
-  ]
+  instrumentations: [httpInstrumentation]
 })
 
 sdk.start()
+// AOT resolves built-ins before the SDK's require hooks can observe Axios loading them.
+if (httpInstrumentation.isEnabled()) {
+  for (const definition of httpInstrumentation.init()) {
+    if (definition.name === 'http') definition.patch?.(http)
+    if (definition.name === 'https') definition.patch?.(https)
+  }
+}
 registerBunRuntimeMetrics(serviceName, serviceVersion)
 
 const runtimeLogger = logs.getLogger(`${serviceName}.runtime`, serviceVersion)

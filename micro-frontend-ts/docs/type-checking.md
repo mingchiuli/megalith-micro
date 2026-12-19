@@ -1,16 +1,16 @@
 # Frontend type checking
 
-All frontend type checks use `tsrs`, the Oxc-incubated Rust port of TypeScript 7.1.
-The compiler and Vize mapper are pinned in `micro-frontend-ts/package.json` and the root `bun.lock`.
-There is no separate TypeScript compiler or `vue-tsc` development dependency.
+Bun 1.5.0 supplies `bun check` and `bun fmt` (using `.oxfmtrc.json`). The root `packageManager`
+pins Bun; the frontend package and root lockfile pin the Vize mapper. Keep `tsrs` installed
+for Oxlint's type-aware backend, not as a second type-check step.
 
 ## Projects and commands
 
-| Project                | Inputs                                                               | Checker          |
-| ---------------------- | -------------------------------------------------------------------- | ---------------- |
-| `tsconfig.app.json`    | App TypeScript, Vue scripts/templates, generated global declarations | `tsrs` with Vize |
-| `tsconfig.vitest.json` | App sources, tests, server helpers, generated global declarations    | `tsrs` with Vize |
-| `tsconfig.bun.json`    | Vite config, Bun server, build and smoke scripts                     | `tsrs`           |
+| Project                | Inputs                                                               | Checker               |
+| ---------------------- | -------------------------------------------------------------------- | --------------------- |
+| `tsconfig.app.json`    | App TypeScript, Vue scripts/templates, generated global declarations | `bun check` with Vize |
+| `tsconfig.vitest.json` | App sources, tests, server helpers, generated global declarations    | `bun check` with Vize |
+| `tsconfig.bun.json`    | Vite config, Bun server, build and smoke scripts                     | `bun check`           |
 
 From the repository root:
 
@@ -40,11 +40,11 @@ and source mappings so diagnostics point at the authored Vue file. Keep the gene
 Do not restore a wildcard `declare module '*.vue'` fallback: component imports must retain
 their actual props and emits rather than a generic component type.
 
-Run the compiler through `bun --bun tsrs`, including for manual checks:
+Run the compiler through `bun --bun check`, including for manual checks:
 
 ```bash
 cd micro-frontend-ts
-bun --bun tsrs --runExternalCode --noEmit -p tsconfig.app.json --composite false
+bun --bun check --runExternalCode --noEmit -p tsconfig.app.json --composite false
 ```
 
 `--bun` also makes the mapper's Node entrypoint run under Bun, so the build image does not
@@ -53,7 +53,8 @@ emitting JavaScript, declarations, or build metadata into the source tree.
 
 ## Type-aware linting
 
-`lint` runs the lockfile-installed Oxlint with warnings denied, both locally and in CI.
+Bun 1.5.0's `bun lint --no-script --doctor` reports all 30 configured Vue rules as unsupported.
+Do not silence these diagnostics with `--allow-unsupported`. `lint` runs the lockfile-installed Oxlint with warnings denied, both locally and in CI.
 The workflow does not download a separate Action-selected Oxlint version.
 The `OXLINT_TSGOLINT_PATH` environment variable selects `scripts/tsrs-lint.ts`, which launches
 the workspace `tsrs-lint` backend under Bun and enables external content mappers. This opt-in
@@ -66,7 +67,7 @@ The `test:lint` smoke test checks valid and invalid TypeScript under the app, Vi
 project settings, and asserts each rule is actually enforced. It runs in `quality:ci`.
 
 Oxlint currently does not send `.vue` scripts to its type-aware backend. Vue files retain
-their existing syntax lint rules and the separate `tsrs`/Vize script and template type checks;
+their existing syntax lint rules and the separate `bun check`/Vize script and template type checks;
 these do not enforce the three type-aware lint rules inside Vue files. Do not remove the
 separate type-check step or claim Vue type-aware lint coverage based on a successful lint run.
 Use `bun run lint` rather than invoking Oxlint directly so the Rust backend is always selected.
@@ -74,9 +75,7 @@ Editor integrations need the same `OXLINT_TSGOLINT_PATH` setting (an absolute pa
 
 ## Upgrading and editor support
 
-`tsrs` and Vize are experimental and can change diagnostics between releases. Upgrade their
-explicit versions through the Bun workspace and review the resulting root lockfile. Use
-the compiler's default compatibility mode; do not enable `--fast` without comparing diagnostics.
+Upgrade Bun and Vize separately and compare diagnostics after each change.
 
 `test:type-check` checks valid fixtures and deliberately invalid Vue scripts, templates, props,
 emits, TypeScript component consumers, and Bun sources. It extends the actual project configs,
