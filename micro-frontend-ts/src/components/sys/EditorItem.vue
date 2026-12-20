@@ -86,6 +86,8 @@ const emit = defineEmits<{
   ready: []
   epochChanged: []
   authorizationPaused: []
+  reconnecting: []
+  persistenceFailed: []
 }>()
 
 const { formStatus, manageAssets, blogId, collaborationEpoch } = defineProps<{
@@ -370,6 +372,7 @@ const scheduleConnectionNotice = (event: CollaborationEvent) => {
       collaborationPhase.value === 'ready'
     )
       return
+    if (collaborationReady.value) emit('reconnecting')
     connectionNoticeShown = true
     notifyConnectionIssue(event)
   }, COLLABORATION_CONNECTION_NOTICE_DELAY_MS)
@@ -470,6 +473,7 @@ const handleCollaborationEvent = (event: CollaborationEvent, generation: number)
       return
     }
     case 'persistence-error':
+      emit('persistenceFailed')
       notifyCollaborationEvent(event)
       return
   }

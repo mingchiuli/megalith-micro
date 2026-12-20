@@ -16,6 +16,14 @@ describe('universal HTML sanitizer', () => {
     expect(clean).toContain('loading="lazy"')
   })
 
+  it('keeps open only on details, without inline handlers', () => {
+    const clean = sanitizeHtml(
+      '<details open ontoggle="bad()"><summary open>Code</summary></details>'
+    )
+    expect(clean).toMatch(/<details open[^>]*><summary>Code/)
+    expect(clean).not.toContain('ontoggle')
+  })
+
   it('removes executable and untrusted markup', () => {
     const clean = sanitizeHtml(
       '<script>alert(1)</script><style>body{display:none}</style>' +

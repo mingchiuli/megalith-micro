@@ -18,7 +18,7 @@ const input = ref<string>()
 const submitting = ref(false)
 
 const submit = async () => {
-  if (!input.value?.trim()) return
+  if (submitting.value || !input.value?.trim()) return
   submitting.value = true
   try {
     const blog = await POST<BlogExhibit>(API_ENDPOINTS.BLOG_PUBLIC.READ_SECRET_BLOG(blogId), {
@@ -54,7 +54,9 @@ const handleClose = () => {
     <el-input
       v-model="input"
       type="password"
+      autocomplete="one-time-code"
       :placeholder="t('auth.readCodePlaceholder')"
+      @keyup.enter="submit"
       show-password
     />
     <template #footer>

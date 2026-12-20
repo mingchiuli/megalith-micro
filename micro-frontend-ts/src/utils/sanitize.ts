@@ -5,6 +5,7 @@ const sanitizeConfig: sanitize.IOptions = {
   allowedAttributes: {
     '*': ['aria-*', 'class', 'data-line', 'id', 'role', 'title'],
     a: ['href', 'name', 'rel', 'target'],
+    details: ['open'],
     col: ['span'],
     colgroup: ['span'],
     img: ['alt', 'height', 'loading', 'src', 'srcset', 'title', 'width'],

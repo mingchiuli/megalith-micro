@@ -211,6 +211,7 @@ const handleRemove = async () => {
       <el-form-item :label="t('auth.username')" prop="username" class="username">
         <el-input
           v-model="form.username"
+          autocomplete="username"
           maxlength="30"
           :disabled="username !== undefined && username !== ''"
         />
@@ -221,10 +222,20 @@ const handleRemove = async () => {
       </el-form-item>
 
       <el-form-item :label="t('auth.password')" prop="password" class="password">
-        <el-input v-model="form.password" type="password" maxlength="30" />
+        <el-input
+          v-model="form.password"
+          type="password"
+          autocomplete="new-password"
+          maxlength="30"
+        />
       </el-form-item>
       <el-form-item :label="t('auth.confirmPassword')" prop="confirmPassword" class="password">
-        <el-input v-model="form.confirmPassword" type="password" maxlength="30" />
+        <el-input
+          v-model="form.confirmPassword"
+          type="password"
+          autocomplete="new-password"
+          maxlength="30"
+        />
       </el-form-item>
 
       <el-form-item class="avatar" :label="t('auth.avatar')">
@@ -253,11 +264,11 @@ const handleRemove = async () => {
       </el-form-item>
 
       <el-form-item :label="t('auth.email')" prop="email" class="email">
-        <el-input v-model="form.email" maxlength="30" />
+        <el-input v-model="form.email" autocomplete="email" maxlength="30" />
       </el-form-item>
 
       <el-form-item :label="t('auth.phone')" prop="phone" class="phone">
-        <el-input v-model="form.phone" maxlength="30" />
+        <el-input v-model="form.phone" autocomplete="tel" maxlength="30" />
       </el-form-item>
 
       <div class="submit-button">

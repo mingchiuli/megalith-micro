@@ -57,10 +57,13 @@ test('wide Markdown scrolls inside the table, not the reading column', async ({ 
   const table = preview.locator('table')
   await expect(table).toBeVisible()
   await expect(preview.locator('img')).toHaveJSProperty('naturalWidth', 2048)
-  await expect(async () => {
-    if (!(await preview.locator('pre').isVisible())) await preview.locator('summary').click()
-    await expect(preview.locator('pre')).toBeVisible({ timeout: 500 })
-  }).toPass({ timeout: 5000 })
+  await expect(preview.locator('pre')).toBeVisible()
+  const block = preview.locator('details.md-editor-code')
+  await expect(block).toHaveJSProperty('open', true)
+  await block.locator('summary').press('Enter')
+  await expect(block).toHaveJSProperty('open', false)
+  await block.locator('summary').press('Enter')
+  await expect(block).toHaveJSProperty('open', true)
   await fitsHorizontally(preview)
   expect(
     await table.evaluate((node) => {

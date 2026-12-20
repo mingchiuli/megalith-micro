@@ -14,6 +14,7 @@ const loginState = loginStateStore()
 const { sessionExpired } = storeToRefs(loginState)
 const showGlobalFooter = computed(() => route.meta.layout !== 'system')
 const viewKey = computed(() => {
+  if (route.name === 'blogs') return route.fullPath
   const blogId = route.params.id
   return route.name === 'blog' && typeof blogId === 'string' ? blogId : undefined
 })

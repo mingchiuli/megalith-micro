@@ -9,6 +9,8 @@ import {
 import { storeToRefs, type Pinia } from 'pinia'
 import { RoutesEnum, type Button, type Menu, type MenuNode, type UserInfo } from '@/type/entity'
 import {
+  adminListsStore,
+  blogsStore,
   menuStore,
   loginStateStore,
   buttonStore,
@@ -72,6 +74,11 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
     history: server
       ? createMemoryHistory(import.meta.env.BASE_URL)
       : createWebHistory(import.meta.env.BASE_URL),
+    scrollBehavior(to, from, saved) {
+      if (to.name === 'blogs') return saved ?? { top: 0 }
+      if (to.name === 'blog' && from.name && !to.hash) return { top: 0 }
+      return false
+    },
     routes: publicRoutes
   })
 
@@ -145,6 +152,8 @@ export const clearAuthStores = (router: Router, pinia: Pinia) => {
   tabStore(pinia).editableTabsValue = ''
   ssrDataStore(pinia).clear()
   protectedBlogStore(pinia).clear()
+  blogsStore(pinia).clear()
+  adminListsStore(pinia).clear()
   loginStateStore(pinia).clearSessionExpired()
 }
 

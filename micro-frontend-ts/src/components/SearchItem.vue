@@ -1,51 +1,30 @@
 <script lang="ts" setup>
 import { useHttp } from '@/http/http'
-import type { BlogDesc, PageAdapter, SearchPage } from '@/type/entity'
+import type { BlogDesc, SearchPage } from '@/type/entity'
 import { Document, Loading, Search } from '@element-plus/icons-vue'
 import type { InputInstance } from 'element-plus'
-import { blogsStore } from '@/stores'
 import { buildCommonUrls } from '@/config/apiConfig'
 import { sanitizeHighlight } from '@/utils/sanitize'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const { GET } = useHttp()
-const router = useRouter()
-const emit = defineEmits<{
-  transSearchData: [payload: PageAdapter<BlogDesc>]
-  searchError: [payload: void]
-}>()
-
-const { keywords } = storeToRefs(blogsStore())
-const loading = defineModel<boolean>('loading')
+const props = defineProps<{ keywords: string }>()
+const emit = defineEmits<{ search: [keywords: string]; select: [item: BlogDesc] }>()
+const hint = ref<'noSearchResults' | 'suggestionsUnavailable'>()
 const searchDialogVisible = defineModel<boolean>('searchDialogVisible')
 const suggestionList = ref<BlogDesc[]>([])
-
-const search = async (
-  queryString: string,
-  currentPage: number,
-  allInfo: boolean,
-  signal: AbortSignal
-): Promise<SearchPage<BlogDesc>> => {
-  const url = buildCommonUrls.searchQuery({
-    keywords: queryString,
-    currentPage,
-    allInfo
-  })
-  return GET<SearchPage<BlogDesc>>(url, { signal })
-}
 
 const input = useTemplateRef<InputInstance>('input')
 const query = ref('')
 const active = ref(-1)
 const pending = ref(false)
 const listId = useId()
-let fullSearchController: AbortController | null = null
 
 // Editing or dismissing the palette must not replace the feed behind it.
 watch(
   searchDialogVisible,
   (visible) => {
-    if (visible) query.value = keywords.value
+    if (visible) query.value = props.keywords
   },
   { immediate: true }
 )
@@ -53,18 +32,22 @@ watch(
 watch([query, searchDialogVisible], ([value, visible], _, onCleanup) => {
   active.value = -1
   suggestionList.value = []
+  hint.value = undefined
   pending.value = false
   const term = value.trim()
-  if (!visible || !term || term === keywords.value) return
+  if (!visible || !term || term === props.keywords) return
 
   const controller = new AbortController()
   const timer = setTimeout(async () => {
     pending.value = true
     try {
-      const page = await search(term, 1, false, controller.signal)
-      if (!controller.signal.aborted) suggestionList.value = page.content
+      const url = buildCommonUrls.searchQuery({ keywords: term, currentPage: 1, allInfo: false })
+      const page = await GET<SearchPage<BlogDesc>>(url, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      suggestionList.value = page.content
+      if (!page.content.length) hint.value = 'noSearchResults'
     } catch {
-      // Full search remains available when suggestions fail.
+      if (!controller.signal.aborted) hint.value = 'suggestionsUnavailable'
     } finally {
       if (!controller.signal.aborted) pending.value = false
     }
@@ -84,7 +67,7 @@ const focusQuery = () => {
 
 const handleSelect = (item: BlogDesc) => {
   searchDialogVisible.value = false
-  void router.push({ name: 'blog', params: { id: item.id } })
+  emit('select', item)
 }
 
 const navigate = async (event: KeyboardEvent) => {
@@ -99,50 +82,14 @@ const navigate = async (event: KeyboardEvent) => {
   document.getElementById(`${listId}-${active.value}`)?.scrollIntoView({ block: 'nearest' })
 }
 
-const searchAllInfo = async (queryString: string, currentPage = 1) => {
-  if (!queryString) return
-  if (currentPage === 1) {
-    searchDialogVisible.value = false
-    keywords.value = queryString
-    blogsStore().searchPageNum = 1
-  }
-
-  fullSearchController?.abort()
-  const controller = new AbortController()
-  fullSearchController = controller
-  try {
-    loading.value = true
-    const page: PageAdapter<BlogDesc> = await search(
-      queryString,
-      currentPage,
-      true,
-      controller.signal
-    )
-    if (!controller.signal.aborted) emit('transSearchData', page)
-  } catch {
-    if (!controller.signal.aborted) emit('searchError')
-  } finally {
-    if (fullSearchController === controller) {
-      fullSearchController = null
-      loading.value = false
-    }
-  }
-}
-
 const submit = () => {
   const selected = suggestionList.value[active.value]
-  if (selected) handleSelect(selected)
-  else void searchAllInfo(query.value.trim())
+  if (selected) return handleSelect(selected)
+  const term = query.value.trim()
+  if (!term) return
+  searchDialogVisible.value = false
+  emit('search', term)
 }
-
-const cancelSearch = () => {
-  fullSearchController?.abort()
-  fullSearchController = null
-  loading.value = false
-}
-
-onBeforeUnmount(() => fullSearchController?.abort())
-defineExpose({ searchAllInfo, cancelSearch })
 </script>
 
 <template>
@@ -162,6 +109,7 @@ defineExpose({ searchAllInfo, cancelSearch })
         v-model="query"
         clearable
         autocomplete="off"
+        maxlength="20"
         enterkeyhint="search"
         container-role="combobox"
         aria-autocomplete="list"
@@ -176,6 +124,7 @@ defineExpose({ searchAllInfo, cancelSearch })
         <span v-else aria-hidden="true">↵</span>
       </button>
     </form>
+    <p v-if="hint" class="search-hint" role="status">{{ t(`blog.${hint}`) }}</p>
     <ul
       v-show="suggestionList.length"
       :id="listId"
@@ -242,6 +191,11 @@ defineExpose({ searchAllInfo, cancelSearch })
 </style>
 
 <style scoped>
+.search-hint {
+  margin: 0;
+  padding: 0 20px 16px;
+  color: var(--el-text-color-secondary);
+}
 .search-bar,
 .suggestions li {
   display: flex;

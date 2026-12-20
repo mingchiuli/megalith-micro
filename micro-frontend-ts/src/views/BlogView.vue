@@ -5,7 +5,7 @@ import Catalogue from '@/components/CatalogueItem.vue'
 import { API_ENDPOINTS } from '@/config/apiConfig'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/preview.css'
-import { protectedBlogStore, themeStore } from '@/stores'
+import { blogsStore, protectedBlogStore, themeStore } from '@/stores'
 import { sanitizeHtml } from '@/utils/sanitize'
 import { useUniversalData } from '@/composables'
 import { useHead } from '@unhead/vue'
@@ -13,6 +13,7 @@ import { useHead } from '@unhead/vue'
 const route = useRoute()
 const { GET } = useHttp()
 const blogId = route.params.id as string
+const historyFeed = blogsStore()
 const loading = ref(true)
 const loadingCatalogue = ref(true)
 
@@ -33,13 +34,17 @@ const blog = reactive<BlogExhibit>({
 
 const catalogueRef = useTemplateRef<InstanceType<typeof Catalogue>>('catalogue')
 
-let renderCatalogueCount = 0
+const previewReady = ref(false)
 const renderCatalogue = async (html: string) => {
-  if (html && !renderCatalogueCount) {
+  if (html && !previewReady.value) {
+    previewReady.value = true
     loading.value = false
     await nextTick()
-    renderCatalogueCount++
     await catalogueRef.value?.render()
+    if (!protectedBlog && !location.hash && window.matchMedia('(max-width: 680px)').matches) {
+      const top = historyFeed.readingPosition(blogId)
+      if (top) window.scrollTo({ top, behavior: 'instant' })
+    }
   }
 }
 
@@ -64,6 +69,12 @@ if (protectedBlog) {
   applyBlog(protectedBlog)
   loading.value = false
 } else useUniversalData(`blog:${blogId}`, fetchBlog, applyBlog, { loading })
+onBeforeUnmount(() => {
+  if (!protectedBlog && blog.content && window.matchMedia('(max-width: 680px)').matches) {
+    historyFeed.rememberReading(blogId, window.scrollY)
+  }
+})
+
 useHead(() => ({
   title: blog.title || undefined,
   meta: blog.description
@@ -78,14 +89,6 @@ useHead(() => ({
 
 <template>
   <div class="front">
-    <div class="affix">
-      <CatalogueItem
-        v-if="loadingCatalogue"
-        ref="catalogue"
-        v-model:loading-catalogue="loadingCatalogue"
-        :width="200"
-      />
-    </div>
     <div class="exhibit-title">{{ blog.title }}</div>
     <div class="byline">
       <el-avatar class="exhibit-avatar" :src="blog.avatar" />
@@ -96,6 +99,14 @@ useHead(() => ({
       <el-text class="exhibit-read-count" size="default">{{
         $t('blog.readCount', { count: blog.readCount })
       }}</el-text>
+    </div>
+    <div class="affix">
+      <CatalogueItem
+        v-if="loadingCatalogue"
+        ref="catalogue"
+        v-model:loading-catalogue="loadingCatalogue"
+        :width="200"
+      />
     </div>
     <el-skeleton animated :loading="loading" :throttle="300">
       <template #template>
@@ -112,7 +123,7 @@ useHead(() => ({
         @on-html-changed="renderCatalogue"
       />
     </el-card>
-    <DiscussItem />
+    <DiscussItem v-if="previewReady" />
   </div>
 </template>
 
@@ -237,7 +248,7 @@ useHead(() => ({
   }
 }
 
-.affix {
+.affix:empty {
   display: none;
 }
 

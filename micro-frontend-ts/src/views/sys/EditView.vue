@@ -3,7 +3,6 @@ import type { FormInstance, FormRules, TagProps } from 'element-plus'
 import { useHttp } from '@/http/http'
 import {
   type BlogEdit,
-  type BlogVersion,
   type BlogPermissions,
   ButtonAuth,
   Status,
@@ -35,6 +34,7 @@ import { clearYjsDraft, readPersistedYjsDraft } from '@/config/editorConfig'
 import { loginStateStore } from '@/stores'
 import { logger } from '@/utils/logger'
 import { getSensitiveTagType, getSensitiveText } from '@/utils/sensitive'
+import { draftPayload, useDraftAutosave } from '@/composables/useDraftAutosave'
 import { saveBlogVersion } from '@/utils/blogVersion'
 
 const { t } = useI18n()
@@ -170,60 +170,63 @@ const handleAiGenerate = async () => {
   await aiGenerate()
 }
 
-type DraftSaveResponse = {
-  blogId: number
-  draftRevision: number
+const canCommit = computed(
+  () => permissions.value.commit && collaborationReady.value && !sessionExpired.value
+)
+const autosaveEnabled = computed(
+  () => canCommit.value && checkButtonAuth(ButtonAuth.SYS_EDIT_SAVE_DRAFT)
+)
+const autosave = useDraftAutosave(form, autosaveEnabled, submitLoading, (id, payload) =>
+  POST<{ draftRevision: number }>(API_ENDPOINTS.BLOG_ADMIN.SAVE_DRAFT(id), payload)
+)
+const { status: draftStatus } = autosave
+const metadataStatus = ref<'pending' | 'saved' | 'failed'>()
+const reconnecting = ref(false)
+const persistenceFailed = ref(false)
+
+const onCollaborationReady = () => {
+  collaborationReady.value = true
+  reconnecting.value = false
 }
 
-const ensureBlogId = async () => {
-  if (!form.id || !form.collaborationEpoch) throw new Error('Editor draft is not ready')
-  return form.id
-}
-
-const saveDraft = async (): Promise<BlogVersion> => {
-  if (serverDraftSaveTask !== undefined) {
-    globalThis.clearTimeout(serverDraftSaveTask)
-    serverDraftSaveTask = undefined
-  }
-  if (inflightServerDraftSave) {
-    await inflightServerDraftSave.catch((error) => {
-      logger.warn('The pending server draft save failed before a manual save:', error)
-    })
-  }
-  const currentBlogId = await ensureBlogId()
-  const saved = await saveBlogVersion(POST, currentBlogId, form)
+const saveDraft = async () => {
+  const epoch = form.collaborationEpoch
+  await autosave.beforeManualSave()
+  if (!canCommit.value || !form.id || !epoch || epoch !== form.collaborationEpoch || editorDisposed)
+    return
+  const sent = autosave.snapshot.value
+  const saved = await saveBlogVersion(POST, form.id, draftPayload(form))
+  if (editorDisposed || epoch !== form.collaborationEpoch) return
   form.draftRevision = saved.draftRevision
-  lastServerSnapshot = editableSnapshot()
+  autosave.acknowledge(sent)
   return saved.version
 }
 
-const clearLocalDraftAfterSave = async () => {
-  metadataDraftReady = false
+const clearLocalDraftAfterSave = async (published: boolean) => {
+  if (autosave.dirty.value || editorDisposed) return
+  metadataWrite++
   if (metadataDraftSaveTask !== undefined) {
     globalThis.clearTimeout(metadataDraftSaveTask)
     metadataDraftSaveTask = undefined
   }
-  if (serverDraftSaveTask !== undefined) {
-    globalThis.clearTimeout(serverDraftSaveTask)
-    serverDraftSaveTask = undefined
-  }
   await Promise.all([
     clearEditorMetadataDraft(metadataDraftKey.value),
-    clearYjsDraft(yjsPersistenceKey.value)
+    // Deleting an active Yjs database also detaches subsequent offline edits.
+    published ? clearYjsDraft(yjsPersistenceKey.value) : undefined
   ]).catch((error) => {
     logger.warn('Failed to clear the saved editor draft:', error)
   })
-  metadataDraftReady = true
+  if (!autosave.dirty.value) metadataStatus.value = undefined
 }
 
 const saveVersion = async (ref: FormInstance) => {
-  if (sessionExpired.value) return
+  if (!canCommit.value || submitLoading.value) return
   await ref.validate(async (valid) => {
-    if (!valid) return
+    if (!valid || submitLoading.value || !canCommit.value) return
     try {
       submitLoading.value = true
-      await saveDraft()
-      await clearLocalDraftAfterSave()
+      if (!(await saveDraft())) return
+      await clearLocalDraftAfterSave(false)
       ElNotification({
         title: t('common.operationSuccess'),
         message: t('admin.saveDraftVersion'),
@@ -239,17 +242,28 @@ const saveVersion = async (ref: FormInstance) => {
 }
 
 const publish = async (ref: FormInstance) => {
-  if (sessionExpired.value) return
+  if (!canCommit.value || submitLoading.value) return
   await ref.validate(async (valid) => {
-    if (!valid) return
+    if (!valid || submitLoading.value || !canCommit.value) return
     try {
       submitLoading.value = true
       const version = await saveDraft()
+      if (!version || !canCommit.value) return
+      if (autosave.dirty.value) {
+        ElMessage.warning(t('admin.changedDuringSave'))
+        return
+      }
+      const epoch = form.collaborationEpoch
       await POST<null>(API_ENDPOINTS.BLOG_ADMIN.PUBLISH(form.id!), {
         revisionId: version.id,
         accessMode: form.status === Status.BLOCK ? 1 : 0
       })
-      await clearLocalDraftAfterSave()
+      if (editorDisposed || epoch !== form.collaborationEpoch) return
+      if (autosave.dirty.value) {
+        await handleEpochChanged()
+        return
+      }
+      await clearLocalDraftAfterSave(true)
       ElNotification({
         title: t('common.operationSuccess'),
         message: t('admin.publish'),
@@ -304,23 +318,11 @@ const editorReady = ref(false)
 let metadataDraftReady = false
 let metadataDraftRestored = false
 let metadataDraftSaveTask: ReturnType<typeof setTimeout> | undefined
-let serverDraftSaveTask: ReturnType<typeof setTimeout> | undefined
-let inflightServerDraftSave: Promise<DraftSaveResponse> | undefined
-let lastServerSnapshot = ''
 let editorDisposed = false
-
-const editableSnapshot = () =>
-  JSON.stringify({
-    title: form.title,
-    description: form.description,
-    content: form.content,
-    status: form.status,
-    link: form.link,
-    sensitiveContentList: form.sensitiveContentList
-  })
+let metadataWrite = 0
 
 const restoreMetadataDraft = async () => {
-  if (metadataDraftRestored) return
+  if (import.meta.env.SSR || metadataDraftRestored) return
   metadataDraftRestored = true
   try {
     const draft = await loadEditorMetadataDraft(metadataDraftKey.value)
@@ -332,6 +334,7 @@ const restoreMetadataDraft = async () => {
       form.sensitiveContentList = draft.sensitiveContentList.map((item) => ({ ...item }))
     }
   } catch (error) {
+    metadataStatus.value = 'failed'
     logger.warn('Failed to restore the editor metadata draft:', error)
   } finally {
     metadataDraftReady = true
@@ -342,78 +345,30 @@ const restoreMetadataDraft = async () => {
   }
 }
 
-const scheduleMetadataDraftSave = () => {
-  if (!metadataDraftReady || sessionExpired.value) return
-  if (metadataDraftSaveTask !== undefined) globalThis.clearTimeout(metadataDraftSaveTask)
-  metadataDraftSaveTask = globalThis.setTimeout(() => {
-    metadataDraftSaveTask = undefined
-    void saveEditorMetadataDraft(toEditorMetadataDraft(metadataDraftKey.value, form)).catch(
-      (error) => {
-        logger.warn('Failed to persist the editor metadata draft:', error)
-      }
-    )
-  }, 300)
-}
-
-const scheduleServerDraftSave = () => {
-  if (
-    !form.id ||
-    !form.collaborationEpoch ||
-    !collaborationReady.value ||
-    !permissions.value.commit ||
-    loadContent.value ||
-    sessionExpired.value ||
-    !checkButtonAuth(ButtonAuth.SYS_EDIT_SAVE_DRAFT)
-  ) {
-    return
-  }
-  if (editableSnapshot() === lastServerSnapshot) return
-  if (serverDraftSaveTask !== undefined) globalThis.clearTimeout(serverDraftSaveTask)
-  serverDraftSaveTask = globalThis.setTimeout(() => {
-    serverDraftSaveTask = undefined
-    const epoch = form.collaborationEpoch
-    const snapshot = editableSnapshot()
-    const payload = {
-      ...form,
-      sensitiveContentList: form.sensitiveContentList.map((span) => ({ ...span }))
-    }
-    let request: Promise<DraftSaveResponse>
-    request = POST<DraftSaveResponse>(API_ENDPOINTS.BLOG_ADMIN.SAVE_DRAFT(form.id!), payload)
-      .then((draft) => {
-        if (editorDisposed || form.collaborationEpoch !== epoch) return draft
-        form.draftRevision = draft.draftRevision
-        form.hasDraft = true
-        lastServerSnapshot = snapshot
-        return draft
-      })
-      .catch((error) => {
-        logger.warn('Failed to autosave the server draft:', error)
-        throw error
-      })
-      .finally(() => {
-        if (inflightServerDraftSave === request) inflightServerDraftSave = undefined
-      })
-    inflightServerDraftSave = request
-    void request.catch(() => undefined)
-  }, 1200)
+const flushMetadata = () => {
+  if (metadataDraftSaveTask === undefined) return
+  globalThis.clearTimeout(metadataDraftSaveTask)
+  metadataDraftSaveTask = undefined
+  const write = metadataWrite
+  void saveEditorMetadataDraft(toEditorMetadataDraft(metadataDraftKey.value, form))
+    .then(() => {
+      if (!editorDisposed && write === metadataWrite) metadataStatus.value = 'saved'
+    })
+    .catch((error) => {
+      if (!editorDisposed && write === metadataWrite) metadataStatus.value = 'failed'
+      logger.warn('Failed to persist the editor metadata draft:', error)
+    })
 }
 
 watch(
   () => [form.title, form.description, form.status, form.link, form.sensitiveContentList],
-  scheduleMetadataDraftSave,
-  { deep: true }
-)
-
-watch(
-  () => [
-    form.title,
-    form.description,
-    form.content,
-    form.status,
-    form.link,
-    form.sensitiveContentList
-  ],
-  scheduleServerDraftSave,
+  () => {
+    if (!metadataDraftReady || sessionExpired.value) return
+    metadataWrite++
+    metadataStatus.value = 'pending'
+    if (metadataDraftSaveTask !== undefined) globalThis.clearTimeout(metadataDraftSaveTask)
+    metadataDraftSaveTask = globalThis.setTimeout(flushMetadata, 300)
+  },
   { deep: true }
 )
 
@@ -441,7 +396,7 @@ const applyEditContent = (data: BlogEdit) => {
   form.userId = data.userId
   form.sensitiveContentList = data.sensitiveContentList
   permissions.value = data.permissions
-  lastServerSnapshot = editableSnapshot()
+  autosave.reset()
 }
 
 const { refresh: refreshEditor } = useUniversalData(
@@ -493,16 +448,22 @@ const handleEpochChanged = async () => {
   collaborationReady.value = false
   metadataDraftReady = false
   loadContent.value = true
-  if (serverDraftSaveTask !== undefined) globalThis.clearTimeout(serverDraftSaveTask)
+  autosave.reset()
+  metadataWrite++
+  metadataStatus.value = undefined
+  persistenceFailed.value = false
+  reconnecting.value = false
   if (metadataDraftSaveTask !== undefined) globalThis.clearTimeout(metadataDraftSaveTask)
+  metadataDraftSaveTask = undefined
   const recovery = {
     ...toEditorMetadataDraft(`${metadataDraftKey.value}:recovery:${Date.now()}`, form),
     content: form.content
   }
   recoveryDrafts.value.unshift(recovery)
-  await saveEditorMetadataDraft(recovery).catch((error) =>
+  await saveEditorMetadataDraft(recovery).catch((error) => {
+    metadataStatus.value = 'failed'
     logger.warn('Failed to retain recovery copy:', error)
-  )
+  })
   try {
     await refreshEditor()
     metadataDraftRestored = false
@@ -513,14 +474,37 @@ const handleEpochChanged = async () => {
   }
 }
 
-onMounted(() => {
-  void loadAiModels()
+const saveShortcut = (event: KeyboardEvent) => {
+  if (
+    !(event.ctrlKey || event.metaKey) ||
+    event.altKey ||
+    event.shiftKey ||
+    event.isComposing ||
+    event.key.toLowerCase() !== 's'
+  )
+    return
+  if (!formRef.value || !canCommit.value || !checkButtonAuth(ButtonAuth.SYS_EDIT_COMMIT)) return
+  event.preventDefault()
+  if (!event.repeat) void saveVersion(formRef.value)
+}
+
+watch(sessionExpired, (expired) => {
+  if (!expired) return
+  collaborationReady.value = false
+  flushMetadata()
 })
 
-onUnmounted(() => {
+onMounted(() => {
+  void loadAiModels()
+  window.addEventListener('keydown', saveShortcut)
+  window.addEventListener('pagehide', flushMetadata)
+})
+
+onBeforeUnmount(() => {
   editorDisposed = true
-  if (metadataDraftSaveTask !== undefined) globalThis.clearTimeout(metadataDraftSaveTask)
-  if (serverDraftSaveTask !== undefined) globalThis.clearTimeout(serverDraftSaveTask)
+  flushMetadata()
+  window.removeEventListener('keydown', saveShortcut)
+  window.removeEventListener('pagehide', flushMetadata)
 })
 </script>
 
@@ -611,7 +595,9 @@ onUnmounted(() => {
             @epoch-changed="handleEpochChanged"
             @authorization-paused="collaborationReady = false"
             v-model:content="form.content"
-            @ready="collaborationReady = true"
+            @ready="onCollaborationReady"
+            @reconnecting="reconnecting = true"
+            @persistence-failed="persistenceFailed = true"
             @sensitive="dealSensitive"
             :form-status="form.status"
             :manage-assets="permissions.manageAssets && !sessionExpired"
@@ -620,9 +606,30 @@ onUnmounted(() => {
         </ClientOnly>
       </el-form-item>
 
+      <div v-if="editorReady && !loadContent && !sessionExpired" class="draft-status" role="status">
+        <span v-if="reconnecting">{{ t('collaboration.reconnecting') }}</span>
+        <span v-if="metadataStatus === 'failed' || persistenceFailed" class="save-failed">{{
+          t('collaboration.persistenceErrorTitle')
+        }}</span>
+        <span v-else-if="metadataStatus === 'saved' && autosave.dirty.value">{{
+          t('admin.metadataSaved')
+        }}</span>
+        <template v-if="canCommit">
+          <span :class="{ 'save-failed': draftStatus === 'saveFailed' }">{{
+            t(`admin.${draftStatus}`)
+          }}</span>
+          <el-button
+            v-if="draftStatus === 'saveFailed' && autosave.canSave.value"
+            link
+            type="primary"
+            @click="autosave.retry"
+            >{{ t('blog.retry') }}</el-button
+          >
+        </template>
+      </div>
       <div class="submit-button">
         <el-button
-          :disabled="submitLoading || !permissions.commit || !collaborationReady || sessionExpired"
+          :disabled="submitLoading || !canCommit"
           :loading="submitLoading"
           :type="getButtonType(ButtonAuth.SYS_EDIT_COMMIT)"
           v-if="checkButtonAuth(ButtonAuth.SYS_EDIT_COMMIT)"
@@ -630,7 +637,7 @@ onUnmounted(() => {
           >{{ getButtonTitle(ButtonAuth.SYS_EDIT_COMMIT) }}</el-button
         >
         <el-button
-          :disabled="submitLoading || !permissions.commit || !collaborationReady || sessionExpired"
+          :disabled="submitLoading || !canCommit"
           :loading="submitLoading"
           type="primary"
           v-if="checkButtonAuth(ButtonAuth.SYS_EDIT_PUBLISH)"
@@ -646,6 +653,21 @@ onUnmounted(() => {
 .father {
   max-width: 60rem;
   margin: 0 auto;
+}
+
+.draft-status {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.save-failed {
+  color: var(--el-color-danger);
 }
 
 .submit-button {

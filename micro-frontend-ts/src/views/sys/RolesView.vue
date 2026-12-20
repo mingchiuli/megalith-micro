@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { adminListsStore } from '@/stores'
 import { useHttp } from '@/http/http'
 import type { PageAdapter, RoleSys } from '@/type/entity'
 import type { ElTree, FormInstance, TableInstance } from 'element-plus'
@@ -14,8 +15,9 @@ import { useRoleEditor, type RoleMenuForm } from '@/composables/admin/useRoleEdi
 const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
+const list = adminListsStore().lists.roles
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fixSelection, fix, compact } = displayState(tableRef)
+const { fixSelection, fix, compact } = displayState(tableRef)
 const dialogVisible = ref(false)
 const delBtlStatus = ref(true)
 const loading = ref(true)
@@ -30,13 +32,9 @@ const dataPermissionDialogVisible = ref(false)
 const dataPermissionRoleId = ref<number>()
 const selectedDataPermissions = ref<DataPermission[]>([])
 
-const page: PageAdapter<RoleSys> = reactive({
-  content: [],
-  totalElements: 0,
-  pageSize: moreItems.value ? 15 : 5,
-  pageNumber: 1
-})
-const { content, totalElements, pageSize, pageNumber } = toRefs(page)
+const content = ref<RoleSys[]>([])
+const totalElements = ref(0)
+const { pageSize, pageNumber } = toRefs(list)
 
 const { form, formRules, dataPermissionOptions, dataPermissionLabel, clearForm } = useRoleEditor()
 
@@ -76,9 +74,9 @@ const submitForm = async (ref: FormInstance) => {
         message: t('common.editSuccess'),
         type: 'success'
       })
+      if (!form.id) pageNumber.value = 1
       clearForm()
       dialogVisible.value = false
-      pageNumber.value = 1
       await queryRoles()
     }
   })
@@ -355,6 +353,7 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
   </el-table>
 
   <el-pagination
+    v-if="!loading || totalElements > 0"
     :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"

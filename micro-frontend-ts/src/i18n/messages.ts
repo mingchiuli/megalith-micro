@@ -76,6 +76,9 @@ export const messages = {
       loginAgain: '重新登录'
     },
     blog: {
+      catalogue: '目录',
+      suggestionsUnavailable: '暂时无法获取建议，仍可按回车搜索全文',
+      commentsUnavailable: '评论加载失败',
       searchArticles: '搜索文章',
       searchPlaceholder: '搜索标题、摘要或正文',
       searchSuggestions: '相关文章',
@@ -99,6 +102,7 @@ export const messages = {
     },
     collaboration: {
       authorizationPaused: '协作授权已暂停，草稿已保留。请重新连接或登录。',
+      reconnecting: '协作正在重连',
       initializedTitle: '文档已初始化',
       initializedMessage: '协同编辑已就绪',
       connectedTitle: '已连接',
@@ -114,6 +118,13 @@ export const messages = {
       retry: '重新连接'
     },
     admin: {
+      changedDuringSave: '保存期间内容有变更，已保存版本但未发布，请确认后重新发布。',
+      metadataSaved: '文章信息已保存到本机',
+      saved: '服务端已保存',
+      saving: '正在保存…',
+      saveFailed: '服务端草稿保存失败',
+      unsaved: '有未保存的更改',
+      offlineDraft: '离线，暂时无法保存到服务端',
       draftCreationFailed: '无法创建草稿',
       recoveryCopies: '恢复副本（仅供查看和复制）',
       versionHistory: '版本历史',
@@ -286,6 +297,9 @@ export const messages = {
       loginAgain: 'Log in again'
     },
     blog: {
+      catalogue: 'Contents',
+      suggestionsUnavailable: 'Suggestions unavailable. Press Enter to search all articles.',
+      commentsUnavailable: 'Comments unavailable',
       searchArticles: 'Search articles',
       searchPlaceholder: 'Search titles, summaries or content',
       searchSuggestions: 'Related articles',
@@ -310,6 +324,7 @@ export const messages = {
     collaboration: {
       authorizationPaused:
         'Collaboration authorization paused. Your draft is retained. Reconnect or sign in again.',
+      reconnecting: 'Reconnecting to collaboration',
       initializedTitle: 'Document initialized',
       initializedMessage: 'Collaborative editing is ready',
       connectedTitle: 'Connected',
@@ -325,6 +340,14 @@ export const messages = {
       retry: 'Reconnect'
     },
     admin: {
+      changedDuringSave:
+        'Content changed while saving. The version was saved but not published. Review and publish again.',
+      metadataSaved: 'Article metadata saved locally',
+      saved: 'Saved on server',
+      saving: 'Saving…',
+      saveFailed: 'Server draft save failed',
+      unsaved: 'Unsaved changes',
+      offlineDraft: 'Offline — server saves paused',
       draftCreationFailed: 'Could not create draft',
       recoveryCopies: 'Recovery copies (view and copy only)',
       versionHistory: 'Version history',

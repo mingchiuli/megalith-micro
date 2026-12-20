@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import type { CatalogueLabel } from '@/type/entity'
 import type { ElTree } from 'element-plus'
-import { debounce } from '@/utils/common'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
+const expanded = ref(false)
 defineProps<{
   width: number
 }>()
@@ -13,153 +15,86 @@ const data = ref<CatalogueLabel[]>()
 const defaultProps = { children: 'children', label: 'label' }
 const rollGap = 10
 const treeRef = useTemplateRef<InstanceType<typeof ElTree>>('tree')
-let labels: NodeListOf<HTMLElement>
+let headings: HTMLElement[] = []
+let frame = 0
+let observer: ResizeObserver | undefined
+let current = -1
+let disposed = false
 
-const handleNodeClick = (data: CatalogueLabel) =>
-  window.scrollTo({ top: data.dist - rollGap, behavior: 'instant' })
+// Heading order stays stable when images load or code blocks expand. Read live
+// positions only along the binary-search path, not for the entire tree.
+const syncSection = () => {
+  frame = 0
+  let low = 0
+  let high = headings.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (headings[mid]!.getBoundingClientRect().top <= rollGap + 1) low = mid + 1
+    else high = mid
+  }
+  const index = low - 1
+  if (index === current || disposed) return
+  current = index
+  treeRef.value?.setCurrentKey(index < 0 ? null : String(index))
+  const url = new URL(location.href)
+  url.hash = index < 0 ? '' : String(index)
+  history.replaceState({ ...history.state, current: url.pathname + url.search + url.hash }, '', url)
+}
+
+const scheduleSync = () => {
+  if (!disposed && !frame) frame = requestAnimationFrame(syncSection)
+}
+
+const jump = (index: number) => {
+  const heading = headings[index]
+  if (!heading) return
+  window.scrollBy({ top: heading.getBoundingClientRect().top - rollGap, behavior: 'instant' })
+  scheduleSync()
+}
+
+const handleNodeClick = async (node: CatalogueLabel) => {
+  expanded.value = false
+  await nextTick()
+  jump(Number(node.id))
+}
 
 const render = async () => {
-  labels = document.querySelectorAll<HTMLElement>(
-    '#preview-only-preview h1, #preview-only-preview h2, #preview-only-preview h3, #preview-only-preview h4, #preview-only-preview h5, #preview-only-preview h6'
-  )
-  if (labels.length === 0) {
+  const preview = document.getElementById('preview-only-preview')
+  if (!preview || disposed) return
+  headings = Array.from(preview.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
+  if (!headings.length) {
     loadingCatalogue.value = false
     return
   }
-
-  const arrs = geneCatalogueArr(labels)
-  data.value = arrs
-  const height = selectAnchorHeight(arrs, location.hash.substring(1))
-  window.scrollTo({ top: height + document.documentElement.scrollTop, behavior: 'instant' })
-  loading.value = false
-}
-
-const selectAnchorHeight = (labels: CatalogueLabel[], id: string): number => {
-  for (const label of labels) {
-    if (label.id === id) {
-      return label.dist
-    }
-    const h = selectAnchorHeight(label.children, id)
-    if (h !== 0) {
-      return h
-    }
-  }
-  return 0
-}
-
-const geneCatalogueArr = (labels: NodeListOf<HTMLElement>): CatalogueLabel[] => {
-  const arr: CatalogueLabel[] = []
-  const scrolled = document.documentElement.scrollTop
-  for (let i = 0; i < labels.length; i++) {
-    const aLabel = labels[i]!
-    const item: CatalogueLabel = {
-      id: '',
-      label: '',
-      dist: 0,
-      children: []
-    }
-
-    const id = String(i)
-    item.id = id
-    //顶端距离
-    //防止图片偏移位置不对
-    item.dist = aLabel.getBoundingClientRect().top + scrolled
-    item.label = aLabel.innerText
-    item.children = getChildren(labels, i)
-    i += getChildrenTotal(item.children)
-    arr.push(item)
-  }
-  return arr
-}
-
-const getChildrenTotal = (children: CatalogueLabel[]): number => {
-  if (!children.length) {
-    return 0
-  }
-
-  let count = 0
-  children.forEach((e) => {
-    count++
-    count += getChildrenTotal(e.children)
+  const roots: CatalogueLabel[] = []
+  const stack: { level: number; node: CatalogueLabel }[] = []
+  headings.forEach((heading, index) => {
+    const level = Number(heading.tagName[1])
+    while (stack.length && stack.at(-1)!.level >= level) stack.pop()
+    const node: CatalogueLabel = { id: String(index), label: heading.innerText, children: [] }
+    const siblings = stack.at(-1)?.node.children ?? roots
+    siblings.push(node)
+    stack.push({ level, node })
   })
-  return count
-}
-
-const getChildren = (labels: NodeListOf<HTMLElement>, index: number): CatalogueLabel[] => {
-  const arr: CatalogueLabel[] = []
-  if (index === labels.length - 1) {
-    return arr
+  data.value = roots
+  loading.value = false
+  await nextTick()
+  if (disposed) return
+  if (/^#\d+$/.test(location.hash)) jump(Number(location.hash.slice(1)))
+  window.addEventListener('scroll', scheduleSync, { passive: true })
+  window.addEventListener('resize', scheduleSync)
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(scheduleSync)
+    observer.observe(preview)
   }
-
-  const curLabel = labels[index]!.nodeName
-  const curLabelNo = curLabel.substring(1)
-  const scrolled = document.documentElement.scrollTop
-  for (let i = index + 1; i < labels.length; i++) {
-    const aLabel = labels[i]!
-    const labelNo = aLabel.nodeName.substring(1)
-
-    if (parseInt(labelNo) <= parseInt(curLabelNo)) {
-      break
-    }
-
-    const item: CatalogueLabel = {
-      id: '',
-      label: '',
-      dist: 0,
-      children: []
-    }
-
-    const id = String(i)
-    item.id = id
-    item.dist = aLabel.getBoundingClientRect().top + scrolled
-    item.label = aLabel.innerText
-    item.children = getChildren(labels, i)
-    i += getChildrenTotal(item.children)
-    arr.push(item)
-  }
-  return arr
 }
-
-const rollToTargetLabel = (data: CatalogueLabel[], scrolled: number): CatalogueLabel => {
-  let label: CatalogueLabel
-  for (const element of data) {
-    if (scrolled - element.dist < -rollGap - 1) {
-      break
-    }
-
-    label = element
-    const childLabel = rollToTargetLabel(element.children, scrolled)
-    if (childLabel) {
-      label = childLabel
-    }
-  }
-  return label!
-}
-
-const extractAndFlushData = async () => {
-  if (labels.length === 0) {
-    return
-  }
-  const arrs = geneCatalogueArr(labels)
-  data.value = arrs
-}
-
-const roll = async () => {
-  const scrolled = document.documentElement.scrollTop
-  await extractAndFlushData()
-  const temp: CatalogueLabel = rollToTargetLabel(data.value!, scrolled)!
-  treeRef.value?.setCurrentKey(temp?.id)
-  history.replaceState(history.state, '', temp ? `#${temp.id}` : location.pathname)
-}
-
-const throttle = debounce(roll)
-
-onMounted(() => {
-  window.addEventListener('scroll', throttle)
-})
 
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', throttle)
+  disposed = true
+  window.removeEventListener('scroll', scheduleSync)
+  window.removeEventListener('resize', scheduleSync)
+  observer?.disconnect()
+  cancelAnimationFrame(frame)
 })
 
 defineExpose({
@@ -168,7 +103,16 @@ defineExpose({
 </script>
 
 <template>
-  <el-card shadow="never" class="box">
+  <button
+    v-if="!loading"
+    class="catalogue-toggle"
+    type="button"
+    :aria-expanded="expanded"
+    @click="expanded = !expanded"
+  >
+    {{ t('blog.catalogue') }}
+  </button>
+  <el-card shadow="never" class="box" :class="{ expanded }">
     <el-skeleton animated :loading="loading" :throttle="100">
       <template #template>
         <el-skeleton :rows="2" animated />
@@ -190,6 +134,31 @@ defineExpose({
 </template>
 
 <style scoped>
+.catalogue-toggle {
+  display: none;
+}
+
+@media (max-width: calc(45rem + 479.99px)) {
+  .catalogue-toggle {
+    display: block;
+    padding: 10px 14px;
+    border: none;
+    border-radius: var(--el-border-radius-base);
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+    cursor: pointer;
+  }
+  .box:not(.expanded) {
+    display: none;
+  }
+  .box.expanded {
+    width: 100%;
+    max-height: 45dvh;
+    overflow-y: auto;
+    margin-block: 10px;
+  }
+}
+
 .box {
   border: 0;
   border-left: 1px solid var(--el-border-color-light);

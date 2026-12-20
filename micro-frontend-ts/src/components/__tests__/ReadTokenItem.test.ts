@@ -39,9 +39,12 @@ describe('ReadTokenItem', () => {
     const input = document.querySelector<HTMLInputElement>('.el-dialog input')!
     input.value = 'one-time-token'
     input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    expect(mocks.POST).toHaveBeenCalledOnce()
     document.querySelector<HTMLButtonElement>('.el-dialog__footer button')!.click()
     await flushPromises()
 
+    expect(mocks.POST).toHaveBeenCalledOnce()
     expect(mocks.POST).toHaveBeenCalledWith('/public/blog/secret/7', {
       readToken: 'one-time-token'
     })

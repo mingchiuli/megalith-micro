@@ -1,5 +1,9 @@
 <script lang="ts" setup>
 import { themeStore } from '@/stores'
+import { useI18n } from 'vue-i18n'
+
+const { locale, t } = useI18n()
+const language = computed(() => (locale.value === 'zh-CN' ? 'zh-CN' : 'en'))
 
 const activeName = ref('first')
 const { isDark } = storeToRefs(themeStore())
@@ -26,7 +30,7 @@ const createGiscusScript = (): HTMLScriptElement => {
   giscus.setAttribute('data-emit-metadata', '0')
   giscus.setAttribute('data-input-position', 'bottom')
   giscus.setAttribute('data-theme', getGiscusTheme())
-  giscus.setAttribute('data-lang', 'zh-CN')
+  giscus.setAttribute('data-lang', language.value)
   giscus.crossOrigin = 'anonymous'
   giscus.src = 'https://giscus.app/client.js'
   return giscus
@@ -39,25 +43,77 @@ const createDisqusScript = (): HTMLScriptElement => {
   return disqus
 }
 
-onMounted(() => {
-  const giscus = createGiscusScript()
-  const disqus = createDisqusScript()
+const container = useTemplateRef<HTMLElement>('container')
+const disqus = useTemplateRef<HTMLElement>('disqus')
+const giscus = useTemplateRef<HTMLElement>('giscus')
+const near = ref(false)
+const loaded = new Set<string>()
+const failures = reactive(new Set<string>())
+let observer: IntersectionObserver | undefined
 
-  document.getElementById('disqus_thread')!.appendChild(disqus)
-  document.getElementById('giscus_thread')!.appendChild(giscus)
+const configureGiscus = () => {
+  const frame = giscus.value?.querySelector('iframe')
+  frame?.contentWindow?.postMessage(
+    { giscus: { setConfig: { theme: getGiscusTheme(), lang: language.value } } },
+    'https://giscus.app'
+  )
+}
+
+const loadComments = () => {
+  const tab = activeName.value
+  const host = tab === 'first' ? disqus.value : giscus.value
+  if (!near.value || !host || loaded.has(tab)) return
+  failures.delete(tab)
+  loaded.add(tab)
+  const script = tab === 'first' ? createDisqusScript() : createGiscusScript()
+  script.onerror = () => {
+    script.remove()
+    loaded.delete(tab)
+    failures.add(tab)
+  }
+  host.appendChild(script)
+}
+
+watch([near, activeName], loadComments, { flush: 'post' })
+watch([language, isDark], configureGiscus)
+onMounted(() => {
+  if (typeof IntersectionObserver === 'undefined') {
+    near.value = true
+    return
+  }
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      near.value = true
+      observer?.disconnect()
+    },
+    { rootMargin: '240px' }
+  )
+  observer.observe(container.value!)
 })
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div id="comment-div">
+  <div id="comment-div" ref="container">
     <el-tabs :stretch="true" v-model="activeName">
       <el-tab-pane label="Disqus" name="first">
-        <div id="disqus_thread" style="width: inherit"></div>
+        <div id="disqus_thread" ref="disqus" style="width: inherit"></div>
       </el-tab-pane>
       <el-tab-pane label="Giscus" name="second">
-        <div id="giscus_thread" style="width: inherit"></div>
+        <div
+          id="giscus_thread"
+          class="giscus"
+          ref="giscus"
+          @load.capture="configureGiscus"
+          style="width: inherit"
+        ></div>
       </el-tab-pane>
     </el-tabs>
+    <p v-if="failures.has(activeName)" role="status">
+      {{ t('blog.commentsUnavailable') }}
+      <el-button link type="primary" @click="loadComments">{{ t('blog.retry') }}</el-button>
+    </p>
   </div>
 </template>
 

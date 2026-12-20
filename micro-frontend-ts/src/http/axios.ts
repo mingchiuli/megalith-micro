@@ -112,7 +112,7 @@ export const createHttpClients = (options: HttpClientOptions = {}): HttpClients 
       }
     }
 
-    options.onError?.(error)
+    if (!axios.isCancel(error)) options.onError?.(error)
     return Promise.reject(error)
   }
 

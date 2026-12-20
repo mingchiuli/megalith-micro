@@ -1,59 +1,82 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import * as ElIcons from '@element-plus/icons-vue'
 import DiscussItem from '@/components/DiscussItem.vue'
 import { themeStore } from '@/stores'
 
-// 统一的 Element Plus 挂载配置：注册组件库 + 全部图标
-const buildMountOptions = (pinia = createPinia()) => ({
-  attachTo: document.body,
-  global: {
-    plugins: [pinia, ElementPlus],
-    components: { ...ElIcons }
-  }
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
 })
 
-describe('DiscussItem.vue', () => {
-  afterEach(() => {
-    document.body.innerHTML = ''
+const mountComments = () => {
+  const pinia = createPinia()
+
+  const wrapper = mount(DiscussItem, {
+    attachTo: document.body,
+    global: { plugins: [pinia, ElementPlus] }
   })
+  return { wrapper, theme: themeStore(pinia) }
+}
 
-  it('渲染 Disqus / Giscus 两个 tab', async () => {
-    const wrapper = mount(DiscussItem, buildMountOptions())
+describe('DiscussItem', () => {
+  it('waits for proximity and mounts just the selected provider once', async () => {
+    let visible!: IntersectionObserverCallback
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          visible = callback
+        }
+        observe() {}
+        disconnect = disconnect
+      }
+    )
+    const { wrapper } = mountComments()
     await nextTick()
-
-    expect(wrapper.find('#disqus_thread').exists()).toBe(true)
-    expect(wrapper.find('#giscus_thread').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Disqus')
-    expect(wrapper.text()).toContain('Giscus')
-  })
-
-  it('在 onMounted 中注入 disqus 与 giscus 脚本', async () => {
-    const wrapper = mount(DiscussItem, buildMountOptions())
+    expect(wrapper.findAll('script')).toHaveLength(0)
+    visible([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
     await nextTick()
-
-    const disqusScript = document.getElementById('disqus_thread')!.querySelector('script')
-    const giscusScript = document.getElementById('giscus_thread')!.querySelector('script')
-
-    expect(disqusScript?.src).toContain('disqus.com/embed.js')
-    expect(giscusScript?.src).toContain('giscus.app/client.js')
-    expect(giscusScript?.getAttribute('data-repo')).toBe('mingchiuli/megalith-talk-repo')
-    expect(giscusScript?.getAttribute('data-theme')).toBe('light')
-
+    expect(wrapper.get('#disqus_thread script').attributes('src')).toContain('disqus.com/embed.js')
+    expect(wrapper.find('#giscus_thread script').exists()).toBe(false)
+    const tabs = wrapper.findAll('[role=tab]')
+    await tabs[1]!.trigger('click')
+    await tabs[0]!.trigger('click')
+    expect(wrapper.findAll('script')).toHaveLength(2)
+    expect(disconnect).toHaveBeenCalled()
     wrapper.unmount()
   })
-
-  it('使用当前暗色主题加载 giscus', async () => {
-    const pinia = createPinia()
-    themeStore(pinia).isDark = true
-    const wrapper = mount(DiscussItem, buildMountOptions(pinia))
+  it('initializes Giscus with the current theme and sends live configuration updates', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const { wrapper, theme } = mountComments()
+    wrapper.vm.$i18n.locale = 'en-US'
+    theme.isDark = true
+    await wrapper.findAll('[role=tab]')[1]!.trigger('click')
+    const script = wrapper.get('#giscus_thread script')
+    expect(script.attributes('data-theme')).toBe('dark')
+    expect(script.attributes('data-lang')).toBe('en')
+    const frame = document.createElement('iframe')
+    vi.spyOn(wrapper.get('#giscus_thread').element, 'querySelector').mockReturnValue(frame)
+    const post = vi.fn()
+    Object.defineProperty(frame, 'contentWindow', { value: { postMessage: post } })
+    wrapper.vm.$i18n.locale = 'zh-CN'
+    theme.isDark = false
     await nextTick()
-
-    const giscusScript = document.getElementById('giscus_thread')!.querySelector('script')
-
-    expect(giscusScript?.getAttribute('data-theme')).toBe('dark')
-
+    expect(post).toHaveBeenCalledWith(
+      { giscus: { setConfig: { theme: 'light', lang: 'zh-CN' } } },
+      'https://giscus.app'
+    )
+    wrapper.unmount()
+  })
+  it('offers a retry after a script load error', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const { wrapper } = mountComments()
+    await nextTick()
+    await wrapper.get('script').trigger('error')
+    expect(wrapper.find('script').exists()).toBe(false)
+    await wrapper.get('[role=status] button').trigger('click')
+    expect(wrapper.findAll('script')).toHaveLength(1)
     wrapper.unmount()
   })
 })

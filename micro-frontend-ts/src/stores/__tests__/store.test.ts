@@ -7,6 +7,7 @@ import {
   menuStore,
   buttonStore,
   blogsStore,
+  adminListsStore,
   protectedBlogStore,
   ssrDataStore
 } from '@/stores'
@@ -174,18 +175,27 @@ describe('stores/store', () => {
   })
 
   describe('blogsStore', () => {
-    it('页码与关键词的初始值', () => {
+    const feed = { page: 3, cards: [], cursor: 'abc', hasMore: true }
+    it('restores only the matching history entry once', () => {
       const store = blogsStore()
-      expect(store.searchPageNum).toBe(1)
-      expect(store.keywords).toBe('')
+      store.remember('/blogs?q=vue', 1, feed)
+      expect(store.take('/blogs?q=vue', 1)).toEqual(feed)
+      expect(store.take('/blogs?q=vue', 1)).toBeUndefined()
+      store.remember('/blogs', 2, feed)
+      expect(store.take('/blogs', 3)).toBeUndefined()
     })
-
-    it('支持修改 keywords / searchPageNum', () => {
+    it('discards expired feeds and resets admin controls on sign-out', () => {
       const store = blogsStore()
-      store.keywords = 'vue'
-      store.searchPageNum = 3
-      expect(blogsStore().keywords).toBe('vue')
-      expect(blogsStore().searchPageNum).toBe(3)
+      store.remember('/blogs', 1, feed)
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301000)
+      expect(store.take('/blogs', 1)).toBeUndefined()
+      now.mockRestore()
+      const admin = adminListsStore()
+      admin.lists.blogs.keywords = 'query'
+      admin.lists.roles.pageNumber = 3
+      admin.clear()
+      expect(admin.lists.blogs.keywords).toBe('')
+      expect(admin.lists.roles.pageNumber).toBe(1)
     })
   })
 

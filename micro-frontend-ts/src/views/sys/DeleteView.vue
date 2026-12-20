@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { adminListsStore } from '@/stores'
 import type { TableInstance } from 'element-plus'
 import { useHttp } from '@/http/http'
 import type { BlogDelSys, PageAdapter } from '@/type/entity'
@@ -12,19 +13,16 @@ import { useLatestRequest, useUniversalData } from '@/composables'
 const { t } = useI18n()
 const { GET, POST } = useHttp()
 
+const list = adminListsStore().lists.deleted
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fix, compact } = displayState(tableRef)
+const { fix, compact } = displayState(tableRef)
 const loading = ref(true)
 const { runLatest } = useLatestRequest(loading)
 const multipleSelection = ref<BlogDelSys[]>([])
 const delBtlStatus = ref(false)
-const page: PageAdapter<BlogDelSys> = reactive({
-  content: [],
-  totalElements: 0,
-  pageSize: moreItems.value ? 20 : 5,
-  pageNumber: 1
-})
-const { content, totalElements, pageSize, pageNumber } = toRefs(page)
+const content = ref<BlogDelSys[]>([])
+const totalElements = ref(0)
+const { pageSize, pageNumber } = toRefs(list)
 
 const handleSelectionChange = (val: BlogDelSys[]) => {
   multipleSelection.value = val
@@ -172,6 +170,7 @@ useUniversalData('admin:deleted-blogs', fetchDeletedBlogs, applyDeletedBlogs, { 
   </el-table>
 
   <el-pagination
+    v-if="!loading || totalElements > 0"
     :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"

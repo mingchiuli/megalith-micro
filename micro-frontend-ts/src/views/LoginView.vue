@@ -112,10 +112,16 @@ const credentialPlaceholder = computed(() => {
         <el-radio-button @change="handleLoginTypeChange" :label="t('auth.email')" value="EMAIL" />
         <el-radio-button @change="handleLoginTypeChange" :label="t('auth.sms')" value="SMS" />
       </el-radio-group>
-      <el-input v-model="loginInfo.username" :placeholder="t('auth.loginName')" clearable />
+      <el-input
+        v-model="loginInfo.username"
+        autocomplete="username"
+        :placeholder="t('auth.loginName')"
+        clearable
+      />
       <el-input
         v-model="loginInfo.password"
         type="text"
+        :autocomplete="radioSelect === 'PASSWORD' ? 'current-password' : 'one-time-code'"
         :placeholder="credentialPlaceholder"
         @keyup.enter="triggerSubmitLogin(loginInfo.username, loginInfo.password)"
         clearable

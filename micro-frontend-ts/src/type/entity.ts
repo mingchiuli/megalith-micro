@@ -213,7 +213,6 @@ export type Menu = MenuRoute
 export interface CatalogueLabel extends ChildrenFather<CatalogueLabel> {
   id: string
   label: string
-  dist: number
 }
 
 export interface AiModelsResp {

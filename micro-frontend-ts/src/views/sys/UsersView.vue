@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { adminListsStore } from '@/stores'
 import { useHttp } from '@/http/http'
 import type { PageAdapter, RoleSys, UserSys } from '@/type/entity'
 import type { FormInstance, TableInstance } from 'element-plus'
@@ -14,8 +15,9 @@ import { useUserEditor } from '@/composables/admin/useUserEditor'
 const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
+const list = adminListsStore().lists.users
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fixSelection, fix, compact } = displayState(tableRef)
+const { fixSelection, fix, compact } = displayState(tableRef)
 const multipleSelection = ref<UserSys[]>([])
 const dialogVisible = ref(false)
 const loading = ref(true)
@@ -24,13 +26,9 @@ const delBtlStatus = ref(true)
 const roleList = ref<RoleSys[]>([])
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
-const page: PageAdapter<UserSys> = reactive({
-  content: [],
-  totalElements: 0,
-  pageSize: moreItems.value ? 20 : 5,
-  pageNumber: 1
-})
-const { content, totalElements, pageSize, pageNumber } = toRefs(page)
+const content = ref<UserSys[]>([])
+const totalElements = ref(0)
+const { pageSize, pageNumber } = toRefs(list)
 
 const { form, formRules, clearForm } = useUserEditor()
 
@@ -110,9 +108,9 @@ const submitForm = async (ref: FormInstance) => {
         message: t('common.editSuccess'),
         type: 'success'
       })
+      if (!form.id) pageNumber.value = 1
       clearForm()
       dialogVisible.value = false
-      pageNumber.value = 1
       await queryUsers()
     }
   })
@@ -301,6 +299,7 @@ useUniversalData<UsersInitialData>(
   </el-table>
 
   <el-pagination
+    v-if="!loading || totalElements > 0"
     :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"

@@ -2,20 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, mount, flushPromises } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 
-const mocks = vi.hoisted(() => ({ GET: vi.fn(), routerPush: vi.fn() }))
+const mocks = vi.hoisted(() => ({ GET: vi.fn() }))
 
 vi.mock('@/http/http', () => ({
   useHttp: () => ({ GET: mocks.GET })
 }))
 
-vi.mock('vue-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: mocks.routerPush })
-}))
-
 import SearchItem from '@/components/SearchItem.vue'
 import type { SearchPage, BlogDesc } from '@/type/entity'
-import { blogsStore } from '@/stores'
 
 const buildPage = (content: BlogDesc[]): SearchPage<BlogDesc> => ({
   content,
@@ -25,11 +19,11 @@ const buildPage = (content: BlogDesc[]): SearchPage<BlogDesc> => ({
   additional: null
 })
 
-const mountSearch = () =>
+const mountSearch = (keywords = 'original') =>
   mount(SearchItem, {
     attachTo: document.body,
     props: {
-      loading: false,
+      keywords,
       searchDialogVisible: true
     },
     global: {
@@ -62,8 +56,8 @@ describe('SearchItem.vue', () => {
     }
   }
 
-  const open = async () => {
-    const wrapper = mountSearch()
+  const open = async (keywords?: string) => {
+    const wrapper = mountSearch(keywords)
     await flushPromises()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const field = new DOMWrapper(document.querySelector('input')!)
@@ -72,7 +66,7 @@ describe('SearchItem.vue', () => {
   }
 
   it('opens the search dialog without requesting suggestions or rankings', async () => {
-    const { wrapper, field } = await open()
+    const { wrapper, field } = await open('')
     expect(document.body.textContent).not.toContain('本周阅读排行')
     expect(field.attributes('role')).toBe('combobox')
     expect(field.attributes('aria-expanded')).toBe('false')
@@ -82,11 +76,10 @@ describe('SearchItem.vue', () => {
   })
 
   it('ignores a blank submission without clearing the feed', async () => {
-    blogsStore().keywords = 'original'
     const { wrapper, field, form } = await open()
     await field.setValue('   ')
     await form.trigger('submit')
-    expect(blogsStore().keywords).toBe('original')
+    expect(wrapper.props('keywords')).toBe('original')
     expect(mocks.GET).not.toHaveBeenCalled()
     expect(wrapper.emitted('update:searchDialogVisible')).toBeFalsy()
     wrapper.unmount()
@@ -105,54 +98,26 @@ describe('SearchItem.vue', () => {
     await wrapper.setProps({ searchDialogVisible: false })
     await flushPromises()
     expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
-    expect(wrapper.emitted('searchError')).toBeFalsy()
+    expect(wrapper.emitted('search')).toBeFalsy()
     wrapper.unmount()
   })
 
-  it.each([{ items: [] }, { items: [article] }])(
-    'returns a full search page including empty results: $items.length',
-    async ({ items }) => {
-      const page = buildPage(items)
-      mocks.GET.mockResolvedValueOnce(page)
-      const { wrapper, field, form } = await open()
-      await field.setValue('vue')
-      await form.trigger('submit')
-      await flushPromises()
-      expect(mocks.GET).toHaveBeenCalledTimes(1)
-      expect(wrapper.emitted('transSearchData')).toEqual([[page]])
-      expect(wrapper.emitted('update:searchDialogVisible')).toEqual([[false]])
-      wrapper.unmount()
-    }
-  )
-
-  it('reports full search failures and releases the loading state', async () => {
-    mocks.GET.mockRejectedValueOnce(new Error('search failed'))
+  it('submits only the trimmed term and leaves full search to the feed', async () => {
     const { wrapper, field, form } = await open()
-    await field.setValue('vue')
+    await field.setValue('  vue  ')
     await form.trigger('submit')
-    await flushPromises()
-    expect(wrapper.emitted('searchError')).toHaveLength(1)
-    expect(wrapper.emitted('transSearchData')).toBeFalsy()
-    expect(wrapper.emitted('update:loading')?.at(-1)).toEqual([false])
+    expect(mocks.GET).not.toHaveBeenCalled()
+    expect(wrapper.emitted('search')).toEqual([['vue']])
+    expect(wrapper.emitted('update:searchDialogVisible')).toEqual([[false]])
     wrapper.unmount()
   })
 
-  it('does not replace the active feed with a cancelled page', async () => {
-    let finish!: (page: SearchPage<BlogDesc>) => void
-    mocks.GET.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve
-        })
-    )
-    const { wrapper } = await open()
-    const request = wrapper.vm.searchAllInfo('vue', 2)
-    wrapper.vm.cancelSearch()
-    finish(buildPage([article]))
-    await request
-    expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
-    expect(wrapper.emitted('transSearchData')).toBeFalsy()
-    expect(wrapper.emitted('update:searchDialogVisible')).toBeFalsy()
+  it('distinguishes empty suggestions from service failure', async () => {
+    mocks.GET.mockResolvedValueOnce(buildPage([]))
+    const { wrapper, field } = await open()
+    await field.setValue('no match')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(document.querySelector('.search-hint')?.textContent).toContain('未找到相关文章')
     wrapper.unmount()
   })
 
@@ -181,7 +146,7 @@ describe('SearchItem.vue', () => {
     await field.trigger('keydown', { key: 'ArrowDown' })
     expect(option.getAttribute('aria-selected')).toBe('true')
     await form.trigger('submit')
-    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'blog', params: { id: 9 } })
+    expect(wrapper.emitted('select')).toEqual([[expect.objectContaining({ id: 9 })]])
     expect(mocks.GET).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
@@ -194,13 +159,12 @@ describe('SearchItem.vue', () => {
     const option = new DOMWrapper(document.querySelector('[role=option]')!)
     expect(option.text()).toBe('Vue')
     await option.trigger('click')
-    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'blog', params: { id: 9 } })
+    expect(wrapper.emitted('select')).toEqual([[expect.objectContaining({ id: 9 })]])
     expect(mocks.GET).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
   it('keeps the current feed when the draft is cleared or dismissed', async () => {
-    blogsStore().keywords = 'original'
     const { wrapper, field } = await open()
     await field.setValue('   ')
     await vi.advanceTimersByTimeAsync(300)
@@ -208,8 +172,8 @@ describe('SearchItem.vue', () => {
     await wrapper.setProps({ searchDialogVisible: false })
     await vi.advanceTimersByTimeAsync(300)
     expect(mocks.GET).not.toHaveBeenCalled()
-    expect(blogsStore().keywords).toBe('original')
-    expect(wrapper.emitted('transSearchData')).toBeFalsy()
+    expect(wrapper.props('keywords')).toBe('original')
+    expect(wrapper.emitted('search')).toBeFalsy()
     wrapper.unmount()
   })
 
@@ -219,10 +183,10 @@ describe('SearchItem.vue', () => {
     await field.setValue(' vue ')
     await vi.advanceTimersByTimeAsync(300)
     expect(document.querySelector('[role=option]')).toBeNull()
+    expect(document.querySelector('.search-hint')?.textContent).toContain('暂时无法获取建议')
     await form.trigger('submit')
     await flushPromises()
-    expect(blogsStore().keywords).toBe('vue')
-    expect(wrapper.emitted('transSearchData')).toHaveLength(1)
+    expect(wrapper.emitted('search')).toEqual([['vue']])
     wrapper.unmount()
   })
 })

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { adminListsStore } from '@/stores'
 import type { TableInstance } from 'element-plus'
 import { useHttp } from '@/http/http'
 import { Status, type BlogSys, type BlogVersion, type PageAdapter, ButtonAuth } from '@/type/entity'
@@ -14,17 +15,18 @@ const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 const router = useRouter()
 
+const list = adminListsStore().lists.blogs
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { fixSelection, fix, moreItems, compact } = displayState(tableRef)
-const input = ref('')
+const { fixSelection, fix, compact } = displayState(tableRef)
+const input = ref(list.keywords)
 const multipleSelection = ref<BlogSys[]>([])
 const delBtlStatus = ref(true)
 const loading = ref(true)
 const { runLatest } = useLatestRequest(loading)
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
-const dateTimeScope = ref(['', ''])
-const status = ref<string | number>('')
+const dateTimeScope = ref([...list.dates])
+const status = ref(list.status)
 const versionPanelVisible = ref(false)
 const versionBlogId = ref<number>()
 const statusOptions = computed(() => [
@@ -46,13 +48,9 @@ const statusOptions = computed(() => [
   }
 ])
 
-const page: PageAdapter<BlogSys> = reactive({
-  content: [],
-  totalElements: 0,
-  pageSize: moreItems.value ? 20 : 5,
-  pageNumber: 1
-})
-const { content, totalElements, pageSize, pageNumber } = toRefs(page)
+const content = ref<BlogSys[]>([])
+const totalElements = ref(0)
+const { pageSize, pageNumber } = toRefs(list)
 
 const delBatch = async () => {
   const args: number[] = []
@@ -132,8 +130,8 @@ const handleStatus = async (row: BlogSys) => {
 const download = async () => {
   const url = buildCommonUrls.blogDownload({
     keywords: input.value,
-    createStart: dateTimeScope.value[0],
-    createEnd: dateTimeScope.value[1]
+    createStart: dateTimeScope.value?.[0],
+    createEnd: dateTimeScope.value?.[1]
   })
   await downloadSQLData(DOWNLOAD, url, 'blogs', uploadPercentage, showPercentage)
 }
@@ -159,6 +157,7 @@ const clearQueryBlogs = async () => {
 
 const clearSelect = async () => {
   status.value = ''
+  pageNumber.value = 1
   await searchBlogs()
 }
 
@@ -168,20 +167,23 @@ const searchBlogsAction = () => {
 }
 
 const fetchAdminBlogs = async () => {
+  list.keywords = input.value
+  list.status = status.value
+  list.dates = dateTimeScope.value ? [...dateTimeScope.value] : ['', '']
   const url = buildCommonUrls.blogQuery({
     currentPage: pageNumber.value,
     size: pageSize.value,
     keywords: input.value,
-    createStart: dateTimeScope.value[0],
-    createEnd: dateTimeScope.value[1],
+    createStart: dateTimeScope.value?.[0],
+    createEnd: dateTimeScope.value?.[1],
     status: status.value
   })
   return GET<PageAdapter<BlogSys>>(url)
 }
 
 const applyAdminBlogs = (data: PageAdapter<BlogSys>) => {
-  page.content = data.content
-  page.totalElements = data.totalElements
+  content.value = data.content
+  totalElements.value = data.totalElements
 }
 
 const searchBlogs = async () => {
@@ -201,6 +203,7 @@ const handleCurrentChange = async (val: number) => {
 
 const clearDatePicker = async () => {
   dateTimeScope.value = ['', '']
+  pageNumber.value = 1
   await searchBlogs()
 }
 
@@ -417,6 +420,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
   </el-table>
 
   <el-pagination
+    v-if="!loading || totalElements > 0"
     :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"

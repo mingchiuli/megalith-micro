@@ -9,9 +9,7 @@ import { ssrDataStore } from '@/stores'
 const mocks = vi.hoisted(() => ({
   GET: vi.fn(),
   routerPush: vi.fn(),
-  routeQuery: {} as Record<string, string>,
-  searchAllInfo: vi.fn(),
-  cancelSearch: vi.fn()
+  routeQuery: {} as Record<string, string>
 }))
 
 vi.mock('@/http/http', () => ({
@@ -61,21 +59,6 @@ const ImageStub = defineComponent({
   }
 })
 
-const SearchStub = defineComponent({
-  props: {
-    loading: Boolean,
-    searchDialogVisible: Boolean
-  },
-  emits: ['update:loading', 'update:searchDialogVisible', 'transSearchData', 'searchError'],
-  setup(_, { expose }) {
-    expose({
-      searchAllInfo: mocks.searchAllInfo,
-      cancelSearch: mocks.cancelSearch
-    })
-    return () => h('div', { class: 'search-stub' })
-  }
-})
-
 const FooterStub = defineComponent({
   props: {
     loading: Boolean,
@@ -101,7 +84,9 @@ const PassThroughStub = defineComponent({
 const componentStubs = {
   ReadTokenItem: true,
   InfiniteScrollFooter: FooterStub,
-  SearchItem: SearchStub,
+  SearchItem: true,
+  RouterLink: PassThroughStub,
+  ElSkeletonItem: true,
   ElButton: PassThroughStub,
   ElCard: PassThroughStub,
   ElImage: ImageStub,
@@ -178,7 +163,10 @@ describe('BlogsView feed', () => {
     const wrapper = mountBlogs()
     await flushPromises()
 
-    expect(mocks.GET).toHaveBeenCalledWith('/public/blog/recommendations')
+    expect(mocks.GET).toHaveBeenCalledWith(
+      '/public/blog/recommendations',
+      expect.objectContaining({ signal: expect.anything() })
+    )
     expect(cards(wrapper).map((card) => card.text())).toEqual(['Recommendation 1'])
     expect(wrapper.find('.el-pagination').exists()).toBe(false)
     expect(wrapper.html().indexOf('进入后台')).toBeLessThan(
@@ -212,7 +200,10 @@ describe('BlogsView feed', () => {
     await wrapper.get('.load-more').trigger('click')
     await flushPromises()
 
-    expect(mocks.GET).toHaveBeenLastCalledWith('/public/blog/recommendations?cursor=cursor-1')
+    expect(mocks.GET).toHaveBeenLastCalledWith(
+      '/public/blog/recommendations?cursor=cursor-1',
+      expect.objectContaining({ signal: expect.anything() })
+    )
     expect(cards(wrapper).map((card) => card.text())).toEqual([
       'Recommendation 1',
       'Recommendation 2',
@@ -236,41 +227,67 @@ describe('BlogsView feed', () => {
     wrapper.unmount()
   })
 
-  it('replaces recommendations with search results and keeps an empty search empty', async () => {
+  it('shows titles immediately while cover images are pending', async () => {
     mocks.routeQuery = { q: 'vue' }
-    mocks.GET.mockResolvedValueOnce(searchPage([blog(9)]))
+    mocks.GET.mockResolvedValueOnce(searchPage([blog(9, '/slow.jpg')]))
     const wrapper = mountBlogs()
     await flushPromises()
-
-    expect(mocks.GET).toHaveBeenCalledWith(expect.stringContaining('/search/public/blog?'))
-    expect(cards(wrapper).map((card) => card.text())).toEqual(['Blog 9'])
-
-    wrapper.findComponent(SearchStub).vm.$emit('transSearchData', searchPage([], 1, true))
-    await nextTick()
-
-    expect(cards(wrapper)).toHaveLength(0)
-    expect(wrapper.text()).toContain('未找到相关文章')
+    expect(cards(wrapper)[0]?.text()).toBe('Blog 9')
+    expect(wrapper.find('.cover-image').exists()).toBe(true)
     expect(mocks.GET).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
-  it('continues the active search feed when the footer requests more', async () => {
+  it('retries page one even when the result is empty', async () => {
     mocks.routeQuery = { q: 'vue' }
-    mocks.GET.mockResolvedValueOnce(searchPage([blog(1)], 1, false))
+    mocks.GET.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(searchPage([]))
     const wrapper = mountBlogs()
     await flushPromises()
-
-    await wrapper.get('.load-more').trigger('click')
-    await nextTick()
-    expect(mocks.searchAllInfo).toHaveBeenCalledWith('vue', 2)
-
-    wrapper
-      .findComponent(SearchStub)
-      .vm.$emit('transSearchData', searchPage([blog(1), blog(2)], 2, true))
-    await nextTick()
-
-    expect(wrapper.findAll('.blog-item')).toHaveLength(2)
+    await wrapper.get('.retry-feed').trigger('click')
+    await flushPromises()
+    expect(mocks.GET.mock.calls.map(([url]) => url)).toEqual(
+      Array(2).fill(expect.stringContaining('currentPage=1'))
+    )
+    expect(wrapper.text()).toContain('未找到相关文章')
     wrapper.unmount()
+  })
+
+  it('retries the failed page without clearing earlier search results', async () => {
+    mocks.routeQuery = { q: 'vue' }
+    mocks.GET.mockResolvedValueOnce(searchPage([blog(1)], 1, false))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(searchPage([blog(1), blog(2)], 2))
+    const wrapper = mountBlogs()
+    await flushPromises()
+    await wrapper.get('.load-more').trigger('click')
+    await flushPromises()
+    expect(cards(wrapper)).toHaveLength(1)
+    await wrapper.get('.retry-feed').trigger('click')
+    await flushPromises()
+    expect(mocks.GET.mock.calls[1]![0]).toContain('currentPage=2')
+    expect(mocks.GET.mock.calls[2]![0]).toBe(mocks.GET.mock.calls[1]![0])
+    expect(cards(wrapper)).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('cancels an old query on unmount and ignores its late result', async () => {
+    mocks.routeQuery = { q: 'old' }
+    let finish!: (page: SearchPage<BlogDesc>) => void
+    mocks.GET.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    ).mockResolvedValueOnce(searchPage([blog(2)]))
+    const old = mountBlogs()
+    old.unmount()
+    expect(mocks.GET.mock.calls[0]![1].signal.aborted).toBe(true)
+    mocks.routeQuery = { q: 'new' }
+    const current = mountBlogs()
+    finish(searchPage([blog(1)]))
+    await flushPromises()
+    expect(cards(current).map((x) => x.text())).toEqual(['Blog 2'])
+    current.unmount()
   })
 
   it('uses hydrated SSR data without requesting the first recommendation page again', async () => {
@@ -305,25 +322,25 @@ describe('BlogsView feed', () => {
     await wrapper.get('.retry-feed').trigger('click')
     await flushPromises()
 
-    expect(mocks.GET).toHaveBeenLastCalledWith('/public/blog/recommendations?cursor=cursor-1')
+    expect(mocks.GET).toHaveBeenLastCalledWith(
+      '/public/blog/recommendations?cursor=cursor-1',
+      expect.objectContaining({ signal: expect.anything() })
+    )
     expect(cards(wrapper)).toHaveLength(2)
     wrapper.unmount()
   })
 
-  it('returns to recommendation page one when search is cleared', async () => {
-    mocks.routeQuery = { q: 'vue' }
-    mocks.GET.mockResolvedValueOnce(searchPage([blog(9)])).mockResolvedValueOnce(
-      recommendationFeed([recommendation(1)])
-    )
+  it('clears only q and lets the new route request recommendations', async () => {
+    mocks.routeQuery = { q: 'vue', other: 'keep' }
+    mocks.GET.mockResolvedValueOnce(searchPage([blog(9)]))
     const wrapper = mountBlogs()
     await flushPromises()
-
     await wrapper.get('.door').trigger('click')
-    await flushPromises()
-
-    expect(mocks.cancelSearch).toHaveBeenCalledOnce()
-    expect(mocks.GET).toHaveBeenLastCalledWith('/public/blog/recommendations')
-    expect(cards(wrapper)).toHaveLength(1)
+    expect(mocks.routerPush).toHaveBeenCalledWith({
+      name: 'blogs',
+      query: { q: undefined, other: 'keep' }
+    })
+    expect(mocks.GET).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 })
