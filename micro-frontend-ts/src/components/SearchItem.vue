@@ -148,7 +148,6 @@ defineExpose({ searchAllInfo, cancelSearch })
 <template>
   <el-dialog
     v-model="searchDialogVisible"
-    append-to-body
     class="article-spotlight"
     modal-class="article-spotlight-mask"
     :title="t('blog.searchArticles')"
@@ -220,7 +219,7 @@ defineExpose({ searchAllInfo, cancelSearch })
 
 .article-spotlight.el-dialog {
   padding: 0;
-  border-radius: 20px;
+  border-radius: var(--surface-radius);
   border: 1px solid var(--el-border-color-light);
   background: color-mix(in srgb, var(--el-bg-color-overlay) 92%, transparent);
   backdrop-filter: blur(32px) saturate(160%);
@@ -271,8 +270,8 @@ defineExpose({ searchAllInfo, cancelSearch })
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 28px;
+  width: 38px;
+  height: 34px;
   border: 1px solid var(--el-border-color);
   border-radius: 7px;
   background: var(--el-fill-color-light);
@@ -287,7 +286,7 @@ defineExpose({ searchAllInfo, cancelSearch })
 .search-bar button:enabled:hover,
 .suggestions li[aria-selected='true'] {
   color: white;
-  background: color-mix(in srgb, var(--el-color-primary) 72%, #003477);
+  background: var(--accent-fill);
 }
 .suggestions {
   margin: 0;

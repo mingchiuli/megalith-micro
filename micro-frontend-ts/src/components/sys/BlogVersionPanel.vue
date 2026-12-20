@@ -227,7 +227,12 @@ watch(
 </script>
 
 <template>
-  <el-drawer v-model="visible" size="min(720px, 50vw)" header-class="version-history-header">
+  <el-drawer
+    v-model="visible"
+    class="version-history"
+    size="min(720px, 50vw)"
+    header-class="version-history-header"
+  >
     <template #header="{ titleId, titleClass }">
       <span :id="titleId" :class="titleClass" class="visually-hidden">
         {{ t('admin.versionHistory') }}
@@ -294,6 +299,7 @@ watch(
     </el-table>
     <el-pagination
       v-model:current-page="page"
+      :pager-count="5"
       :page-size="pageSize"
       :total="total"
       layout="prev, pager, next, total"
@@ -386,6 +392,24 @@ watch(
 </template>
 
 <style scoped>
+.version-history {
+  min-width: min(100vw, 32rem);
+}
+
+.el-pagination {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.el-pagination :deep(.el-pager) {
+  flex-wrap: wrap;
+}
+
+.el-descriptions {
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -435,6 +459,7 @@ watch(
   max-height: 60vh;
   overflow: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -448,7 +473,7 @@ watch(
 
 .diff-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(14rem, 1fr));
   border: 1px solid var(--el-border-color);
   max-height: 65vh;
   overflow: auto;

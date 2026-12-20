@@ -32,20 +32,34 @@ useUniversalData(
 
 <style scoped>
 .visitor-stat {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  width: fit-content;
-  min-height: 22px;
-  margin: 1rem auto;
-  color: var(--el-text-color-regular);
-  font-size: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 100%;
+  margin: 20px auto;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
-.visitor-stat span + span::before {
-  margin-right: 8px;
-  color: var(--el-text-color-placeholder);
-  content: '/';
+.visitor-stat span {
+  padding-inline: clamp(8px, 2vw, 20px);
+}
+
+.visitor-stat span + span {
+  border-left: 1px solid var(--el-border-color-light);
+}
+
+@media (max-width: 480px) {
+  .visitor-stat {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 10px;
+  }
+
+  .visitor-stat span:nth-child(3) {
+    border: 0;
+  }
 }
 </style>

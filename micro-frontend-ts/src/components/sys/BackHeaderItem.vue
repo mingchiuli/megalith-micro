@@ -62,16 +62,19 @@ const handleLogout = async () => {
   text-align: center;
   width: 100%;
   min-height: 60px;
-  border-bottom: 1px solid var(--el-border-color);
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 .header-title {
   grid-column: 2;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
 
 .header-actions {
   grid-column: 3;
   justify-self: end;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -79,12 +82,27 @@ const handleLogout = async () => {
 }
 
 .header-dropdown {
-  line-height: normal;
+  min-width: 0;
+  line-height: 1.4;
 }
 
 .el-dropdown-link {
   display: inline-flex;
   align-items: center;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+@media (max-width: 680px) {
+  .header-content {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .header-title {
+    margin-left: 12px;
+  }
 }
 </style>

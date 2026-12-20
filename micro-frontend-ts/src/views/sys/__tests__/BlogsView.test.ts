@@ -110,10 +110,15 @@ describe('admin BlogsView row actions', () => {
     wrapper.unmount()
   })
 
-  it('allows resizing the operation column at the end of the table', async () => {
+  it.each([
+    [1280, 420],
+    [320, 216]
+  ])('keeps the final column resizable at %ipx', async (width, minimum) => {
+    const viewport = vi.spyOn(document.body, 'clientWidth', 'get').mockReturnValue(width)
     mocks.GET.mockResolvedValue(blogPage(Status.NORMAL))
     const wrapper = await mountView()
 
+    viewport.mockRestore()
     expect(wrapper.findComponent(ElTable).props()).toMatchObject({ allowDragLastColumn: true })
     const operationColumn = wrapper
       .findAllComponents(ElTableColumn)
@@ -121,7 +126,9 @@ describe('admin BlogsView row actions', () => {
         (column) =>
           (column.props as unknown as (name: string) => unknown)('className') === 'operation-column'
       )
-    expect((operationColumn?.props as unknown as (name: string) => unknown)('minWidth')).toBe('420')
+    expect((operationColumn?.props as unknown as (name: string) => unknown)('minWidth')).toBe(
+      minimum
+    )
     wrapper.unmount()
   })
 

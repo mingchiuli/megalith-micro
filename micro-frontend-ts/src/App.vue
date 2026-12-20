@@ -36,9 +36,6 @@ useHead(() => {
 
 <template>
   <el-config-provider :locale="elementLocale">
-    <router-view :key="viewKey" />
-    <MyFooterItem v-if="showGlobalFooter" />
-    <LocaleSwitcher />
     <el-dialog
       :model-value="sessionExpired"
       :title="t('auth.sessionExpiredTitle')"
@@ -54,5 +51,47 @@ useHead(() => {
         </el-button>
       </template>
     </el-dialog>
+    <div :class="{ 'public-layout': showGlobalFooter }">
+      <router-view :key="viewKey" />
+      <MyFooterItem v-if="showGlobalFooter" />
+    </div>
   </el-config-provider>
 </template>
+
+<style scoped>
+.public-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  padding-inline: clamp(16px, 4vw, 32px);
+}
+
+.public-layout > .footer {
+  width: 100%;
+}
+</style>
+
+<style>
+@import '@/assets/theme.css';
+
+.el-dialog:not(.is-fullscreen) {
+  max-width: calc(100% - 32px);
+}
+
+@media (max-width: 600px) {
+  .el-dialog .el-form-item {
+    flex-direction: column;
+  }
+
+  .el-dialog .el-form-item .el-form-item__label {
+    text-align: left;
+    justify-content: flex-start;
+    min-width: 100%;
+    height: auto;
+  }
+
+  .el-dialog .el-form-item__content {
+    flex-basis: auto;
+  }
+}
+</style>

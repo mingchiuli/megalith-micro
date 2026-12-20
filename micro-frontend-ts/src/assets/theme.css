@@ -1,0 +1,118 @@
+/* Keep Element Plus controls and teleported overlays on the same palette. */
+html:root {
+  --el-font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --el-color-primary: var(--accent-fill);
+  --el-color-primary-rgb: 8, 118, 95;
+  --el-bg-color: #fff;
+  --el-bg-color-page: #f5f8f7;
+  --el-bg-color-overlay: #fff;
+  --el-text-color-primary: #182924;
+  --el-text-color-regular: #425650;
+  --el-text-color-secondary: #60736d;
+  --el-text-color-placeholder: #73847e;
+  --el-border-color: #cddbd5;
+  --el-border-color-light: #dfe8e4;
+  --el-border-color-lighter: #e7eeea;
+  --el-fill-color-blank: var(--el-bg-color);
+  --el-fill-color: #eaf1ee;
+  --el-fill-color-light: #f2f6f4;
+  --el-fill-color-lighter: #f8faf9;
+  --el-border-radius-base: 9px;
+  --el-border-radius-small: 6px;
+  --surface-radius: 16px;
+  --surface-shadow: 0 2px 4px rgb(21 53 42 / 3%), 0 12px 36px rgb(21 53 42 / 5%);
+  --accent-fill: #08765f;
+  --accent-hover: #065e4d;
+  --el-color-primary-light-3: color-mix(in srgb, var(--el-color-primary) 70%, var(--el-bg-color));
+  --el-color-primary-light-5: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-bg-color));
+  --el-color-primary-light-7: color-mix(in srgb, var(--el-color-primary) 30%, var(--el-bg-color));
+  --el-color-primary-light-8: color-mix(in srgb, var(--el-color-primary) 20%, var(--el-bg-color));
+  --el-color-primary-light-9: color-mix(in srgb, var(--el-color-primary) 9%, var(--el-bg-color));
+  --el-color-primary-dark-2: var(--accent-hover);
+  --el-disabled-text-color: var(--el-text-color-secondary);
+}
+
+html:root.dark {
+  --el-color-primary: #69d7b9;
+  --el-color-primary-rgb: 105, 215, 185;
+  --el-bg-color: #16201e;
+  --el-bg-color-page: #101816;
+  --el-bg-color-overlay: #1c2a26;
+  --el-text-color-primary: #ebf3f0;
+  --el-text-color-regular: #c2d1cb;
+  --el-text-color-secondary: #9dafaa;
+  --el-text-color-placeholder: #93a6a0;
+  --el-border-color: #40524c;
+  --el-border-color-light: #33453f;
+  --el-border-color-lighter: #2b3b36;
+  --el-fill-color: #293b35;
+  --el-fill-color-light: #202f2b;
+  --el-fill-color-lighter: #1a2723;
+  --surface-shadow: 0 8px 32px rgb(0 0 0 / 16%);
+}
+
+body {
+  font-family: var(--el-font-family);
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+}
+
+button.el-button--primary:not(.is-plain, .is-text, .is-link) {
+  --el-button-bg-color: var(--accent-fill);
+  --el-button-border-color: var(--accent-fill);
+  --el-button-hover-bg-color: var(--accent-hover);
+  --el-button-hover-border-color: var(--accent-hover);
+}
+
+.el-dialog:not(.is-fullscreen) {
+  --el-dialog-border-radius: var(--surface-radius);
+  --el-dialog-padding-primary: clamp(16px, 4vw, 28px);
+  --el-dialog-margin-top: min(10vh, 80px);
+  border: 1px solid var(--el-border-color-light);
+}
+
+.el-dialog .el-dialog__title {
+  font-weight: 600;
+}
+
+.el-dialog .el-dialog__header {
+  overflow-wrap: anywhere;
+}
+
+.el-dialog .el-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.el-dialog__footer .el-button + .el-button {
+  margin-left: 0;
+}
+
+@media (max-width: 600px), (max-height: 520px) {
+  .el-dialog:not(.article-spotlight, .is-fullscreen) {
+    --el-dialog-margin-top: 16px;
+    --el-dialog-padding-primary: 16px;
+    margin-bottom: 16px;
+  }
+
+  .el-dialog .el-dialog__title {
+    font-size: 16px;
+  }
+
+  .el-notification {
+    max-width: calc(100vw - 32px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --el-transition-duration: 0s;
+    --el-transition-duration-fast: 0s;
+  }
+
+  .el-skeleton.is-animated .el-skeleton__item {
+    animation: none;
+  }
+}

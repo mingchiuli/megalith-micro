@@ -1,32 +1,33 @@
 <template>
   <footer class="footer">
-    <hr />
     <a class="copyright" href="/">&copy; Powered by Docker 2021 - 2026</a>
+    <LocaleSwitcher />
   </footer>
 </template>
 
 <style scoped>
 .footer {
-  max-width: 15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 20px;
+  max-width: 45rem;
   margin: 0 auto;
-  text-align: center;
-}
-
-.footer hr {
-  margin: 24px 0;
-  border: 0;
-  border-top: 1px solid var(--el-border-color);
+  padding: 14px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 
 .copyright {
-  display: inline-block;
-  margin-bottom: 20px;
-  color: var(--el-text-color-regular);
-  font-size: 14px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
   text-decoration: none;
+  text-align: center;
 }
 
 .copyright:hover {
+  color: var(--el-color-primary);
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 </style>

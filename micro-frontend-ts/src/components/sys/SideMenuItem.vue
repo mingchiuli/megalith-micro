@@ -41,13 +41,23 @@ onUnmounted(() => window.removeEventListener('resize', syncCollapsedWithViewport
     :default-active="tabStore().editableTabsValue"
     class="el-menu-vertical"
     :collapse="collapsed"
-    active-text-color="#ffd04b"
   >
     <InfiniteMenuItem v-for="item in visibleMenuItems" v-bind:key="item.id" :item="item" />
   </el-menu>
 </template>
 
 <style scoped>
+.el-menu-vertical {
+  --el-menu-item-height: 46px;
+  --el-menu-hover-bg-color: var(--el-fill-color-light);
+}
+
+.el-menu-vertical :deep(.el-menu-item.is-active) {
+  font-weight: 600;
+  background: var(--el-color-primary-light-9);
+  box-shadow: inset 3px 0 var(--el-color-primary);
+}
+
 .el-menu-vertical:not(.el-menu--collapse) {
   width: 200px;
   min-height: 400px;
@@ -61,8 +71,20 @@ onUnmounted(() => window.removeEventListener('resize', syncCollapsedWithViewport
 }
 
 .collapse-button {
-  transform: translate(50%);
-  margin-top: 15px;
-  margin-bottom: 15px;
+  margin: 15px 16px;
+}
+
+@media (max-width: 680px) {
+  .el-menu-vertical {
+    --el-menu-base-level-padding: 14px;
+  }
+
+  .el-menu--collapse {
+    width: 52px;
+  }
+
+  .collapse-button {
+    margin-inline: 10px;
+  }
 }
 </style>

@@ -741,9 +741,51 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 编辑器内容区域内边距 */
-.md-editor:deep(.md-editor-footer) {
-  height: 40px;
+#md-editor {
+  --md-bk-color-outstand: var(--el-fill-color);
+  --md-bk-hover-color: var(--el-fill-color-light);
+  --md-hover-color: var(--el-color-primary);
+  --md-bk-color: var(--el-bg-color);
+  --md-border-color: var(--el-border-color);
+  --md-color: var(--el-text-color-regular);
+  min-width: 0;
+}
+
+#md-editor:not(.md-editor-fullscreen, :fullscreen) {
+  height: clamp(280px, 64dvh, 840px);
+  border-radius: var(--el-border-radius-base);
+}
+
+#md-editor :deep(.md-editor-toolbar-wrapper),
+#md-editor :deep(.md-editor-footer) {
+  background: var(--el-fill-color-lighter);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  white-space: nowrap;
+}
+
+#md-editor :deep(.md-editor-toolbar-item) {
+  min-width: 28px;
+  min-height: 32px;
+  justify-content: center;
+  border-radius: var(--el-border-radius-small);
+}
+
+#md-editor :deep(.md-editor-footer) {
+  height: 32px;
+}
+
+@media (pointer: coarse) {
+  #md-editor :deep(.md-editor-toolbar-item) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 680px) {
+  #md-editor :deep(.cm-content) {
+    font-size: 16px;
+  }
 }
 
 .el-progress {

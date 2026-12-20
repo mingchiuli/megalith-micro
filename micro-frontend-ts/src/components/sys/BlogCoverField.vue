@@ -168,12 +168,24 @@ const confirmGeneratedImage = async () => {
 </template>
 
 <style scoped>
+@media (max-width: 680px) {
+  .cover,
+  .progress {
+    flex-direction: column;
+  }
+
+  .cover :deep(.el-form-item__label),
+  .progress :deep(.el-form-item__label) {
+    align-self: flex-start;
+  }
+}
+
 .cover-preview-image {
   width: 100%;
 }
 
 .progress {
-  width: 300px;
+  max-width: 300px;
   margin-top: 25px;
 }
 

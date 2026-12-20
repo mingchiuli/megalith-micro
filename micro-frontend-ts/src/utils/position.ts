@@ -4,6 +4,7 @@ import type { ShallowRef } from 'vue'
 export const displayState = (tableRef: Readonly<ShallowRef<TableInstance | null>>) => {
   const fix = ref<'right' | false>(false)
   const moreItems = ref(false)
+  const compact = ref(false)
   const fixSelection = ref<'left' | false>(false)
 
   const resize = () => {
@@ -14,6 +15,7 @@ export const displayState = (tableRef: Readonly<ShallowRef<TableInstance | null>
 
     fix.value = nextFix
     moreItems.value = width > 2000
+    compact.value = width <= 680
     fixSelection.value = nextFixSelection
     if (fixedColumnsChanged) void nextTick(() => tableRef.value?.doLayout())
   }
@@ -24,5 +26,5 @@ export const displayState = (tableRef: Readonly<ShallowRef<TableInstance | null>
   })
   onUnmounted(() => window.removeEventListener('resize', resize))
 
-  return { fix, moreItems, fixSelection }
+  return { fix, moreItems, fixSelection, compact }
 }

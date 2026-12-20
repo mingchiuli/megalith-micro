@@ -35,7 +35,7 @@ const mountDialog = (serviceId?: number) => {
   })
   const wrapper = mount(Host, {
     global: {
-      stubs: { ElDialog: { template: '<div><slot /></div>' } }
+      stubs: { ElDialog: { template: '<div><slot /><slot name="footer" /></div>' } }
     }
   })
   const field = (prop: string) =>

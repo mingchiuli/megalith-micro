@@ -15,7 +15,7 @@ const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fixSelection, fix } = displayState(tableRef)
+const { moreItems, fixSelection, fix, compact } = displayState(tableRef)
 const multipleSelection = ref<UserSys[]>([])
 const dialogVisible = ref(false)
 const loading = ref(true)
@@ -262,7 +262,12 @@ useUniversalData<UsersInitialData>(
     </el-table-column>
 
     <!-- @vue-generic {UserSys} -->
-    <el-table-column :fixed="fix" :label="t('common.operations')" min-width="280" align="center">
+    <el-table-column
+      :fixed="fix"
+      :label="t('common.operations')"
+      :min-width="compact ? 216 : 280"
+      align="center"
+    >
       <template #default="scope">
         <template v-if="checkButtonAuth(ButtonAuth.SYS_USER_EDIT)">
           <el-button
@@ -296,6 +301,7 @@ useUniversalData<UsersInitialData>(
   </el-table>
 
   <el-pagination
+    :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"
     layout="->, total, sizes, prev, pager, next, jumper"
@@ -317,10 +323,6 @@ useUniversalData<UsersInitialData>(
 
 <style scoped>
 @import '@/assets/main.css';
-
-.button-form .el-form-item {
-  margin-right: 10px;
-}
 
 .el-pagination {
   margin-top: 10px;

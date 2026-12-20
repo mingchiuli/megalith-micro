@@ -30,7 +30,7 @@ const DialogStub = defineComponent({
     modelValue: Boolean
   },
   setup(props, { slots }) {
-    return () => (props.modelValue ? h('div', slots.default?.()) : null)
+    return () => (props.modelValue ? h('div', [slots.default?.(), slots.footer?.()]) : null)
   }
 })
 

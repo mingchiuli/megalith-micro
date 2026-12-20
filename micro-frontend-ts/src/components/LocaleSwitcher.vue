@@ -52,10 +52,8 @@ const compactLocaleLabel = computed(() => (locale.value === 'zh-CN' ? '中' : 'E
 
 <style scoped>
 .locale-switcher {
-  position: fixed;
-  right: 32px;
-  bottom: 16px;
-  z-index: 1900;
+  position: relative;
+  font-size: 14px;
   width: 96px;
 }
 
@@ -78,9 +76,9 @@ const compactLocaleLabel = computed(() => (locale.value === 'zh-CN' ? '中' : 'E
   height: 32px;
   padding: 0 28px 0 10px;
   color: var(--el-text-color-regular);
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--el-border-color);
-  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
   cursor: pointer;
   font: inherit;
 }
@@ -92,9 +90,7 @@ const compactLocaleLabel = computed(() => (locale.value === 'zh-CN' ? '中' : 'E
 
 .mobile-locale-control {
   display: none;
-}
-
-.mobile-locale-control {
+  box-sizing: border-box;
   position: relative;
   align-items: center;
   justify-content: center;
@@ -103,9 +99,9 @@ const compactLocaleLabel = computed(() => (locale.value === 'zh-CN' ? '中' : 'E
   height: 44px;
   padding: 0;
   color: var(--el-text-color-primary);
-  background: var(--el-bg-color-overlay);
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -132,8 +128,6 @@ const compactLocaleLabel = computed(() => (locale.value === 'zh-CN' ? '中' : 'E
 
 @media (max-width: 600px) {
   .locale-switcher {
-    right: 20px;
-    bottom: 72px;
     width: 58px;
   }
 

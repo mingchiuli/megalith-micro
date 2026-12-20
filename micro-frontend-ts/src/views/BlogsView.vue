@@ -273,45 +273,51 @@ const goToBack = () => {
 <template>
   <div class="front">
     <ReadTokenItem v-model:read-token-dialog-visible="readTokenDialogVisible" :blog-id="blogId" />
-    <div class="search-father">
-      <el-button
-        class="search-button"
-        aria-keyshortcuts="Meta+k Control+k"
-        @click="searchDialogVisible = true"
+    <div class="feed-toolbar">
+      <el-link
         type="success"
-        >{{ $t('common.search') }}</el-button
+        size="large"
+        class="door"
+        v-if="login && menuStore().menuTree"
+        @click="goToBack"
+        >{{ $t('blog.enterAdmin') }}</el-link
       >
-      <el-button
-        class="theme-button"
-        @click="theme.toggleTheme"
-        :icon="isDark ? Sunny : Moon"
-        circle
-      />
-      <SearchItem
-        ref="searchRef"
-        @trans-search-data="fillSearchData"
-        @search-error="feedError = true"
-        v-model:loading="requestLoading"
-        v-model:search-dialog-visible="searchDialogVisible"
-      />
+      <el-link class="door" type="warning" v-if="keywords" link @click="clearSearch">{{
+        $t('common.back')
+      }}</el-link>
+      <div class="search-father">
+        <el-button
+          class="search-button"
+          aria-keyshortcuts="Meta+k Control+k"
+          @click="searchDialogVisible = true"
+          type="primary"
+          >{{ $t('common.search') }}</el-button
+        >
+        <el-button
+          class="theme-button"
+          @click="theme.toggleTheme"
+          :icon="isDark ? Sunny : Moon"
+          circle
+        />
+        <SearchItem
+          ref="searchRef"
+          @trans-search-data="fillSearchData"
+          @search-error="feedError = true"
+          v-model:loading="requestLoading"
+          v-model:search-dialog-visible="searchDialogVisible"
+        />
+      </div>
     </div>
-    <el-link
-      type="success"
-      size="large"
-      class="door"
-      v-if="login && menuStore().menuTree"
-      @click="goToBack"
-      >{{ $t('blog.enterAdmin') }}</el-link
-    >
-    <el-link class="door" type="warning" v-if="keywords" link @click="clearSearch">{{
-      $t('common.back')
-    }}</el-link>
-    <br />
 
     <section class="description">
       <el-skeleton class="blogs-skeleton" animated :loading="skeletonLoading">
         <template #template>
-          <el-skeleton v-for="i in 3" :key="i" :rows="10" animated />
+          <div v-for="i in 3" :key="i" class="feed-placeholder">
+            <el-skeleton-item variant="text" />
+            <el-skeleton-item variant="h3" />
+            <el-skeleton-item variant="p" />
+            <el-skeleton-item variant="p" />
+          </div>
         </template>
         <el-timeline>
           <el-timeline-item
@@ -319,21 +325,22 @@ const goToBack = () => {
             :key="blog.id"
             :timestamp="blog.created"
             placement="top"
-            :color="'#0bbd87'"
+            type="primary"
             v-show="!skeletonLoading"
           >
-            <el-card shadow="hover" @click="to(blog.id, blog.status)">
+            <el-card shadow="never" @click="to(blog.id, blog.status)">
               <el-image
                 v-if="blog.link"
                 :key="blog.link"
                 :src="blog.link"
+                fit="cover"
                 @load="settleImage(blog.id)"
                 @error="settleImage(blog.id)"
               ></el-image>
               <p v-if="blog.score">
                 {{ $t('blog.searchScore', { score: blog.score }) }}
               </p>
-              <el-link class="title">{{ blog.title }}</el-link>
+              <el-link class="title" underline="never">{{ blog.title }}</el-link>
               <p v-if="!blog.highlight">{{ blog.description }}</p>
               <template v-if="blog.highlight?.title">
                 <p
@@ -383,20 +390,36 @@ const goToBack = () => {
 <style scoped>
 @import '@/assets/front.css';
 
-.door {
-  width: fit-content;
-  margin-left: 5px;
-  margin-right: 5px;
-  margin-bottom: 5px;
+.feed-toolbar,
+.search-father {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.feed-toolbar {
+  margin-bottom: 32px;
 }
 
 .search-father {
-  margin-top: 20px;
-  position: relative;
+  margin-left: auto;
 }
 
-.description {
-  margin: 0 auto;
+.search-father .el-button {
+  margin: 0;
+  height: 44px;
+}
+
+.search-father .theme-button {
+  width: 44px;
+  font-size: 18px;
+  padding: 0;
+}
+
+.search-button {
+  padding-inline: 24px;
+  font-weight: 600;
 }
 
 .feed-empty {
@@ -405,32 +428,130 @@ const goToBack = () => {
   text-align: center;
 }
 
-.el-timeline:deep(.el-timeline-item__wrapper) {
-  padding-left: 5%;
+.feed-placeholder {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 40px clamp(26px, 4vw, 38px);
+}
+
+.feed-placeholder > :first-child {
+  width: 6rem;
+}
+
+.feed-placeholder > :nth-child(2) {
+  height: 26px;
+  width: 65%;
+}
+
+.feed-placeholder > :last-child {
+  width: 80%;
 }
 
 .el-timeline {
-  padding: 0;
+  padding: 0 0 0 4px;
+  margin: 0;
+}
+
+.el-timeline :deep(.el-timeline-item__tail) {
+  border-width: 1px;
+  border-color: var(--el-border-color-light);
+}
+
+.el-timeline :deep(.el-timeline-item__node) {
+  box-shadow: 0 0 0 4px var(--el-color-primary-light-9);
+  border: 2px solid var(--el-bg-color);
+}
+
+.el-timeline :deep(.el-timeline-item__wrapper) {
+  padding-left: clamp(22px, 4vw, 34px);
+}
+
+.el-timeline :deep(.el-timeline-item__timestamp) {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--el-text-color-secondary);
+}
+
+.el-card {
+  --el-card-padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.el-card :deep(.el-card__body) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding-bottom: 20px;
+}
+
+.el-image {
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  border-radius: var(--surface-radius);
+  background: var(--el-fill-color-light);
+  margin-bottom: 6px;
+}
+
+@media (min-width: 640px) {
+  .el-card :deep(.el-card__body:has(.el-image)) {
+    grid-template-columns: minmax(0, 1fr) 148px;
+    column-gap: 24px;
+  }
+
+  .el-image {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    aspect-ratio: 3 / 2;
+    margin: 0;
+  }
+
+  .el-card :is(.title, p) {
+    grid-column: 1;
+  }
 }
 
 .title {
-  font-size: medium;
-  margin-top: 15px;
-  display: block;
-  max-width: fit-content;
+  max-width: 100%;
+  justify-self: start;
+  min-width: 0;
+  font-size: clamp(19px, 3vw, 22px);
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--el-text-color-primary);
 }
 
-.search-button {
-  position: absolute;
-  right: 0;
-  top: 5px;
-  z-index: 1;
+.el-card:is(:hover, :focus-within) .title {
+  color: var(--el-color-primary);
 }
 
-.theme-button {
-  position: absolute;
-  right: 90px;
-  top: 5px;
-  z-index: 1;
+.el-card :deep(:is(em, mark)) {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-style: normal;
+  border-radius: 3px;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .el-image :deep(img) {
+    transition: transform 200ms ease;
+  }
+
+  .el-card:hover .el-image :deep(img) {
+    transform: scale(1.035);
+  }
+}
+
+.el-card p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--el-text-color-regular);
 }
 </style>

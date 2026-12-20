@@ -13,7 +13,7 @@ const { t } = useI18n()
 const { GET, POST } = useHttp()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fix } = displayState(tableRef)
+const { moreItems, fix, compact } = displayState(tableRef)
 const loading = ref(true)
 const { runLatest } = useLatestRequest(loading)
 const multipleSelection = ref<BlogDelSys[]>([])
@@ -111,9 +111,9 @@ useUniversalData('admin:deleted-blogs', fetchDeletedBlogs, applyDeletedBlogs, { 
           effect="light"
           trigger="hover"
           placement="bottom"
-          width="500px"
+          width="min(500px, calc(100vw - 32px))"
           :show-after="1000"
-          popper-style="height: 300px;overflow: auto;"
+          popper-style="max-height: min(300px, 60dvh); overflow: auto;"
         >
           <template #default>
             <span v-html="render(scope.row.content)"></span>
@@ -172,6 +172,7 @@ useUniversalData('admin:deleted-blogs', fetchDeletedBlogs, applyDeletedBlogs, { 
   </el-table>
 
   <el-pagination
+    :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"
     layout="->, total, sizes, prev, pager, next, jumper"

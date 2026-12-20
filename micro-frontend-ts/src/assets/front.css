@@ -1,6 +1,16 @@
 .front {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
-  min-height: calc(100vh - 120px);
+  flex: 1;
+  width: 100%;
+  max-width: 45rem;
+  margin-inline: auto;
+  padding-block: clamp(24px, 5vw, 56px);
+}
+
+.auth-panel {
+  box-sizing: border-box;
+  padding: clamp(16px, 5vw, 32px);
+  border-radius: var(--surface-radius);
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  box-shadow: var(--surface-shadow);
 }

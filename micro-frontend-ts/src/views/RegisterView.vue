@@ -201,8 +201,14 @@ const handleRemove = async () => {
 
 <template>
   <div class="front">
-    <el-form :model="form" :rules="formRules" ref="formRef" class="father">
-      <el-form-item :label="t('auth.username')" label-width="80" prop="username" class="username">
+    <el-form
+      :model="form"
+      :rules="formRules"
+      ref="formRef"
+      class="father auth-panel"
+      label-position="top"
+    >
+      <el-form-item :label="t('auth.username')" prop="username" class="username">
         <el-input
           v-model="form.username"
           maxlength="30"
@@ -210,24 +216,18 @@ const handleRemove = async () => {
         />
       </el-form-item>
 
-      <el-form-item :label="t('auth.nickname')" label-width="80" prop="nickname" class="nickname">
+      <el-form-item :label="t('auth.nickname')" prop="nickname" class="nickname">
         <el-input v-model="form.nickname" maxlength="30" />
       </el-form-item>
 
-      <el-form-item :label="t('auth.password')" label-width="80" prop="password" class="password">
+      <el-form-item :label="t('auth.password')" prop="password" class="password">
         <el-input v-model="form.password" type="password" maxlength="30" />
       </el-form-item>
-      <el-form-item
-        :label="t('auth.confirmPassword')"
-        label-width="80"
-        prop="confirmPassword"
-        class="password"
-      >
+      <el-form-item :label="t('auth.confirmPassword')" prop="confirmPassword" class="password">
         <el-input v-model="form.confirmPassword" type="password" maxlength="30" />
       </el-form-item>
 
-      <el-form-item class="avatar" label-width="40">
-        <span style="margin-right: 10px">{{ t('auth.avatar') }}</span>
+      <el-form-item class="avatar" :label="t('auth.avatar')">
         <el-upload
           v-model:file-list="fileList"
           action="#"
@@ -248,20 +248,15 @@ const handleRemove = async () => {
         </el-dialog>
       </el-form-item>
 
-      <el-form-item
-        v-if="showPercentage"
-        :label="t('common.uploadProgress')"
-        label-width="80"
-        class="progress"
-      >
+      <el-form-item v-if="showPercentage" :label="t('common.uploadProgress')" class="progress">
         <el-progress type="line" :percentage="uploadPercentage" :color="Colors" />
       </el-form-item>
 
-      <el-form-item :label="t('auth.email')" label-width="80" prop="email" class="email">
+      <el-form-item :label="t('auth.email')" prop="email" class="email">
         <el-input v-model="form.email" maxlength="30" />
       </el-form-item>
 
-      <el-form-item :label="t('auth.phone')" label-width="80" prop="phone" class="phone">
+      <el-form-item :label="t('auth.phone')" prop="phone" class="phone">
         <el-input v-model="form.phone" maxlength="30" />
       </el-form-item>
 
@@ -279,40 +274,24 @@ const handleRemove = async () => {
 </template>
 
 <style scoped>
+@import '@/assets/front.css';
+
 .father {
   max-width: 30rem;
-  margin: 50px auto;
+  margin-inline: auto;
 }
 
-.submit-button {
-  text-align: center;
+.father .el-input,
+.submit-button .el-button {
+  height: 40px;
 }
 
-.username {
-  width: 300px;
+.el-form-item {
+  margin-bottom: 22px;
 }
 
-.nickname {
-  width: 300px;
-}
-
-.password {
-  width: 300px;
-}
-
-.email {
-  width: 300px;
-}
-
-.progress {
-  width: 300px;
-}
-
-.phone {
-  width: 300px;
-}
-
+.submit-button .el-button,
 .el-progress {
-  width: 150px;
+  width: 100%;
 }
 </style>

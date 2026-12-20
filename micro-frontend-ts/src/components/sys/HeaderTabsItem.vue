@@ -35,13 +35,7 @@ const removeTab = async (name: TabPaneName) => {
 </script>
 
 <template>
-  <el-tabs
-    v-model="editableTabsValue"
-    type="card"
-    closable
-    @tab-remove="removeTab"
-    @tab-click="clickTab"
-  >
+  <el-tabs v-model="editableTabsValue" closable @tab-remove="removeTab" @tab-click="clickTab">
     <el-tab-pane
       v-for="item in editableTabs"
       :key="item.name"
@@ -51,3 +45,17 @@ const removeTab = async (name: TabPaneName) => {
     </el-tab-pane>
   </el-tabs>
 </template>
+
+<style scoped>
+.el-tabs {
+  padding-inline: 16px;
+}
+
+.el-tabs :deep(.el-tabs__header) {
+  margin: 0;
+}
+
+.el-tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+</style>

@@ -23,7 +23,8 @@ const { t } = useI18n()
     </el-select>
     <el-button
       v-if="checkButtonAuth(ButtonAuth.SYS_EDIT_AI)"
-      color="#626aef"
+      type="primary"
+      plain
       size="small"
       :loading="loading"
       :disabled="!manageMetadata || loading || !contentReady || !model"

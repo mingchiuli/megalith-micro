@@ -86,7 +86,12 @@ onBeforeUnmount(() => observer?.disconnect())
   border: 2px solid var(--el-border-color-lighter);
   border-top-color: var(--el-color-primary);
   border-radius: 50%;
-  animation: infinite-footer-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .infinite-footer__spinner {
+    animation: infinite-footer-spin 0.8s linear infinite;
+  }
 }
 
 @keyframes infinite-footer-spin {

@@ -15,7 +15,7 @@ const { GET, POST, DOWNLOAD } = useHttp()
 const router = useRouter()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { fixSelection, fix, moreItems } = displayState(tableRef)
+const { fixSelection, fix, moreItems, compact } = displayState(tableRef)
 const input = ref('')
 const multipleSelection = ref<BlogSys[]>([])
 const delBtlStatus = ref(true)
@@ -227,6 +227,8 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
         value-format="YYYY-MM-DDTHH:mm:ss"
         size="large"
         type="datetimerange"
+        :single-panel="compact"
+        popper-class="article-date-range"
         @clear="clearDatePicker"
         :range-separator="t('admin.dateSeparator')"
         :start-placeholder="t('admin.startDate')"
@@ -346,7 +348,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
       :fixed="fix"
       class-name="operation-column"
       :label="t('common.operations')"
-      min-width="420"
+      :min-width="compact ? 216 : 420"
       align="center"
     >
       <template #default="scope">
@@ -415,6 +417,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
   </el-table>
 
   <el-pagination
+    :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"
     layout="->, total, sizes, prev, pager, next, jumper"
@@ -439,8 +442,16 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
   width: 200px;
 }
 
-.button-form .el-form-item {
-  margin-right: 10px;
+@media (max-width: 680px) {
+  .search-input,
+  .button-form .el-form-item:has(.search-input, .el-date-editor) {
+    width: 100%;
+  }
+
+  .button-form :deep(.el-date-editor) {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .el-pagination {
@@ -457,7 +468,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
 
 .operation-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -469,5 +480,48 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
 
 .operation-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+</style>
+
+<style>
+/* The date picker is teleported outside the admin layout. */
+.article-date-range .el-date-range-picker {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.article-date-range .el-date-range-picker.single-panel {
+  max-width: calc(100vw - 24px);
+}
+
+.article-date-range .single-panel .el-picker-panel__body {
+  min-width: 0;
+}
+
+.article-date-range .single-panel .el-date-range-picker__editors-wrap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.article-date-range .single-panel .el-date-range-picker__time-header {
+  display: grid;
+  gap: 4px;
+}
+
+.article-date-range .single-panel .el-date-range-picker__time-header > span:has(> .el-icon) {
+  display: flex;
+  justify-self: center;
+  transform: rotate(90deg);
+}
+
+.article-date-range .single-panel .el-time-panel {
+  left: auto;
+  right: 5px;
+}
+
+.article-date-range .single-panel .el-picker-panel__content {
+  width: auto;
+  margin: 10px;
 }
 </style>

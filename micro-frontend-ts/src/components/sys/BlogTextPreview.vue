@@ -22,9 +22,9 @@ const preview = computed(() =>
     effect="light"
     trigger="hover"
     :placement="markdown ? 'bottom' : 'top'"
-    :width="markdown ? 500 : 200"
+    :width="markdown ? 'min(500px, calc(100vw - 32px))' : 200"
     :show-after="markdown ? 1000 : 0"
-    :popper-style="markdown ? 'height: 300px; overflow: auto' : undefined"
+    :popper-style="markdown ? 'max-height: min(300px, 60dvh); overflow: auto' : undefined"
   >
     <template #default>
       <span v-if="markdown" v-html="render(text)" />

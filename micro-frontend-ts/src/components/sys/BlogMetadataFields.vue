@@ -93,34 +93,34 @@ const emitSelection = (input: HTMLInputElement | HTMLTextAreaElement, type: Sens
 .title {
   display: flex;
   width: 100%;
-  max-width: 200px;
   min-width: 0;
   margin-top: 15px;
 }
 
 .desc {
-  flex: 1;
+  flex: 1 1 20rem;
   min-width: 0;
   margin: 0;
 }
 
 .desc-input-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: flex-start;
   width: 100%;
-  max-width: 800px;
   margin-top: 25px;
 }
 
-.desc-input-group .el-input {
-  width: 100%;
+.title :deep(.el-input__inner) {
+  height: 44px;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .status {
   display: flex;
   width: 100%;
-  max-width: 300px;
   min-width: 0;
   margin-top: 25px;
 }

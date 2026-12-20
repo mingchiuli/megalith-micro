@@ -94,16 +94,16 @@ const authorities = computed(() => props.authorities)
       <el-form-item :label="t('admin.order')" prop="orderNum">
         <el-input-number v-model="formModel.orderNum" :min="1" :label="t('admin.order')" />
       </el-form-item>
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_MENU_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_MENU_SAVE)"
-          @click="emit('saveMenu', formRef!)"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_MENU_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_MENU_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_MENU_SAVE)"
+        @click="emit('saveMenu', formRef!)"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_MENU_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 
   <el-dialog
@@ -117,16 +117,16 @@ const authorities = computed(() => props.authorities)
       <span v-for="item in authorities" :key="item.authorityId" class="authority-display">
         <el-checkbox v-model="item.check" :label="item.code" size="large" />
       </span>
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
-          @click="emit('saveAuthority')"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_MENU_AUTHORITY_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
+        @click="emit('saveAuthority')"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_MENU_AUTHORITY_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 </template>
 

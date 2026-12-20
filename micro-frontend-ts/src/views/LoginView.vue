@@ -102,29 +102,25 @@ const credentialPlaceholder = computed(() => {
 
 <template>
   <div class="front">
-    <el-radio-group v-model="radioSelect" class="dialog-select" size="small">
-      <el-radio-button
-        @change="handleLoginTypeChange"
-        :label="t('auth.password')"
-        value="PASSWORD"
-      />
-      <el-radio-button @change="handleLoginTypeChange" :label="t('auth.email')" value="EMAIL" />
-      <el-radio-button @change="handleLoginTypeChange" :label="t('auth.sms')" value="SMS" />
-    </el-radio-group>
-    <div>
-      <div>
-        <el-input v-model="loginInfo.username" :placeholder="t('auth.loginName')" clearable />
-      </div>
-      <div>
-        <el-input
-          v-model="loginInfo.password"
-          type="text"
-          :placeholder="credentialPlaceholder"
-          @keyup.enter="triggerSubmitLogin(loginInfo.username, loginInfo.password)"
-          clearable
-          :show-password="radioSelect === 'PASSWORD' ? true : false"
+    <div class="login-panel auth-panel">
+      <el-radio-group v-model="radioSelect" class="dialog-select">
+        <el-radio-button
+          @change="handleLoginTypeChange"
+          :label="t('auth.password')"
+          value="PASSWORD"
         />
-      </div>
+        <el-radio-button @change="handleLoginTypeChange" :label="t('auth.email')" value="EMAIL" />
+        <el-radio-button @change="handleLoginTypeChange" :label="t('auth.sms')" value="SMS" />
+      </el-radio-group>
+      <el-input v-model="loginInfo.username" :placeholder="t('auth.loginName')" clearable />
+      <el-input
+        v-model="loginInfo.password"
+        type="text"
+        :placeholder="credentialPlaceholder"
+        @keyup.enter="triggerSubmitLogin(loginInfo.username, loginInfo.password)"
+        clearable
+        :show-password="radioSelect === 'PASSWORD' ? true : false"
+      />
       <div class="dialog-footer">
         <el-button
           type="primary"
@@ -155,24 +151,68 @@ const credentialPlaceholder = computed(() => {
 <style scoped>
 @import '@/assets/front.css';
 
-.el-input {
-  width: 180px;
-  margin-left: 50%;
-  transform: translate(-50%);
-  margin-top: 10px;
+.front {
+  display: grid;
+  place-items: center;
 }
 
-.dialog-footer {
-  margin-left: 50%;
-  width: max-content;
-  margin-top: 20px;
-  transform: translate(-50%);
+.login-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: min(100%, 25rem);
+}
+
+.login-panel .el-input,
+.dialog-footer .el-button {
+  height: 42px;
 }
 
 .dialog-select {
-  margin-top: 30px;
-  margin-left: 50%;
-  width: max-content;
-  transform: translate(-50%);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 4px;
+  background: var(--el-fill-color-light);
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+
+.dialog-select :deep(.el-radio-button .el-radio-button__inner) {
+  width: 100%;
+  padding: 11px 4px;
+  border: none;
+  border-radius: var(--el-border-radius-base);
+  background: transparent;
+}
+
+.dialog-select :deep(input:not(:focus-visible) + .el-radio-button__inner) {
+  outline: none;
+}
+
+.dialog-select :deep(.el-radio-button.is-active) {
+  border-radius: var(--el-border-radius-base);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
+}
+
+.dialog-select :deep(.el-radio-button.is-active input:checked + .el-radio-button__inner) {
+  background: var(--el-bg-color);
+  box-shadow: none;
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.dialog-select :deep(input:focus-visible + .el-radio-button__inner) {
+  outline: 2px solid var(--el-color-primary);
+}
+
+.dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 12px;
+  margin-top: 8px;
+}
+
+.dialog-footer .el-button {
+  flex: 1;
 }
 </style>

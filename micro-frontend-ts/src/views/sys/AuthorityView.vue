@@ -343,8 +343,4 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
 
 <style scoped>
 @import '@/assets/main.css';
-
-.button-form .el-form-item {
-  margin-right: 10px;
-}
 </style>

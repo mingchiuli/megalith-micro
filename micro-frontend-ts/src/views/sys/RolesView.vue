@@ -15,7 +15,7 @@ const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { moreItems, fixSelection, fix } = displayState(tableRef)
+const { moreItems, fixSelection, fix, compact } = displayState(tableRef)
 const dialogVisible = ref(false)
 const delBtlStatus = ref(true)
 const loading = ref(true)
@@ -307,7 +307,12 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
     </el-table-column>
 
     <!-- @vue-generic {RoleSys} -->
-    <el-table-column :fixed="fix" :label="t('common.operations')" min-width="330" align="center">
+    <el-table-column
+      :fixed="fix"
+      :label="t('common.operations')"
+      :min-width="compact ? 216 : 330"
+      align="center"
+    >
       <template #default="scope">
         <template v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_EDIT)">
           <el-button
@@ -350,6 +355,7 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
   </el-table>
 
   <el-pagination
+    :pager-count="compact ? 5 : 7"
     @size-change="handleSizeChange"
     @current-change="handleCurrentChange"
     layout="->, total, sizes, prev, pager, next, jumper"
@@ -380,10 +386,6 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
 
 <style scoped>
 @import '@/assets/main.css';
-
-.button-form .el-form-item {
-  margin-right: 10px;
-}
 
 .el-pagination {
   margin-top: 10px;

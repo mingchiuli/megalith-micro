@@ -75,16 +75,16 @@ const treeProps = { children: 'children', label: 'title' }
           <el-radio :value="Status.BLOCK">{{ t('common.disabled') }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <el-form-item label-width="400px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_ROLE_SAVE)"
-          @click="emit('saveRole', formRef!)"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_ROLE_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_ROLE_SAVE)"
+        @click="emit('saveRole', formRef!)"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_ROLE_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 
   <el-dialog
@@ -104,16 +104,16 @@ const treeProps = { children: 'children', label: 'title' }
         default-expand-all
         node-key="menuId"
       />
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
-          @click="emit('saveMenu', menuTreeRef!)"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_MENU_AUTHORITY_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_MENU_AUTHORITY_SAVE)"
+        @click="emit('saveMenu', menuTreeRef!)"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_MENU_AUTHORITY_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 
   <el-dialog
@@ -131,23 +131,23 @@ const treeProps = { children: 'children', label: 'title' }
           }}</el-checkbox>
         </el-checkbox-group>
       </el-form-item>
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_DATA_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_ROLE_DATA_SAVE)"
-          @click="emit('savePermission')"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_ROLE_DATA_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_DATA_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_ROLE_DATA_SAVE)"
+        @click="emit('savePermission')"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_ROLE_DATA_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 </template>
 
 <style scoped>
 .data-permission-options {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   width: 100%;
 }
 </style>

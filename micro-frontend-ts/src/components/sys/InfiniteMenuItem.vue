@@ -23,10 +23,10 @@ const selectMenu = (item: Tab) => {
 <template>
   <!-- 没有子节点，使用 el-menu-item 渲染 -->
   <el-menu-item v-if="item.type === RoutesEnum.MENU" :index="item.name" @click="selectMenu(item)">
+    <el-icon :size="20">
+      <component :is="resolveMenuIcon(item.icon)" />
+    </el-icon>
     <template #title>
-      <el-icon :size="20">
-        <component :is="resolveMenuIcon(item.icon)" />
-      </el-icon>
       <span>{{ item.title }}</span>
     </template>
   </el-menu-item>

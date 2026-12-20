@@ -91,33 +91,15 @@ const formModel = reactive(props.form)
           <el-radio :value="Status.BLOCK">{{ t('common.disabled') }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_USER_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_USER_SAVE)"
-          @click="emit('save', formRef!)"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_USER_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_USER_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_USER_SAVE)"
+        @click="emit('save', formRef!)"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_USER_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 </template>
-
-<style scoped>
-.role-option {
-  width: 150px;
-}
-.username,
-.nickname {
-  width: 300px;
-}
-.password,
-.email,
-.phone {
-  width: 400px;
-}
-.avatar {
-  width: 500px;
-}
-</style>

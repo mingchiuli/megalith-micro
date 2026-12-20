@@ -644,16 +644,28 @@ onUnmounted(() => {
 
 <style scoped>
 .father {
-  max-width: 40rem;
+  max-width: 60rem;
   margin: 0 auto;
 }
 
 .submit-button {
-  margin: 10px auto;
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 10px;
 }
 
 .content {
-  margin: 25px auto;
+  margin: 24px auto;
+}
+
+.content :deep(.el-form-item__content) {
+  min-width: 0;
+}
+
+@media (min-width: 1600px) {
+  .father {
+    max-width: 72rem;
+  }
 }
 </style>

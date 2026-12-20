@@ -83,15 +83,15 @@ const submit = async () => {
           <el-radio :value="AuthStatus.NEED_AUTH">{{ t('admin.authRequired') }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <el-form-item label-width="450px">
-        <el-button
-          v-if="checkButtonAuth(ButtonAuth.SYS_AUTHORITY_SAVE)"
-          :type="getButtonType(ButtonAuth.SYS_AUTHORITY_SAVE)"
-          @click="submit"
-        >
-          {{ getButtonTitle(ButtonAuth.SYS_AUTHORITY_SAVE) }}
-        </el-button>
-      </el-form-item>
     </el-form>
+    <template #footer>
+      <el-button
+        v-if="checkButtonAuth(ButtonAuth.SYS_AUTHORITY_SAVE)"
+        :type="getButtonType(ButtonAuth.SYS_AUTHORITY_SAVE)"
+        @click="submit"
+      >
+        {{ getButtonTitle(ButtonAuth.SYS_AUTHORITY_SAVE) }}
+      </el-button>
+    </template>
   </el-dialog>
 </template>

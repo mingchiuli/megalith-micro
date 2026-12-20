@@ -15,10 +15,6 @@ const { GET } = useHttp()
 const blogId = route.params.id as string
 const loading = ref(true)
 const loadingCatalogue = ref(true)
-const affixHeight = ref('0')
-const showCatalogue = ref(false)
-const catalogueWidth = ref(200)
-const right = ref(10)
 
 // 主题管理
 const theme = themeStore()
@@ -42,40 +38,13 @@ const renderCatalogue = async (html: string) => {
   if (html && !renderCatalogueCount) {
     loading.value = false
     await nextTick()
-    computeWidth()
     renderCatalogueCount++
     await catalogueRef.value?.render()
   }
 }
 
-const computeWidth = () => {
-  //计算距离
-  const screenWidth = window.innerWidth
-  const label = document.querySelector<HTMLElement>('.content')
-  const width = (screenWidth - label!.offsetWidth) / 2
+onMounted(() => theme.initTheme())
 
-  const halfWidth = width / 2
-
-  if (halfWidth > catalogueWidth.value + 10) {
-    right.value = halfWidth
-    showCatalogue.value = true
-  } else if (width > catalogueWidth.value + 110) {
-    right.value = 100
-    showCatalogue.value = true
-  } else if (width > catalogueWidth.value + 20) {
-    right.value = 10
-    showCatalogue.value = true
-  } else {
-    showCatalogue.value = false
-  }
-}
-
-onMounted(() => {
-  affixHeight.value = document.body.clientWidth > 900 ? '100px' : '0'
-  window.addEventListener('resize', computeWidth)
-  theme.initTheme()
-})
-onUnmounted(() => window.removeEventListener('resize', computeWidth))
 const fetchBlog = async () => {
   return GET<BlogExhibit>(API_ENDPOINTS.BLOG_PUBLIC.GET_BLOG_INFO(blogId))
 }
@@ -108,28 +77,26 @@ useHead(() => ({
 </script>
 
 <template>
-  <div class="father">
+  <div class="front">
     <div class="affix">
       <CatalogueItem
         v-if="loadingCatalogue"
-        v-show="showCatalogue"
         ref="catalogue"
         v-model:loading-catalogue="loadingCatalogue"
-        :width="catalogueWidth"
+        :width="200"
       />
     </div>
-  </div>
-
-  <div class="front">
     <div class="exhibit-title">{{ blog.title }}</div>
-    <el-avatar class="exhibit-avatar" :src="blog.avatar" />
-    <el-text class="exhibit-author" size="large">{{
-      $t('blog.author', { name: blog.nickname })
-    }}</el-text>
-    <el-text class="exhibit-time" size="default">{{ blog.created }}</el-text>
-    <el-text class="exhibit-read-count" size="default">{{
-      $t('blog.readCount', { count: blog.readCount })
-    }}</el-text>
+    <div class="byline">
+      <el-avatar class="exhibit-avatar" :src="blog.avatar" />
+      <el-text class="exhibit-author" size="large">{{
+        $t('blog.author', { name: blog.nickname })
+      }}</el-text>
+      <el-text class="exhibit-time" size="default">{{ blog.created }}</el-text>
+      <el-text class="exhibit-read-count" size="default">{{
+        $t('blog.readCount', { count: blog.readCount })
+      }}</el-text>
+    </div>
     <el-skeleton animated :loading="loading" :throttle="300">
       <template #template>
         <el-skeleton :rows="15" />
@@ -153,23 +120,56 @@ useHead(() => ({
 @import '@/assets/front.css';
 
 .exhibit-title {
-  text-align: center;
-  font-size: xx-large;
-  margin-top: 30px;
-  margin-bottom: 20px;
+  font-size: clamp(27px, 4vw, 36px);
+  line-height: 1.35;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+}
+
+.byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 18px 0 12px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--el-border-color-light);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.exhibit-time,
+.exhibit-read-count {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.exhibit-avatar {
+  --el-avatar-size: 32px;
+}
+
+.el-card.content {
+  --el-card-padding: 0;
+  background: transparent;
+  border: none;
 }
 
 #preview-only {
-  --md-bk-color: var(--el-card-bg-color);
+  --md-bk-color: var(--el-bg-color);
   --md-color: var(--el-text-color-regular);
 }
 
 #preview-only :deep(.md-editor-preview) {
-  --md-theme-bg-color: var(--el-card-bg-color);
+  --md-theme-bg-color: var(--el-bg-color);
   --md-theme-bg-color-inset: var(--el-fill-color-light);
   --md-theme-border-color: var(--el-border-color);
   --md-theme-table-stripe-color: var(--el-fill-color-lighter);
   --md-theme-color-hover: var(--el-fill-color);
+  font-family: var(--el-font-family);
+  font-size: clamp(16px, 2vw, 18px);
+  line-height: 1.8;
   word-break: normal;
   overflow-wrap: anywhere;
 }
@@ -178,8 +178,53 @@ useHead(() => ({
   color: var(--el-text-color-primary);
 }
 
+#preview-only :deep(p) {
+  line-height: 1.85;
+}
+
+#preview-only :deep(a) {
+  display: inline;
+  line-height: inherit;
+  color: var(--el-color-primary);
+  text-underline-offset: 3px;
+}
+
+#preview-only :deep(blockquote) {
+  padding: 12px 18px;
+  border-left: 3px solid var(--el-color-primary);
+  border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-text-color-regular);
+}
+
+#preview-only :deep(:not(pre) > code) {
+  background: var(--el-fill-color);
+  color: var(--el-text-color-primary);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+#preview-only :deep(.md-editor-code) {
+  border-radius: var(--el-border-radius-base);
+  overflow: hidden;
+}
+
+#preview-only :deep(img:not(.medium-zoom-image--opened)) {
+  max-width: 100%;
+  height: auto;
+}
+
 #preview-only :deep(table) {
-  width: 100%;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+  font-size: 0.92em;
+}
+
+#preview-only :deep(:is(th, td)) {
+  min-width: 6rem;
+  padding: 10px 14px;
+  border-color: var(--el-border-color-light);
 }
 
 #preview-only :deep(th) {
@@ -188,41 +233,24 @@ useHead(() => ({
 
 @media (max-width: 480px) {
   #preview-only :deep(:is(th, td)) {
-    padding: 8px 5px;
+    padding: 8px;
   }
 }
 
-.exhibit-avatar {
-  margin: 0 auto;
-  display: block;
-}
-
-.exhibit-author {
-  display: block;
-  text-align: center;
-  margin-top: 10px;
-}
-
-.exhibit-time {
-  margin-top: 10px;
-  display: block;
-  margin-left: 10px;
-}
-
-.exhibit-read-count {
-  display: block;
-  margin-left: 10px;
-  margin-bottom: 5px;
-}
-
 .affix {
-  right: v-bind(right + 'px');
-  position: fixed;
-  margin-top: 30px;
-  display: block;
+  display: none;
 }
 
-.father {
-  height: v-bind(affixHeight);
+/* Keep the 200px catalogue outside the centered reading column. */
+@media (min-width: calc(45rem + 480px)) {
+  .affix {
+    display: block;
+    position: fixed;
+    top: min(56px, 8dvh);
+    left: calc(50% + 22.5rem + 20px);
+    max-height: calc(100dvh - min(112px, 16dvh));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 </style>

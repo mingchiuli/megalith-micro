@@ -177,6 +177,7 @@ defineExpose({
         <el-tree
           :data="data"
           :props="defaultProps"
+          :indent="12"
           accordion
           @node-click="handleNodeClick"
           ref="tree"
@@ -190,18 +191,35 @@ defineExpose({
 
 <style scoped>
 .box {
-  padding: 0px;
-  min-height: 100px;
+  border: 0;
+  border-left: 1px solid var(--el-border-color-light);
+  border-radius: 0;
+  background: transparent;
   width: v-bind(width + 'px');
-  overflow-y: auto;
-  overflow-x: auto;
-}
-
-.box:deep(.el-tree-node) {
-  overflow: auto;
+  box-sizing: border-box;
 }
 
 .el-card:deep(.el-card__body) {
-  padding: 5px;
+  padding: 0 0 0 12px;
+}
+
+.box :deep(.el-tree-node__content) {
+  height: auto;
+  min-height: 34px;
+  color: var(--el-text-color-secondary);
+  border-radius: var(--el-border-radius-small);
+}
+
+.box :deep(.el-tree-node__label) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding: 6px 6px 6px 0;
+}
+
+.box :deep(.is-current > .el-tree-node__content) {
+  box-shadow: inset 2px 0 var(--el-color-primary);
+  font-weight: 600;
+  color: var(--el-color-primary);
 }
 </style>

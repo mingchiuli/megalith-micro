@@ -37,73 +37,77 @@ const avatar = avatarUrl as string
 <style scoped>
 @import '@/assets/front.css';
 
+.front {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
 .into-avatar {
-  margin: 0 auto;
-  width: fit-content;
-  margin-top: 5rem;
-  margin-bottom: 5rem;
+  width: clamp(150px, 26vh, 200px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid var(--el-border-color-light);
+  box-shadow: 0 0 0 8px var(--el-fill-color-light);
 }
 
 .intro-avatar-image {
   display: block;
-  width: 200px;
-  height: 200px;
-  border-radius: 4px;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   object-fit: cover;
+}
+
+:global(html.dark .intro-avatar-image) {
+  filter: brightness(0.83);
 }
 
 .into-button {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin: 0 auto;
-  width: fit-content;
-  margin-top: 5rem;
-  margin-bottom: 1rem;
+  gap: 14px;
+  margin: clamp(32px, 6vh, 52px) 0 8px;
 }
 
 .intro-action-button {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin: 0;
-  padding: 4px;
-  color: var(--el-text-color-regular, #606266);
-  text-decoration: none;
-  cursor: pointer;
-  background: var(--el-fill-color-blank, #ffffff);
-  border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: 50%;
-  transition:
-    color 0.1s,
-    background-color 0.1s,
-    border-color 0.1s;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--surface-radius);
+  color: var(--el-text-color-primary);
+  background: var(--el-fill-color-light);
 }
 
-.intro-action-button:hover {
-  color: var(--el-color-primary, #409eff);
-  background: var(--el-color-primary-light-9, #ecf5ff);
-  border-color: var(--el-color-primary-light-7, #c6e2ff);
+.intro-action-button:first-child {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 
 .intro-action-button:focus-visible {
-  outline: 2px solid var(--el-color-primary, #409eff);
-  outline-offset: 1px;
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 3px;
 }
 
-.intro-notebook-icon {
-  width: 30px;
-  height: 30px;
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .intro-action-button {
+    transition:
+      transform 160ms ease,
+      box-shadow 160ms ease;
+  }
+
+  .intro-action-button:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--surface-shadow);
+  }
 }
 
+.intro-notebook-icon,
 .intro-github-icon {
-  display: block;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   fill: currentColor;
 }
 </style>

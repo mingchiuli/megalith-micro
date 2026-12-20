@@ -15,7 +15,7 @@ const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
-const { fix } = displayState(tableRef)
+const { fix, compact } = displayState(tableRef)
 const dialogVisible = ref(false)
 const loading = ref(true)
 const { runLatest } = useLatestRequest(loading)
@@ -289,7 +289,12 @@ useUniversalData('admin:menus', fetchMenus, applyMenus, { loading })
       </template>
     </el-table-column>
     <!-- @vue-generic {MenuSys} -->
-    <el-table-column :fixed="fix" :label="t('common.operations')" align="center" min-width="250">
+    <el-table-column
+      :fixed="fix"
+      :label="t('common.operations')"
+      align="center"
+      :min-width="compact ? 216 : 250"
+    >
       <template #default="scope">
         <template v-if="checkButtonAuth(ButtonAuth.SYS_MENU_EDIT)">
           <el-button
@@ -339,8 +344,4 @@ useUniversalData('admin:menus', fetchMenus, applyMenus, { loading })
 
 <style scoped>
 @import '@/assets/main.css';
-
-.button-form .el-form-item {
-  margin-right: 10px;
-}
 </style>
