@@ -1,5 +1,5 @@
 use crate::{
-    application::{Auth, LoginRequest},
+    application::{Auth, LoginPublicationFailed, LoginRequest},
     domain::Channel,
     domain::{authorization, token::TokenUse},
 };
@@ -97,17 +97,34 @@ async fn login(
     }
     let req: LoginRequest =
         serde_json::from_slice(&body).map_err(|_| WebError(401, 400, "非法登录".into()))?;
-    let (access, refresh) = auth
-        .login(req)
-        .await
-        .map_err(|e| WebError(401, 400, e.to_string()))?;
-    let mut res = ok(None::<()>);
-    cookie(&auth, &mut res, ACCESS, &access, auth.tokens.access_seconds)?;
+    let result = auth.login(req).await.map_err(|error| {
+        if error.is::<LoginPublicationFailed>() {
+            tracing::error!(error = %error.root_cause(), "login event not confirmed");
+            WebError(503, 9000, error.to_string())
+        } else {
+            WebError(401, 400, error.to_string())
+        }
+    })?;
+    let mut res = ok(result.session.map(|session| SessionResponse {
+        user: UserInfo {
+            id: Some(session.user_id),
+            nickname: session.nickname,
+            avatar: session.avatar,
+        },
+        menu: session.menu,
+    }));
+    cookie(
+        &auth,
+        &mut res,
+        ACCESS,
+        &result.access,
+        auth.tokens.access_seconds,
+    )?;
     cookie(
         &auth,
         &mut res,
         REFRESH,
-        &refresh,
+        &result.refresh,
         auth.tokens.refresh_seconds,
     )?;
     Ok(res)
@@ -161,6 +178,11 @@ async fn logout(State(auth): State<Auth>) -> Result<Response, WebError> {
     cookie(&auth, &mut res, ACCESS, "", 0)?;
     cookie(&auth, &mut res, REFRESH, "", 0)?;
     Ok(res)
+}
+#[derive(Serialize)]
+struct SessionResponse {
+    user: UserInfo,
+    menu: authorization::MenuNode,
 }
 #[derive(Serialize)]
 struct UserInfo {

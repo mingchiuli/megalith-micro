@@ -9,6 +9,7 @@ use micro_auth_rs::{
             codes::CodeStore,
             delivery::Delivery,
             directory::{CONTRACTS, Directory},
+            login_events::LoginPublisher,
         },
     },
     application::{Auth, CookiePolicy, route_warmup},
@@ -70,8 +71,10 @@ fn main() -> Result<()> {
         );
         let delivery = Delivery::new(&s, http)?;
         let events = directory.clone();
+        let amqp = s.amqp()?;
+        let login_events = Arc::new(LoginPublisher::new(amqp.clone()));
         let worker = messaging::consume(
-            s.amqp()?,
+            amqp,
             "user.auth.menu.change.queue.auth",
             "user.auth.menu.change.fanout.exchange",
             move |bytes| {
@@ -93,6 +96,7 @@ fn main() -> Result<()> {
                 directory,
                 tokens,
                 codes: Arc::new(codes),
+                login_events,
                 delivery: Arc::new(delivery),
                 cookies,
             }),

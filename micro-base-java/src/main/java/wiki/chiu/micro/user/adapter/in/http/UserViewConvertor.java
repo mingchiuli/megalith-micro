@@ -176,7 +176,8 @@ public final class UserViewConvertor {
     }
 
     public static LoginSnapshotRpcVo toRpc(LoginSnapshot snapshot) {
-        return new LoginSnapshotRpcVo(snapshot.userId(), snapshot.password(), snapshot.status(), snapshot.enabledRole());
+        return new LoginSnapshotRpcVo(snapshot.userId(), snapshot.password(), snapshot.status(), snapshot.enabledRole(),
+            snapshot.nickname(), snapshot.avatar(), toMenuRpcs(snapshot.menus()), snapshot.authorityCodes());
     }
 
     public static UserAccessRpcVo toRpc(UserAccess access) {

@@ -24,6 +24,10 @@ has its own router, state and HTTP client. SSR and browser API requests both go 
 [`micro-gateway-rs`](micro-gateway-rs/), which calls [`micro-auth-rs`](micro-auth-rs/) once
 to resolve the destination and principal. Browser JavaScript never reads the HttpOnly tokens.
 
+**Login.** Auth returns the profile and menu with the login response after local RabbitMQ
+confirmation. Base records the login time asynchronously, so the browser does not wait
+for a separate cross-border database write.
+
 **Editing.** The browser buffers changes in IndexedDB. [`micro-sync-rs`](micro-sync-rs/)
 merges Yjs updates with Yrs and shares them through Redis Streams, so editors can reconnect
 to any replica. Base owns the working draft, revision history and published revision pointer

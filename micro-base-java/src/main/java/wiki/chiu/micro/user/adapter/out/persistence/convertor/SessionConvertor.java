@@ -2,6 +2,7 @@ package wiki.chiu.micro.user.adapter.out.persistence.convertor;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -9,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -19,15 +21,42 @@ import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleAuthorization;
 import wiki.chiu.micro.user.application.model.UserAccess;
 import wiki.chiu.micro.user.domain.Authority;
+import wiki.chiu.micro.user.domain.Menu;
 import wiki.chiu.micro.user.domain.RouteService;
 
 public final class SessionConvertor {
     private SessionConvertor() {
     }
 
-    public static LoginSnapshot login(ResultSet row, int index) throws SQLException {
-        return new LoginSnapshot(row.getLong("id"), row.getString("password"),
-            row.getObject("status", Integer.class), row.getBoolean("enabled_role"));
+    public static Optional<LoginSnapshot> login(ResultSet rows) throws SQLException {
+        Long id = null;
+        String password = null;
+        Integer status = null;
+        boolean enabledRole = false;
+        String nickname = null;
+        String avatar = null;
+        List<Menu> menus = new ArrayList<>();
+        Set<String> codes = new HashSet<>();
+        while (rows.next()) {
+            switch (rows.getString("kind")) {
+                case "user" -> {
+                    if (id != null) {
+                        throw new SQLException("Ambiguous login");
+                    }
+                    id = rows.getLong("id");
+                    password = rows.getString("password");
+                    status = rows.getObject("status", Integer.class);
+                    enabledRole = rows.getBoolean("enabled_role");
+                    nickname = rows.getString("nickname");
+                    avatar = rows.getString("avatar");
+                }
+                case "menu" -> menus.add(DirectoryConvertor.menu(rows, null, null));
+                case "grant" -> codes.add(rows.getString("code"));
+                default -> throw new SQLException("Unexpected login row");
+            }
+        }
+        return id == null ? Optional.empty() : Optional.of(new LoginSnapshot(id, password, status,
+            enabledRole, nickname, avatar, List.copyOf(menus), Set.copyOf(codes)));
     }
 
     private record RoleState(String code, Integer status) {

@@ -94,6 +94,16 @@ describe('createHttpClients SSR context', () => {
     expect(firstHeaders.has('traceparent')).toBe(false)
   })
 
+  it('never refreshes or resubmits a rejected login', async () => {
+    const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      throw unauthorized(config)
+    })
+    axios.defaults.adapter = adapter
+    const { httpClient } = createHttpClients({})
+    await expect(httpClient.post('/login', {})).rejects.toMatchObject({ response: { status: 401 } })
+    expect(adapter).toHaveBeenCalledTimes(1)
+  })
+
   it('refreshes once, retries with the new cookie, and exposes Set-Cookie', async () => {
     const setCookies = vi.fn()
     let protectedCalls = 0

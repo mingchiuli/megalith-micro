@@ -14,6 +14,11 @@ pub struct Authority {
     pub service_port: Option<i32>,
     pub r#type: Option<i32>,
 }
+impl Authority {
+    pub fn allows(&self, has_grant: impl FnOnce(&str) -> bool) -> bool {
+        self.r#type == Some(0) || self.code.as_deref().is_some_and(has_grant)
+    }
+}
 impl From<AuthorityRpcVo> for Authority {
     fn from(route: AuthorityRpcVo) -> Self {
         Self {

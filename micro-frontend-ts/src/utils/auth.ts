@@ -3,8 +3,8 @@ import { getActivePinia } from 'pinia'
 import { API_ENDPOINTS } from '@/config/apiConfig'
 import { useHttp } from '@/http/http'
 import { clearAuthStores } from '@/router'
-import { loginStateStore } from '@/stores'
-import type { LoginType } from '@/type/entity'
+import { loginStateStore, menuStore } from '@/stores'
+import type { LoginType, Menu, UserInfo } from '@/type/entity'
 
 export const useAuth = () => {
   const api = useHttp()
@@ -24,19 +24,23 @@ export const useAuth = () => {
 
   const submitLogin = async (loginType: LoginType, username: string, password: string) => {
     if (!username || !password) return
-    await api.POST<void>(API_ENDPOINTS.AUTH.LOGIN, {
-      loginType,
-      principal: username,
-      credential: password
-    })
+    const session = await api.POST<{ user: UserInfo; menu: Menu } | undefined>(
+      API_ENDPOINTS.AUTH.LOGIN,
+      {
+        loginType,
+        principal: username,
+        credential: password
+      }
+    )
     const loginState = loginStateStore(pinia)
-    loginState.login = true
-    // The navigation guard restores user and menu together with the new cookies.
-    loginState.user = undefined
     const redirect = router.currentRoute.value.query.redirect
     const target =
       typeof redirect === 'string' ? redirect : (loginState.sessionExpiredRedirect ?? '/backend')
-    loginState.clearSessionExpired()
+    clearLoginState()
+    loginState.login = true
+    // The guard installs the new routes. Older Auth versions return cookies only.
+    loginState.user = session?.user
+    menuStore(pinia).menuTree = session?.menu
     await router.push(target)
   }
 

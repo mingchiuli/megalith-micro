@@ -1,5 +1,24 @@
 use serde::{Deserialize, Serialize};
 
+pub const USER_LOGGED_IN_EXCHANGE: &str = "user.logged.in.fanout.exchange";
+
+#[derive(Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum LoginType {
+    Password,
+    Email,
+    Sms,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserLoggedInMessage {
+    pub event_id: String,
+    pub user_id: i64,
+    pub login_type: LoginType,
+    pub occurred_at: u64,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginSnapshot {
@@ -7,6 +26,13 @@ pub struct LoginSnapshot {
     pub password: Option<String>,
     pub status: Option<i32>,
     pub enabled_role: bool,
+    pub nickname: Option<String>,
+    pub avatar: Option<String>,
+    // Older Base instances return credentials only during a rolling deployment.
+    #[serde(default)]
+    pub menus: Vec<MenuRpcVo>,
+    #[serde(default)]
+    pub authority_codes: Vec<String>,
 }
 
 #[derive(Deserialize)]

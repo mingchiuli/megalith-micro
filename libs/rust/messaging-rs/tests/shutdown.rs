@@ -82,3 +82,82 @@ async fn finishes_and_acknowledges_an_inflight_delivery_during_shutdown() -> Res
     .await??;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a dedicated RabbitMQ vhost"]
+async fn publisher_rejects_returns_and_reconnects_after_channel_failure() -> Result<()> {
+    use lapin::{ExchangeKind, options::ExchangeDeclareOptions};
+    use megalith_messaging_rs::Publisher;
+
+    let url = std::env::var("CACHE_TEST_AMQP_URL")?;
+    let connection = Connection::connect(&url, Default::default()).await?;
+    let channel = connection.create_channel().await?;
+    let queue = channel
+        .queue_declare(
+            "".into(),
+            QueueDeclareOptions {
+                exclusive: true,
+                ..Default::default()
+            },
+            FieldTable::default(),
+        )
+        .await?;
+    let exchange = format!("test.publish.{}", queue.name());
+    let publisher = Publisher::new(url);
+    // A missing exchange closes the channel. A declared one without bindings returns the message.
+    assert!(
+        publisher
+            .publish_json(&exchange, "missing", b"{}")
+            .await
+            .is_err()
+    );
+    channel
+        .exchange_declare(
+            exchange.as_str().into(),
+            ExchangeKind::Fanout,
+            ExchangeDeclareOptions {
+                auto_delete: true,
+                ..Default::default()
+            },
+            FieldTable::default(),
+        )
+        .await?;
+    let error = publisher
+        .publish_json(&exchange, "unbound", b"{}")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("not routed"));
+    channel
+        .queue_bind(
+            queue.name().clone(),
+            exchange.as_str().into(),
+            "".into(),
+            Default::default(),
+            FieldTable::default(),
+        )
+        .await?;
+    for id in ["first", "second"] {
+        // Default exchange with an empty routing key has no matching queue.
+        let (routed, returned) = tokio::join!(
+            publisher.publish_json(&exchange, id, b"{}"),
+            publisher.publish_json("", "unroutable", b"{}"),
+        );
+        routed?;
+        assert!(returned.unwrap_err().to_string().contains("not routed"));
+        let message = channel
+            .basic_get(queue.name().clone(), Default::default())
+            .await?
+            .unwrap();
+        assert_eq!(
+            message.properties.message_id().as_ref().unwrap().as_str(),
+            id
+        );
+        assert_eq!(message.properties.delivery_mode(), &Some(2));
+        assert_eq!(
+            message.properties.content_type().as_ref().unwrap().as_str(),
+            "application/json"
+        );
+        message.ack(Default::default()).await?;
+    }
+    Ok(())
+}

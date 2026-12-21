@@ -7,6 +7,7 @@ import org.springframework.aot.hint.RuntimeHintsRegistrar;
 
 import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
 import wiki.chiu.micro.common.message.UserDeletedMessage;
+import wiki.chiu.micro.common.message.UserLoggedInMessage;
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityVo;
@@ -32,6 +33,7 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
         new BindingReflectionHintsRegistrar()
             .registerReflectionHints(
                 hints.reflection(),
+                UserLoggedInMessage.class,
                 PageAdapter.class,
                 UserEntityRegisterReq.class,
                 UserEntityReq.class,

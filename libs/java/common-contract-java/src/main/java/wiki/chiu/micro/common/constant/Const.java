@@ -88,6 +88,10 @@ public class Const {
 
     public static final String USER_CHANGE_FANOUT_EXCHANGE = "user.auth.menu.change.fanout.exchange";
 
+    public static final String USER_LOGGED_IN_QUEUE = "user.logged.in.queue.base";
+
+    public static final String USER_LOGGED_IN_FANOUT_EXCHANGE = "user.logged.in.fanout.exchange";
+
     public static final String USER_DELETED_QUEUE = "user.deleted.queue.blog";
 
     public static final String USER_DELETED_FANOUT_EXCHANGE = "user.deleted.fanout.exchange";

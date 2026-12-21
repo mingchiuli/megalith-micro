@@ -64,9 +64,18 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
 
     Optional<UserEntity> findByUsername(String username);
 
-    @Query(
-        value =
-            "UPDATE UserEntity user set user.lastLogin = ?2 where (user.username = ?1 or user.email = ?1 or user.phone = ?1)")
+    @Modifying
+    @Query("""
+        UPDATE UserEntity u SET u.lastLogin = ?2
+        WHERE u.id = ?1 AND (u.lastLogin IS NULL OR u.lastLogin < ?2)
+        """)
+    void recordLoginTime(Long userId, LocalDateTime time);
+
+    @Query("""
+        UPDATE UserEntity u SET u.lastLogin = ?2
+        WHERE (u.username = ?1 OR u.email = ?1 OR u.phone = ?1)
+          AND (u.lastLogin IS NULL OR u.lastLogin < ?2)
+        """)
     @Modifying
     void updateLoginTime(String username, LocalDateTime time);
 

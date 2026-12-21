@@ -140,3 +140,44 @@ test('admin article filters and page survive a detail visit without reusing stal
   await expect(page.locator('.el-table__body')).toContainText('Revision 4')
   expect(calls).toEqual(['null:1', 'vue:1', 'vue:2', 'vue:2'])
 })
+
+test('one login request installs the profile and routes without a session round trip', async ({
+  page
+}) => {
+  const requests: string[] = []
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    requests.push(path)
+    if (path !== '/api/login') return route.abort()
+    await route.fulfill({
+      json: {
+        msg: 'OK',
+        data: {
+          user: { id: 1, nickname: 'Reader', avatar: '' },
+          menu: {
+            id: 1,
+            parentId: 0,
+            title: 'Backend',
+            name: 'system',
+            icon: '',
+            orderNum: 0,
+            status: 0,
+            type: 0,
+            url: '/backend',
+            component: 'sys/SystemView',
+            children: []
+          }
+        }
+      }
+    })
+  })
+  await page.goto('/login?redirect=%2Fbackend%3Fview%3Dwelcome')
+  const inputs = page.locator('input[placeholder]')
+  await inputs.first().fill('reader')
+  await inputs.last().fill('fixture')
+  await inputs.last().press('Enter')
+  await expect(page).toHaveURL(/\/backend\?view=welcome$/)
+  await expect(page.locator('.welcome')).toBeVisible()
+  await expect(page.locator('.el-dropdown-link')).toHaveText('Reader')
+  expect(requests).toEqual(['/api/login'])
+})

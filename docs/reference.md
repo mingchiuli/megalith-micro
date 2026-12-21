@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | MariaDB | `micro-base` | User and blog domain data, working drafts, immutable revisions, and transactional outbox rows |
 | Redis | Auth, blog, exhibit, search, and sync services | Tokens and caches, blog runtime state, period visitor counts, distributed task locks, and collaboration Streams/state |
-| RabbitMQ | User/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
+| RabbitMQ | Auth, user/blog outbox publishers and event consumers | Confirmed domain-event delivery and cache-invalidation broadcasts |
 | Meilisearch | `micro-search-rs` | Public, admin and revision search projections |
 | OpenObserve | Java, Rust and Bun OTLP exporters | Logs, traces and metrics |
 
@@ -52,7 +52,7 @@ and writes are separate. Add gateway authorization to the business operation unl
 | Frontend operation | Normal remote reads | Why |
 | --- | --- | --- |
 | Ordinary authorization | 0 warm, up to 3 cold | One statement each for routes, user access and all role grants. Each cache still has its own eviction contract. |
-| Login | 1 | Fresh credential and enabled-role check; last-login update is a separate write. The route guard loads profile and navigation in parallel once. |
+| Login | 1 | One live snapshot for credentials, active roles, profile, assigned menus and grants. Auth queues the last-login write locally. |
 | Navigation / profile | 0 warm or 1 cold / 1 | Auth selects the principal's roles from the shared navigation directory. Profile data stays fresh. |
 | Editor / collaboration ticket | 1 / 2 including ticket authorization | Ticket grants and editor state are fresh, separate projections. Initialize the room after the editor transaction. |
 | Save, publish, change visibility | 1 per command before writing | Saving a version and publishing it are separate commits. A failed publish must leave the saved version available. |
@@ -66,6 +66,36 @@ and writes are separate. Add gateway authorization to the business operation unl
 `ReadBudget.oneSelect` checks MariaDB session counters in integration tests, including reads
 made through `JdbcClient` that Hibernate's statement inspector cannot see. When profiling a
 real page, also check repeated navigation, token renewal, SSR hydration and the write path.
+
+For an interactive dashboard login, `POST /login` sets HttpOnly cookies and returns
+`data: {user, menu}` only when both corresponding GET routes are allowed. Auth uses the
+normal route directory and the account's live grants; no credentials, tokens or grants are
+in the JSON response. Vue installs the menu before resolving the redirect without another
+session request. Cookie-only responses, including during a rolling upgrade, and new page
+loads without in-memory state still use `/token/userinfo` and `/auth/menu/nav`. A rejected
+login is never refreshed or replayed. Later private navigations still refresh the menu.
+Deploy Base before Auth, and Gateway before the frontend. The one-request budget covers
+browser session initialization, not static assets, destination page data, database transaction
+control or the asynchronous last-login commit. A cold gateway route cache can add a read.
+
+Auth clears the local Redis failure counter and publishes `UserLoggedInMessage` to the
+VPS RabbitMQ broker. No database mutation originates in Auth, so the authentication
+notification is published directly, **not** through Base's MariaDB outbox. Base still
+uses its transactional outbox for user and blog domain changes. The notification carries
+only `eventId` (UUID), `userId`, `loginType` (`PASSWORD`, `EMAIL` or `SMS`) and
+`occurredAt` (Unix epoch milliseconds). No credentials or profile data are included.
+
+The publisher reuses its connection and confirm channels, sets persistent delivery and
+`mandatory`, and waits up to five seconds including connection setup. A missing route,
+negative confirmation or timeout returns HTTP 503 without session cookies. A timeout is
+ambiguous: authentication may already have been recorded. Do not replay automatically.
+For a one-time code, request a fresh code before retrying. Base updates `last_login` by
+ID only when the event is newer, then acknowledges it. Duplicate, out-of-order and deleted
+account deliveries are safe. Monitor `user.logged.in.queue.base`, its retry queues and DLQ.
+
+Deploy Base first to declare the durable binding, and keep that binding and consumer
+through rollback until all new Auth publishers have stopped and the queues have drained.
+The old username-based `/inner/user/login/time` route remains for older Auth replicas.
 
 Base now requires Auth with `/inner/user/login/snapshot`, `/inner/user/authorization/{userId}`
 and `/inner/menu/navigation` support. Keep these routes internal; never log credential projections.
@@ -186,6 +216,7 @@ The durable fanout exchanges and consumer queues are:
 | Event | Exchange | Queues |
 | --- | --- | --- |
 | `AuthCacheEvictMessage` | `user.auth.menu.change.fanout.exchange` | `user.auth.menu.change.queue.auth` |
+| `UserLoggedInMessage` | `user.logged.in.fanout.exchange` | `user.logged.in.queue.base` |
 | `UserDeletedMessage` | `user.deleted.fanout.exchange` | `user.deleted.queue.blog` |
 | `BlogChangedMessage` | `blog.change.fanout.exchange` | `blog.change.queue.es`, `blog.change.queue.cache`, `blog.change.queue.recycle` |
 | `BlogAdminIndexMessage` | `blog.admin.change.fanout.exchange` | `blog.admin.change.queue.es` |
@@ -193,6 +224,7 @@ The durable fanout exchanges and consumer queues are:
 | Event | Producer module | Consumer module | Responsibility |
 | --- | --- | --- | --- |
 | `AuthCacheEvictMessage` | `micro-base-java` | `micro-auth-rs` | Invalidate authorization, menu, and route caches |
+| `UserLoggedInMessage` | `micro-auth-rs` | `micro-base-java` | Advance the last successful login timestamp |
 | `UserDeletedMessage` | `micro-base-java` | `micro-base-java` | Delete the user's blogs and emit the corresponding blog events |
 | `BlogChangedMessage` | `micro-base-java` | `micro-search-rs` | Update the search index |
 | `BlogAdminIndexMessage` | `micro-base-java` | `micro-search-rs` | Update admin blog and immutable revision projections |
@@ -300,7 +332,7 @@ The outbox package has its own domain, application, adapters, and configuration.
 
 `common-contract-java` groups its contracts directly under `wiki.chiu.micro.common`. It uses
 `result` for response envelopes, `error` for error codes, `exception` for the runtime exception types that
-carry them, `message` for outbox payloads, `model` for cross-service projections, `enums` for
+carry them, `message` for event payloads, `model` for cross-service projections, `enums` for
 shared domain enumerations, `constant` for shared constants, `page` for the paging envelope,
 `security` for the trusted principal and internal headers, and `validation` for reusable request
 validators. `common-arch-java` owns
@@ -563,7 +595,10 @@ cargo test --workspace
 # Auth integration tests require a dedicated, empty Redis 8 database.
 CACHE_TEST_REDIS_URL=redis://127.0.0.1:6379/ \
   cargo test --locked -p micro-auth-rs --test code_store --test route_warmup -- --ignored
-# Rust BaseClient against real Java routes with isolated Testcontainers.
+# Export CACHE_TEST_REDIS_URL and CACHE_TEST_AMQP_URL for the isolated login and broker tests.
+cargo test --locked -p micro-auth-rs --test login_events -- --ignored
+cargo test --locked -p megalith-messaging-rs --test shutdown -- --ignored
+# Rust BaseClient and login publisher against the real Java application with Testcontainers.
 python3 -m scripts.checks base-contract
 # Isolated Redis, RabbitMQ and Meilisearch, with credentials from the Rust CI job.
 python3 -m scripts.checks search-integration

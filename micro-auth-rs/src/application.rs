@@ -7,9 +7,10 @@ use crate::domain::{
 };
 use anyhow::{Context, Result, ensure};
 use megalith_api::auth::{AuthPrincipal, AuthRouteRequest, AuthorizedRoute};
+use megalith_api::user::{LoginType, UserLoggedInMessage};
 use megalith_service_runtime::tasks::BackgroundTasks;
 use megalith_service_runtime::web::WebError;
-use ports::{Delivery, LoginStore, UserDirectory};
+use ports::{Delivery, LoginEvents, LoginStore, UserDirectory};
 use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -20,6 +21,7 @@ pub struct Auth {
     pub directory: Arc<dyn UserDirectory>,
     pub tokens: Tokens,
     pub codes: Arc<dyn LoginStore>,
+    pub login_events: Arc<dyn LoginEvents>,
     pub delivery: Arc<dyn Delivery>,
     pub cookies: CookiePolicy,
 }
@@ -38,16 +40,41 @@ pub struct LoginRequest {
     principal: String,
     credential: String,
 }
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "UPPERCASE")]
-enum LoginType {
-    Password,
-    Email,
-    Sms,
+
+#[derive(Debug)]
+pub struct LoginPublicationFailed;
+
+impl std::fmt::Display for LoginPublicationFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("login temporarily unavailable")
+    }
+}
+
+pub struct LoginResult {
+    pub access: String,
+    pub refresh: String,
+    pub session: Option<LoginSession>,
+}
+
+pub struct LoginSession {
+    pub user_id: i64,
+    pub nickname: Option<String>,
+    pub avatar: Option<String>,
+    pub menu: authorization::MenuNode,
+}
+
+// Bundling these two resources must enforce the same GET permissions as the gateway.
+fn can_bootstrap(routes: &[authorization::Authority], grants: &[String]) -> bool {
+    ["/token/userinfo", "/auth/menu/nav"]
+        .into_iter()
+        .all(|path| {
+            authorization::route(routes, "GET", path)
+                .is_some_and(|route| route.allows(|code| grants.iter().any(|grant| grant == code)))
+        })
 }
 
 impl Auth {
-    pub async fn login(&self, request: LoginRequest) -> Result<(String, String)> {
+    pub async fn login(&self, request: LoginRequest) -> Result<LoginResult> {
         let LoginRequest {
             login_type,
             principal,
@@ -88,9 +115,38 @@ impl Auth {
                     .await?
             }
         }
-        self.codes.clear_failures(id).await?;
-        self.directory.update_login(&principal).await?;
-        Ok((self.tokens.access(id)?, self.tokens.refresh(id)?))
+        let access = self.tokens.access(id)?;
+        let refresh = self.tokens.refresh(id)?;
+        let event = UserLoggedInMessage {
+            event_id: Uuid::new_v4().to_string(),
+            user_id: id,
+            login_type,
+            occurred_at: now_ms(),
+        };
+        let (cleared, routes) =
+            tokio::join!(self.codes.clear_failures(id), self.directory.authorities());
+        cleared?;
+        self.login_events
+            .publish(&event)
+            .await
+            .context(LoginPublicationFailed)?;
+        // If unavailable, keep the original cookie-only contract without returning protected data.
+        let session = match routes {
+            Ok(routes) if can_bootstrap(&routes, &user.authority_codes) => {
+                authorization::navigation(user.menus).map(|menu| LoginSession {
+                    user_id: id,
+                    nickname: user.nickname,
+                    avatar: user.avatar,
+                    menu,
+                })
+            }
+            _ => None,
+        };
+        Ok(LoginResult {
+            access,
+            refresh,
+            session,
+        })
     }
     pub async fn send_code(&self, channel: Channel, principal: &str) -> Result<(), WebError> {
         self.directory.require_recipient(channel, principal).await?;
@@ -174,12 +230,10 @@ impl Auth {
                 }
             }
             if !query.route_mapping.starts_with("/rooms/")
-                && route.r#type != Some(0)
-                && !roles.iter().any(|r| {
-                    route
-                        .code
-                        .as_ref()
-                        .is_some_and(|c| r.authority_codes.contains(c))
+                && !route.allows(|code| {
+                    roles
+                        .iter()
+                        .any(|role| role.authority_codes.iter().any(|c| c == code))
                 })
             {
                 return Err(WebError::denied());
@@ -208,5 +262,28 @@ impl Auth {
             authorization_expires_at: expires,
             route_pattern: route.route_pattern.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn bootstrap_requires_both_get_routes_and_their_grants() {
+        let mut routes: Vec<authorization::Authority> = serde_json::from_value(json!([
+            {"methodType":"GET", "routePattern":"/auth/menu/nav", "code":"menu", "type":1},
+            {"methodType":"GET", "routePattern":"/token/userinfo", "code":"profile", "type":1}
+        ]))
+        .unwrap();
+        let grants = ["profile".to_string(), "menu".to_string()];
+        assert!(can_bootstrap(&routes, &grants));
+        assert!(!can_bootstrap(&routes, &grants[..1]));
+        assert!(!can_bootstrap(&routes[..1], &grants));
+        routes[0].r#type = Some(0);
+        assert!(can_bootstrap(&routes, &grants[..1]));
+        routes[1].method_type = Some("POST".into());
+        assert!(!can_bootstrap(&routes, &grants));
     }
 }

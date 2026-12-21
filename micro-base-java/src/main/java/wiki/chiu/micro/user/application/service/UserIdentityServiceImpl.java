@@ -50,6 +50,11 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     }
 
     @Override
+    public void recordLoginTime(Long userId, LocalDateTime time) {
+        identityWrapper.recordLoginTime(userId, time);
+    }
+
+    @Override
     public void updateLoginTime(String username, LocalDateTime time) {
         identityWrapper.updateLoginTime(username, time);
     }

@@ -211,11 +211,21 @@ class PersistenceQueryIntegrationTest {
         var menuReader = new JpaMenuReader(menus, context.getBean(DataSource.class));
         assertThat(oneSelect(context, menuReader::navigationByRole).get("snapshot-editor"))
             .extracting(item -> item.id()).containsExactly(menu);
-        assertThat(oneSelect(context, () -> sessions.login("snapshot-login")).orElseThrow().enabledRole()).isTrue();
+        jdbc.update("UPDATE m_menu SET status = 0 WHERE id = ?", menu);
+        var login = oneSelect(context, () -> sessions.login("snapshot-login")).orElseThrow();
+        assertThat(login.enabledRole()).isTrue();
+        assertThat(login.nickname()).isEqualTo("nickname");
+        assertThat(login.avatar()).isEqualTo("avatar");
+        assertThat(login.menus()).extracting(item -> item.id()).containsExactly(menu);
+        assertThat(login.authorityCodes()).containsExactly("snapshot-edit");
+        assertThat(oneSelect(context, () -> sessions.login("missing-snapshot"))).isEmpty();
         jdbc.update("UPDATE m_authority SET status = 1 WHERE id = ?", authority.getId());
         assertThat(sessions.authorization(user).roles().getFirst().authorityCodes()).isEmpty();
         jdbc.update("UPDATE m_role SET status = 1 WHERE id = ?", role);
-        assertThat(sessions.login("snapshot-login").orElseThrow().enabledRole()).isFalse();
+        var revoked = oneSelect(context, () -> sessions.login("snapshot-login")).orElseThrow();
+        assertThat(revoked.enabledRole()).isFalse();
+        assertThat(revoked.menus()).isEmpty();
+        assertThat(revoked.authorityCodes()).isEmpty();
         assertThat(menuReader.navigationByRole()).doesNotContainKey("snapshot-editor");
     }
 
@@ -448,6 +458,24 @@ class PersistenceQueryIntegrationTest {
         } catch (BaseException conflict) {
             return false;
         }
+    }
+
+    @Test
+    void loginDeliveryOnlyAdvancesTheTimestampForTheOriginalAccount() {
+        Long id = users.save(user("login-delivery", NOW)).getId();
+        jdbc.update("UPDATE m_user SET username = ?, email = ?, last_login = NULL WHERE id = ?",
+            "renamed", "renamed@example.test", id);
+        Long replacement = users.save(user("login-delivery", NOW)).getId();
+        var latest = NOW.plusHours(2);
+        transaction.executeWithoutResult(tx -> users.recordLoginTime(id, latest));
+        transaction.executeWithoutResult(tx -> {
+            users.recordLoginTime(id, latest);
+            users.recordLoginTime(id, NOW.plusHours(1));
+            users.updateLoginTime("renamed", NOW);
+            users.recordLoginTime(-1L, latest);
+        });
+        assertThat(users.findById(id).orElseThrow().getLastLogin()).isEqualTo(latest);
+        assertThat(users.findById(replacement).orElseThrow().getLastLogin()).isEqualTo(NOW);
     }
 
     @Test

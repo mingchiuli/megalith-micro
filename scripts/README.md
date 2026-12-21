@@ -313,7 +313,8 @@ are stale, run `dscacheutil -flushcache` and repeat the checks.
 Pull requests use their base/head merge base for change selection, falling back to all services when
 commits are unavailable. PRs run quality checks only; image publication and deployment jobs reject
 PR events. Java quality checks include base and cache integration tests. The base contract check runs the Rust
-`BaseClient` against the real base application and an isolated database in read-only maintenance mode.
+`BaseClient` against the real Base application in blog maintenance mode and checks that a
+Rust login notification reaches MariaDB via an isolated RabbitMQ broker.
 Run it locally with `python3 -m scripts.checks base-contract` using Docker, Rust and the Java toolchain.
 Rust quality also starts the search binary against Redis, RabbitMQ and Meilisearch and tests its HTTP and message contracts.
 Frontend quality runs the full `frontend:check`, including SSR builds and smoke tests. Workflow

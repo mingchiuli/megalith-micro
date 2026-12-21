@@ -131,7 +131,7 @@ jobs:
           CACHE_RUST_INTEROP: '1'
 
   base-contract:
-    name: Rust client against the Java base HTTP routes
+    name: Rust clients against Java HTTP and RabbitMQ contracts
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ needs.changes.outputs.base-contract == 'true' }}
@@ -210,7 +210,7 @@ jobs:
       - name: Verify cross-replica Rust cache eviction with both transports
         run: |
           cargo test --locked -p cache-rs --test replicas -- --ignored
-          cargo test --locked -p micro-auth-rs --test code_store --test route_warmup -- --ignored
+          cargo test --locked -p micro-auth-rs --test code_store --test login_events --test route_warmup -- --ignored
           cargo test --locked -p megalith-service-runtime-rs visits_deduplicate_and_expire_without_a_rollover_job -- --ignored
           cargo test --locked -p micro-exhibit-rs --test maintenance -- --ignored
           cargo test --locked -p megalith-messaging-rs --test shutdown -- --ignored

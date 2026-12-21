@@ -112,9 +112,10 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
 
     try {
       let menuTree = menuStore(pinia).menuTree
-      const restoredSession = authMarkStore(pinia).auth && menuTree && loginState.user
-      if (!restoredSession) {
-        latestNavigationRequest += 1
+      const hasSession = loginState.login && menuTree && loginState.user
+      const restoredSession = authMarkStore(pinia).auth && hasSession
+      if (!restoredSession) latestNavigationRequest += 1
+      if (!hasSession) {
         const [fetchedMenu, user] = await getSession()
         menuTree = fetchedMenu
         loginState.user = user

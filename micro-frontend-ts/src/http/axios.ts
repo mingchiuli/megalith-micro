@@ -100,6 +100,7 @@ export const createHttpClients = (options: HttpClientOptions = {}): HttpClients 
       error.response?.status === 401 &&
       config &&
       !config._retried &&
+      config.url !== API_ENDPOINTS.AUTH.LOGIN &&
       config.url !== API_ENDPOINTS.AUTH.TOKEN_REFRESH
     ) {
       config._retried = true

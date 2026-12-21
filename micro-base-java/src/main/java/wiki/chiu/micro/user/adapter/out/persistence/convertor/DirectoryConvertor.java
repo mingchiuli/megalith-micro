@@ -69,6 +69,13 @@ public final class DirectoryConvertor {
         return result;
     }
 
+    static Menu menu(ResultSet rows, LocalDateTime created, LocalDateTime updated) throws SQLException {
+        return new Menu(rows.getLong("id"), rows.getLong("parent_id"), rows.getString("title"),
+            rows.getString("name"), rows.getString("url"), rows.getString("component"),
+            rows.getObject("type", Integer.class), rows.getString("icon"), rows.getObject("order_num", Integer.class),
+            rows.getObject("status", Integer.class), created, updated);
+    }
+
     private static MenuExport menus(ResultSet rows, Map<Long, String> codes) throws SQLException {
         List<Menu> menus = new ArrayList<>();
         List<RoleMenu> assignments = new ArrayList<>();
@@ -78,10 +85,7 @@ public final class DirectoryConvertor {
             var updated = rows.getObject("updated", LocalDateTime.class);
             switch (rows.getString("kind")) {
                 case "role" -> codes.put(id, rows.getString("name"));
-                case "menu" -> menus.add(new Menu(id, rows.getLong("parent_id"), rows.getString("title"),
-                    rows.getString("name"), rows.getString("url"), rows.getString("component"),
-                    rows.getObject("type", Integer.class), rows.getString("icon"), rows.getObject("order_num", Integer.class),
-                    rows.getObject("status", Integer.class), created, updated));
+                case "menu" -> menus.add(menu(rows, created, updated));
                 case "assignment" -> assignments.add(new RoleMenu(id, rows.getLong("role_id"),
                     rows.getLong("menu_id"), created, updated));
                 default -> throw new SQLException("Unexpected menu export row");

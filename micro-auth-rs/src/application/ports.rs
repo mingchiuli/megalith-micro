@@ -3,6 +3,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use megalith_api::user::{
     LoginSnapshot, MenuRpcVo, RoleAuthorizationRpcVo, UserAccessRpcVo, UserEntityRpcVo,
+    UserLoggedInMessage,
 };
 
 pub struct Authorization {
@@ -17,7 +18,6 @@ pub trait UserDirectory: Send + Sync {
     async fn login_snapshot(&self, name: &str) -> Result<LoginSnapshot>;
     async fn require_recipient(&self, channel: Channel, name: &str) -> Result<()>;
     async fn lock_account(&self, id: i64) -> Result<()>;
-    async fn update_login(&self, name: &str) -> Result<()>;
     async fn authorization(&self, id: Option<i64>, fresh: bool) -> Result<Authorization>;
     async fn authorities(&self) -> Result<Vec<Authority>>;
     async fn navigation(&self, roles: &[String]) -> Result<Vec<MenuRpcVo>>;
@@ -37,6 +37,11 @@ pub trait LoginStore: Send + Sync {
     async fn password_failure(&self, id: i64) -> Result<bool>;
     async fn clear_failures(&self, id: i64) -> Result<()>;
     async fn record_visit(&self, ip: &str) -> Result<()>;
+}
+
+#[async_trait]
+pub trait LoginEvents: Send + Sync {
+    async fn publish(&self, event: &UserLoggedInMessage) -> Result<()>;
 }
 
 #[async_trait]

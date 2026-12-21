@@ -31,14 +31,29 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
     @Override
     public Optional<LoginSnapshot> login(String login) {
         return jdbc.sql("""
-            SELECT u.id, u.password, u.status, EXISTS (
-                SELECT 1 FROM m_role WHERE status = :enabled AND code REGEXP '[^[:space:]]'
-                AND id IN (SELECT role_id FROM m_user_role WHERE user_id = u.id)
-            ) AS enabled_role
-            FROM m_user u WHERE username = :login OR email = :login OR phone = :login
+            WITH accounts AS (
+                SELECT id, password, status, nickname, avatar FROM m_user
+                WHERE username = :login OR email = :login OR phone = :login
+            ), enabled_roles AS (
+                SELECT id FROM m_role WHERE status = :enabled AND code REGEXP '[^[:space:]]'
+                AND id IN (SELECT role_id FROM m_user_role WHERE user_id IN (SELECT id FROM accounts))
+            ), assigned AS (
+                SELECT menu_id FROM m_role_menu WHERE role_id IN (SELECT id FROM enabled_roles)
+            )
+            SELECT 'user' AS kind, id, status, password, nickname, avatar,
+                   EXISTS (SELECT 1 FROM enabled_roles) AS enabled_role, NULL AS parent_id,
+                   NULL AS title, NULL AS name, NULL AS url, NULL AS component, NULL AS type,
+                   NULL AS icon, NULL AS order_num, NULL AS code FROM accounts
+            UNION ALL SELECT 'menu', id, status, NULL,NULL,NULL,NULL, parent_id,
+                   title, name, url, component, type, icon, order_num, NULL FROM m_menu
+            WHERE status = :enabled AND id IN (SELECT menu_id FROM assigned)
+            UNION ALL SELECT 'grant', id, status, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL, code
+            FROM m_authority WHERE status = :enabled AND code IS NOT NULL AND id IN (
+                SELECT authority_id FROM m_menu_authority WHERE menu_id IN (SELECT menu_id FROM assigned)
+            )
             """)
             .param("enabled", StatusEnum.NORMAL.getCode()).param("login", login)
-            .query(SessionConvertor::login).optional();
+            .query(SessionConvertor::login);
     }
 
     @Override

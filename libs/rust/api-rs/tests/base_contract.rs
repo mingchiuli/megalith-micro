@@ -1,7 +1,11 @@
 //! The Gradle fixture owns the base process and its isolated database.
 #![cfg(feature = "client")]
 
-use megalith_api_rs::client::BaseClient;
+use megalith_api_rs::{
+    client::BaseClient,
+    user::{LoginType, USER_LOGGED_IN_EXCHANGE, UserLoggedInMessage},
+};
+use megalith_messaging::Publisher;
 use std::{error::Error, time::Duration};
 
 #[tokio::test]
@@ -15,6 +19,8 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
     let login = base.login_snapshot("contract-reader").await?;
     assert_eq!(login.user_id, 101);
     assert!(login.enabled_role);
+    assert!(login.menus.is_empty());
+    assert!(login.authority_codes.is_empty());
     assert!(base.navigation().await?.is_empty());
     let fresh = base.authorization(101).await?;
     assert_eq!(fresh.access.role_ids, [201]);
@@ -74,6 +80,20 @@ async fn reads_auth_and_rebuild_snapshots() -> Result<(), Box<dyn Error>> {
         base.detail(301, Some(401)).await?.publication.read_count,
         Some(13)
     );
+    let publisher = Publisher::new(std::env::var("MICRO_BASE_TEST_AMQP_URL")?);
+    let event = UserLoggedInMessage {
+        event_id: "contract-login".into(),
+        user_id: login.user_id,
+        login_type: LoginType::Password,
+        occurred_at: 1_800_000_000_000,
+    };
+    publisher
+        .publish_json(
+            USER_LOGGED_IN_EXCHANGE,
+            &event.event_id,
+            &serde_json::to_vec(&event)?,
+        )
+        .await?;
     base.lock(101).await?;
     assert_eq!(base.user_access(101).await?.status, Some(1));
     Ok(())

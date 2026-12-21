@@ -30,11 +30,7 @@ pub async fn process(
     );
 
     async move {
-        let token = if request.uri().path() == "/token/refresh" {
-            String::new()
-        } else {
-            extract_token(&request)
-        };
+        let token = extract_token(&request);
         let route_request =
             prepare_route_request(request.method(), request.headers(), request.uri());
         let route = state.auth().authorize(route_request, &token).await?;

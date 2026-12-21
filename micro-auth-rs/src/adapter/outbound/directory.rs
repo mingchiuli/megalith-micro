@@ -49,9 +49,6 @@ impl crate::application::ports::UserDirectory for Directory {
     async fn lock_account(&self, id: i64) -> Result<()> {
         Ok(self.base.lock(id).await?)
     }
-    async fn update_login(&self, name: &str) -> Result<()> {
-        Ok(self.base.update_login(name).await?)
-    }
 
     async fn authorization(&self, id: Option<i64>, fresh: bool) -> Result<Authorization> {
         if fresh && let Some(id) = id {

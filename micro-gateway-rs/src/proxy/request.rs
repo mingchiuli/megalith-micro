@@ -29,6 +29,12 @@ pub fn token_from_query(uri: &Uri) -> Option<String> {
 }
 
 pub fn extract_token(req: &Request) -> String {
+    // A new session must not depend on an old access cookie still being valid.
+    if req.uri().path() == "/token/refresh"
+        || (req.method() == hyper::Method::POST && req.uri().path() == "/login")
+    {
+        return String::new();
+    }
     if is_websocket_request(req) {
         token_from_query(req.uri()).unwrap_or_default()
     } else {
@@ -83,6 +89,17 @@ mod tests {
     #[test]
     fn client_ip_is_absent_without_forwarding_headers() {
         assert!(get_ip_from_headers(&HeaderMap::new()).is_none());
+    }
+
+    #[test]
+    fn session_creation_and_refresh_ignore_the_previous_access_cookie() {
+        for path in ["/login", "/token/refresh"] {
+            let request = Request::post(path)
+                .header("Cookie", "megalith_access_token=expired")
+                .body(Body::empty())
+                .unwrap();
+            assert!(extract_token(&request).is_empty());
+        }
     }
 
     #[test]

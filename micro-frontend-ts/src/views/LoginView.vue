@@ -21,7 +21,13 @@ const loginInfo = reactive<LoginStruct>({
   password: ''
 })
 
+// Start the layout download while the user types, without mounting it or fetching private data.
+const preloadLayout = () => {
+  void import('@/views/sys/SystemView.vue').catch(() => undefined)
+}
+
 const triggerSubmitLogin = async (username: string, password: string) => {
+  if (loginLoading.value) return
   try {
     loginLoading.value = true
     await submitLogin(radioSelect.value, username, password)
@@ -102,7 +108,7 @@ const credentialPlaceholder = computed(() => {
 
 <template>
   <div class="front">
-    <div class="login-panel auth-panel">
+    <div class="login-panel auth-panel" @focusin.once="preloadLayout">
       <el-radio-group v-model="radioSelect" class="dialog-select">
         <el-radio-button
           @change="handleLoginTypeChange"

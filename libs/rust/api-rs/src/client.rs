@@ -162,14 +162,6 @@ impl BaseClient {
             .await
             .map(|_| ())
     }
-    pub async fn update_login(&self, name: &str) -> Result<(), RpcError> {
-        exchange::<()>(
-            self.request(Method::POST, "/user/login/time")
-                .query(&[("username", name)]),
-        )
-        .await
-        .map(|_| ())
-    }
     pub async fn all_authorities(&self) -> Result<Vec<AuthorityRpcVo>, RpcError> {
         required(self.request(Method::GET, "/authority/list")).await
     }

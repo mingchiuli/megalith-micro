@@ -15,6 +15,7 @@ import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
 import wiki.chiu.micro.common.message.UserDeletedMessage;
+import wiki.chiu.micro.common.message.UserLoggedInMessage;
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityEntityReq;
@@ -91,7 +92,8 @@ class CustomRuntimeHintsTest {
             MenuAuthorityVo.class,
             AuthorityVo.class,
             AuthCacheEvictMessage.class,
-            UserDeletedMessage.class)) {
+            UserDeletedMessage.class,
+            UserLoggedInMessage.class)) {
             assertBinding(hints, type);
         }
     }

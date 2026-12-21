@@ -15,6 +15,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -114,10 +117,13 @@ class BlogApplicationStartupIntegrationTest {
                 var command = new ProcessBuilder(System.getenv("MICRO_BASE_CONTRACT_PROBE"),
                     "--include-ignored").inheritIO();
                 command.environment().put("MICRO_BASE_TEST_URL", "http://127.0.0.1:" + port + "/inner");
+                command.environment().put("MICRO_BASE_TEST_AMQP_URL",
+                    "amqp://test:test-password@" + RABBIT.getHost() + ":" + RABBIT.getMappedPort(5672) + "/%2f");
                 var probe = command.start();
                 try {
                     assertThat(probe.waitFor(60, TimeUnit.SECONDS)).isTrue();
                     assertThat(probe.exitValue()).isZero();
+                    awaitLoginTime(context.getBean(DataSource.class));
                 } finally {
                     if (probe.isAlive()) {
                         probe.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
@@ -146,6 +152,22 @@ class BlogApplicationStartupIntegrationTest {
                 }
             }
         }
+    }
+
+    private static void awaitLoginTime(DataSource dataSource) throws Exception {
+        var expected = LocalDateTime.ofInstant(Instant.ofEpochMilli(1_800_000_000_000L), ZoneId.systemDefault());
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        try (var db = dataSource.getConnection(); var query = db.createStatement()) {
+            do {
+                try (var rows = query.executeQuery("SELECT last_login FROM m_user WHERE id = 101")) {
+                    if (rows.next() && expected.equals(rows.getObject(1, LocalDateTime.class))) {
+                        return;
+                    }
+                }
+                Thread.sleep(100);
+            } while (System.nanoTime() < deadline);
+        }
+        throw new AssertionError("Rust login event did not reach MariaDB through RabbitMQ");
     }
 
     private int awaitNativePort(Process process, Path output) throws Exception {

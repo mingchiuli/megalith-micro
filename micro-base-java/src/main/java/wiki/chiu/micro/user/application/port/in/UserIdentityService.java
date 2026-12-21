@@ -12,6 +12,8 @@ public interface UserIdentityService {
 
     AuthorizationSnapshot authorization(Long userId);
 
+    void recordLoginTime(Long userId, LocalDateTime time);
+
     void updateLoginTime(String username, LocalDateTime time);
 
     void lockAfterPasswordFailures(Long userId);

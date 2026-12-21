@@ -9,6 +9,7 @@ publish = false
 serde.workspace = true
 
 [dev-dependencies]
+megalith-messaging.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 
