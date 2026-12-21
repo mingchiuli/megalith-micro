@@ -72,7 +72,6 @@ public class UserRoutes {
                 .PATCH(
                     "/inner/user/{userId}/password-lock",
                     userInternalHandler::lockAfterPasswordFailures)
-                .POST("/inner/user/login/time", userInternalHandler::updateLoginTime)
                 .GET("/inner/user/email", userInternalHandler::findByEmail)
                 .GET("/inner/user/phone", userInternalHandler::findByPhone)
                 .GET("/inner/user/access/{userId}", userInternalHandler::findUserAccess)

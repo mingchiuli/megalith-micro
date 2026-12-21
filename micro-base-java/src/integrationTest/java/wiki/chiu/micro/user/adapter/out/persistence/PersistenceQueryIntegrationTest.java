@@ -471,7 +471,6 @@ class PersistenceQueryIntegrationTest {
         transaction.executeWithoutResult(tx -> {
             users.recordLoginTime(id, latest);
             users.recordLoginTime(id, NOW.plusHours(1));
-            users.updateLoginTime("renamed", NOW);
             users.recordLoginTime(-1L, latest);
         });
         assertThat(users.findById(id).orElseThrow().getLastLogin()).isEqualTo(latest);
@@ -489,7 +488,7 @@ class PersistenceQueryIntegrationTest {
         Long serviceId = services.save(new RouteServiceEntity("update", "update.test", 8080)).getId();
         AuthorityEntity authority = authorities.save(new AuthorityEntity(null, "update-authority",
             "remark", "http", "GET", "/test", serviceId, NOW, NOW, 0, 0));
-        transaction.executeWithoutResult(status -> users.updateLoginTime("update", NOW.plusHours(1)));
+        transaction.executeWithoutResult(status -> users.recordLoginTime(stored.getId(), NOW.plusHours(1)));
         var events = new OutboxServiceImpl(outboxStore, event -> "{}");
         var cache = new AuthCacheEvictionOutbox(events);
         var userWriter = new UserRoleWrapper(users, userRoles, cache, mock(UserDeletionOutbox.class));

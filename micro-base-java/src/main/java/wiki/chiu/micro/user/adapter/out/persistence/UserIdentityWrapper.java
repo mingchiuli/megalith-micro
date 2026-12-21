@@ -49,12 +49,6 @@ public class UserIdentityWrapper implements UserIdentityWriter {
 
     @Transactional
     @Override
-    public void updateLoginTime(String login, LocalDateTime time) {
-        users.updateLoginTime(login, time);
-    }
-
-    @Transactional
-    @Override
     public void lockAfterPasswordFailures(Long userId) {
         int updated =
             users.lockAfterPasswordFailures(

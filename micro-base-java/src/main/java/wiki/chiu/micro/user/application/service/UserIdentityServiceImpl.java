@@ -55,11 +55,6 @@ public class UserIdentityServiceImpl implements UserIdentityService {
     }
 
     @Override
-    public void updateLoginTime(String username, LocalDateTime time) {
-        identityWrapper.updateLoginTime(username, time);
-    }
-
-    @Override
     public void lockAfterPasswordFailures(Long userId) {
         identityWrapper.lockAfterPasswordFailures(userId);
     }

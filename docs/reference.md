@@ -74,8 +74,8 @@ in the JSON response. Vue installs the menu before resolving the redirect withou
 session request. Cookie-only responses, including during a rolling upgrade, and new page
 loads without in-memory state still use `/token/userinfo` and `/auth/menu/nav`. A rejected
 login is never refreshed or replayed. Later private navigations still refresh the menu.
-Deploy Base before Auth, and Gateway before the frontend. The one-request budget covers
-browser session initialization, not static assets, destination page data, database transaction
+Deploy Gateway before the frontend. The one-request budget covers browser session
+initialization, not static assets, destination page data, database transaction
 control or the asynchronous last-login commit. A cold gateway route cache can add a read.
 
 Auth clears the local Redis failure counter and publishes `UserLoggedInMessage` to the
@@ -93,9 +93,11 @@ For a one-time code, request a fresh code before retrying. Base updates `last_lo
 ID only when the event is newer, then acknowledges it. Duplicate, out-of-order and deleted
 account deliveries are safe. Monitor `user.logged.in.queue.base`, its retry queues and DLQ.
 
-Deploy Base first to declare the durable binding, and keep that binding and consumer
-through rollback until all new Auth publishers have stopped and the queues have drained.
-The old username-based `/inner/user/login/time` route remains for older Auth replicas.
+When upgrading from synchronous login, first deploy the transitional Base from `0fdc3499`.
+It supports both the old HTTP write and the RabbitMQ consumer. Verify every Auth replica
+publishes login events before deploying a Base without the legacy route. To roll Auth back,
+restore that transitional Base first and keep the consumer running until all publishers
+have stopped and the main and retry queues have drained.
 
 Base now requires Auth with `/inner/user/login/snapshot`, `/inner/user/authorization/{userId}`
 and `/inner/menu/navigation` support. Keep these routes internal; never log credential projections.

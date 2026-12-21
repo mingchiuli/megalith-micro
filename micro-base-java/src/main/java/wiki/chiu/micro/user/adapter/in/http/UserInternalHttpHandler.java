@@ -4,7 +4,6 @@ import static wiki.chiu.micro.common.web.FunctionalWeb.ok;
 import static wiki.chiu.micro.common.web.FunctionalWeb.pathVariable;
 import static wiki.chiu.micro.common.web.FunctionalWeb.requiredParam;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
@@ -70,10 +69,6 @@ public class UserInternalHttpHandler implements UserHttpService {
         return ok(lockAfterPasswordFailures(userId));
     }
 
-    public ServerResponse updateLoginTime(ServerRequest request) {
-        return ok(updateLoginTime(requiredParam(request, "username")));
-    }
-
     public ServerResponse findByEmail(ServerRequest request) {
         return ok(findByEmail(requiredParam(request, "email")));
     }
@@ -99,11 +94,6 @@ public class UserInternalHttpHandler implements UserHttpService {
     @Override
     public Result<Void> lockAfterPasswordFailures(Long userId) {
         return Result.success(() -> userIdentityService.lockAfterPasswordFailures(userId));
-    }
-
-    @Override
-    public Result<Void> updateLoginTime(String username) {
-        return Result.success(() -> userIdentityService.updateLoginTime(username, LocalDateTime.now()));
     }
 
     @Override

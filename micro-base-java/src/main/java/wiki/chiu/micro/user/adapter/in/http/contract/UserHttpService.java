@@ -6,7 +6,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.PatchExchange;
-import org.springframework.web.service.annotation.PostExchange;
 
 import wiki.chiu.micro.common.result.Result;
 
@@ -20,9 +19,6 @@ public interface UserHttpService {
 
     @PatchExchange("/user/{userId}/password-lock")
     Result<Void> lockAfterPasswordFailures(@PathVariable Long userId);
-
-    @PostExchange("/user/login/time")
-    Result<Void> updateLoginTime(@RequestParam String username);
 
     @GetExchange("/user/email")
     Result<UserEntityRpcVo> findByEmail(@RequestParam String email);

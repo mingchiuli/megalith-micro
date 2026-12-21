@@ -71,14 +71,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
         """)
     void recordLoginTime(Long userId, LocalDateTime time);
 
-    @Query("""
-        UPDATE UserEntity u SET u.lastLogin = ?2
-        WHERE (u.username = ?1 OR u.email = ?1 OR u.phone = ?1)
-          AND (u.lastLogin IS NULL OR u.lastLogin < ?2)
-        """)
-    @Modifying
-    void updateLoginTime(String username, LocalDateTime time);
-
     // MariaDB's local_datetime rendering loses microseconds; cast the dialect's current timestamp instead.
     @Query(
         """
