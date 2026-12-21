@@ -84,11 +84,11 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
   CI inputs, and Compose service keys match. For example, `micro-search-rs` builds
   `megalith-micro-search-rs` and uses the Docker alias `search.svc.chiu.wiki`.
   Keep `deploy.py` usable as standalone Python on the SSH host, without a repository checkout.
-- On the application host, the gateway and Redis use `docker-compose.infrastructure.yml`.
+- On the application host, the gateway, Redis and RabbitMQ use `docker-compose.infrastructure.yml`.
   Deploy only the named application; never prune orphans across the two Compose files.
-  Other applications use `docker-compose.yml` and reach `redis.svc.chiu.wiki` on the
-  shared Docker network. Do not publish Redis on the host or router. Nginx and
-  wstunnel are independent projects. Never start the router's data services as local dependencies.
+  Other applications use `docker-compose.yml` and reach `redis.svc.chiu.wiki` and
+  `mq.svc.chiu.wiki` on the shared Docker network. Do not publish Redis or AMQP on the host or router.
+  Nginx and wstunnel are independent projects. Never start the router's data services as local dependencies.
 - Compose owns service URLs. Use Docker aliases under `svc.chiu.wiki` for application calls and
   the host's private DNS under `infra.chiu.wiki` for remote dependencies. Set `MEGALITH_DNS` on
   the host for container DNS; do not overwrite endpoint variables in `scripts/deploy.py`.
@@ -97,8 +97,8 @@ in `micro-frontend-ts/package.json` and the single root `bun.lock`; do not reint
   or router deployment files.
   Use `.test` hostnames or documentation addresses for fixtures. Never print rendered secrets.
 - Follow [search maintenance](scripts/README.md#search-maintenance) for index rebuilds. Query
-  remote RabbitMQ via its management API; missing statistics are not empty queues. Check remote
-  OpenObserve on first release. Never retry an ambiguous index swap automatically.
+  the local broker with `rabbitmqctl`, not the management API. Missing statistics are not empty
+  queues. Check remote OpenObserve on first release. Never retry an ambiguous index swap automatically.
 
 ## Cross-border request budgets
 

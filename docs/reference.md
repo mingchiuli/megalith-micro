@@ -76,15 +76,15 @@ rollback. Do not mix old and new Auth consumers during cutover: an old consumer 
 
 ### Production networking and monitoring
 
-The application host runs nginx, the frontend, the gateway, the business services and Redis.
-The router hosts MariaDB, RabbitMQ, Meilisearch and OpenObserve. Each side resolves
+The application host runs nginx, the frontend, the gateway, the business services, Redis and RabbitMQ.
+The router hosts MariaDB, Meilisearch and OpenObserve. Each side resolves
 its own private names; ordinary application DNS lookups do not travel across the tunnel.
 
 | Namespace | Resolver | Records |
 | --- | --- | --- |
-| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend`, `redis` |
-| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `mq`, `search`, `observe` point to the appropriate infrastructure peer |
-| `home.chiu.wiki` | LAN and home WireGuard dnsmasq instances | `monitor`, `mq`, `clash` and `adguard` use the management proxy; `luci` uses uhttpd |
+| `svc.chiu.wiki` | Docker network aliases on the application host | `base`, `auth`, `exhibit`, `search`, `sync`, `gateway`, `frontend`, `redis`, `mq` |
+| `infra.chiu.wiki` | Private dnsmasq on the application host | `db`, `search`, `observe` point to router nginx |
+| `home.chiu.wiki` | LAN and home WireGuard dnsmasq instances | `monitor`, `clash` and `adguard` use the management proxy; `luci` uses uhttpd |
 
 Compose service names remain valid for deployment and existing routes. Application URLs use
 the aliases, so `search.svc.chiu.wiki` identifies the search application, whereas
@@ -100,8 +100,9 @@ auth response omits it.
 frontend, and strips `/api/` and `/wsapi/` before forwarding to the gateway. It passes the
 WebSocket upgrade headers on `/wsapi/`. SSR prefetch calls the gateway over the Docker network.
 
-**Cross-border link.** The US application host reaches four services in mainland China
-through the tunnel. Redis traffic stays on the VPS Docker network. The dashed GFW (Great Firewall) line in the [diagram](architecture.svg)
+**Cross-border link.** The US application host reaches MariaDB, Meilisearch and OpenObserve
+through the tunnel. Redis and RabbitMQ traffic stays on the VPS Docker network.
+The dashed GFW (Great Firewall) line in the [diagram](architecture.svg)
 marks a logical filtering boundary on the mainland side of the international Internet path,
 not a measured network hop, a proxy we operate or the OpenWrt firewall. The two arrows show
 who opens the WSS connection and who sends application requests, not two separate tunnels.
@@ -112,15 +113,20 @@ that initiates the connection and *server* means the listening endpoint.
 
 | Path | Client → server | What travels inside |
 | --- | --- | --- |
-| Application | OpenWrt `chiu_wg` → VPS `wg0` via [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) | VPS applications call router nginx over the established tunnel. |
+| Application | OpenWrt `chiu_wg` → VPS `wg0` via [wstunnel](https://github.com/erebe/wstunnel/blob/v10.7.1/README.md#wireguard) | VPS applications call router nginx. |
 | Deployment | GitHub Actions runner → VPS `wg0` via native UDP | A separate, temporary peer runs the Compose deployment over SSH. |
 | Administration | Operator device → OpenWrt over the home LAN or `wg_home` via native UDP | Private DNS, router administration and management UIs. |
 
 **Private ingress.** The OpenWrt wstunnel client carries WireGuard UDP to the VPS wstunnel
 server on TCP `8443`, independently of public nginx. On the router, nginx `stream` proxies
-MariaDB and AMQP. Its HTTP listeners proxy Meilisearch, OpenObserve ingestion and
-GET requests for selected RabbitMQ queues. Neither application nor CI peers get the full
-RabbitMQ management API.
+MariaDB. Its HTTP listeners proxy Meilisearch and OpenObserve ingestion.
+
+**RabbitMQ.** Base, Auth, Exhibit and Search use `mq.svc.chiu.wiki:5672` on the VPS Docker
+network. Publishing, confirms, deliveries and acknowledgements do not cross the tunnel.
+The broker has no management plugin or HTTP listener. [Search maintenance](../scripts/README.md#search-maintenance)
+uses `rabbitmqctl` on the VPS. Losing the site link interrupts MariaDB outbox access and
+index writes, but not the local AMQP connections. See [VPS memory checks](../scripts/README.md#vps-memory-checks)
+for the post-migration baseline and how to distinguish swap occupancy from memory pressure.
 
 ### Dynamic DNS and certificate renewal
 
@@ -128,15 +134,15 @@ RabbitMQ management API.
 It updates the public `home.chiu.wiki` A record through the NameSilo HTTPS API on change
 and forces an update every 72 hours. The operator resolves this endpoint **before** connecting.
 
-**Management access.** LAN dnsmasq answers the five management names locally before
+**Management access.** LAN dnsmasq answers the four management names locally before
 AdGuard Home or OpenClash can process them. The independent `wg_home` resolver answers
 the same names with the tunnel address. Neither resolver overrides the public DDNS endpoint.
-On both addresses, uhttpd serves LuCI on `443` and nginx serves OpenObserve, RabbitMQ,
+On both addresses, uhttpd serves LuCI on `443` and nginx serves OpenObserve,
 Zashboard and AdGuard Home on `9443`. Only the home LAN and the designated management peer
 can reach these UIs, not the WAN or the application peer.
 See the [router cutover checks](../scripts/README.md#router-cutover-checklist).
 
-**macOS split DNS.** The `chiu-home` VPN service sends queries for the five management
+**macOS split DNS.** The `chiu-home` VPN service sends queries for the four management
 names to the tunnel resolver only while connected. Other names, including the public
 `home.chiu.wiki` endpoint, stay on the normal resolver. Disconnecting removes the VPN
 rules so the home LAN can answer directly. This is a per-Mac setting, not part of the
@@ -521,7 +527,7 @@ validating all three indexes, including a dataset containing unpublished drafts.
 
 On the Linux application host, stage `scripts/sync_search.py` as `megalith-ops/sync_search.py`.
 Run `python3 megalith-ops/sync_search.py` from the deployment directory to inspect the local
-source and [remote RabbitMQ queues](../scripts/README.md#search-maintenance). With the search image
+source and [local RabbitMQ queues](../scripts/README.md#search-maintenance). With the search image
 available locally, `python3 megalith-ops/sync_search.py --apply` recreates the blog and search
 containers in maintenance mode, invokes the rebuild once, checks its counts, and restores consumers
 before writers. Use `--compose` for a different application Compose filename. If a rebuild request

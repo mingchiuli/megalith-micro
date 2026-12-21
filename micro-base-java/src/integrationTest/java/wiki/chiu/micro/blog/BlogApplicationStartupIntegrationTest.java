@@ -75,7 +75,7 @@ class BlogApplicationStartupIntegrationTest {
     }
 
     private static GenericContainer<?> rabbitContainer() {
-        GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse("rabbitmq:4.3.4-management"));
+        GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse("rabbitmq:4.3.4"));
         container.addEnv("RABBITMQ_DEFAULT_USER", "test");
         container.addEnv("RABBITMQ_DEFAULT_PASS", "test-password");
         container.addExposedPorts(5672);

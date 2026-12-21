@@ -39,7 +39,8 @@ publication with Base on every detail request.
 GraalVM Native Image for Spring Boot, `rustc` for the five Rust services and Bun AOT for Vue SSR.
 Each ships as a native executable in its own OCI image.
 The diagram uses [module names, which can differ from Compose service names](docs/reference.md#deployable-applications).
-Redis runs alongside them on the US VPS, keeping cache, lock and editing traffic local.
+Redis and RabbitMQ run alongside them on the US VPS. Cache, lock, editing and AMQP traffic
+stay local; Base still reads its outbox from MariaDB on OpenWrt.
 
 **Cross-border networking.** OpenWrt in mainland China opens a WSS connection to the US VPS.
 The diagram marks the Great Firewall (GFW) at the mainland network boundary. Over this link,

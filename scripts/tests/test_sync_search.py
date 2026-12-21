@@ -1,57 +1,47 @@
-import io
 import json
-import os
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from scripts import sync_search as sync
 
 
-class QueueResponse(io.BytesIO):
-    status = 200
+class LocalQueueTest(unittest.TestCase):
+    broker = sync.Broker("broker-id", "image-id", "search-test")
 
+    @patch("scripts.sync_search.output")
+    def test_one_snapshot_includes_unacknowledged_messages(self, output: Mock) -> None:
+        rows = [{"name": q, "messages": 1, "messages_ready": 0, "consumers": 2} for q in sync.QUEUES]
+        output.return_value = json.dumps(rows + [{"name": "unrelated", "messages": 8, "consumers": 0}])
+        self.assertEqual(dict.fromkeys(sync.QUEUES, (1, 2)), sync.queue_counts(self.broker))
+        self.assertEqual(1, output.call_count)
+        command = output.call_args.args
+        self.assertIn("container:broker-id", command)
+        self.assertIn("broker-id:ro", command)
+        self.assertIn("image-id", command)
+        self.assertEqual(("-p", "search-test", "name", "messages", "consumers"), command[-5:])
 
-class RemoteQueueTest(unittest.TestCase):
-    @patch("scripts.sync_search.HTTPConnection")
-    def test_all_queues_including_unacknowledged_messages(self, connection: Mock) -> None:
-        broker = sync.Broker("broker.example.test", "/", "Basic test")
-        conn = connection.return_value
-        conn.getresponse.side_effect = [
-            QueueResponse(json.dumps({
-                "name": name, "vhost": "/", "messages": 1, "messages_ready": 0, "consumers": 2,
-            }).encode())
-            for name in sorted(sync.QUEUES)
-        ]
-        self.assertEqual(dict.fromkeys(sync.QUEUES, (1, 2)), sync.queue_counts(broker))
-        connection.assert_called_once_with(broker.host, 15672, timeout=10)
-        self.assertEqual(10, conn.request.call_count)
-        for name in sync.QUEUES:
-            conn.request.assert_any_call("GET", f"/api/queues/%2F/{name}",
-                                         headers={"Authorization": "Basic test"})
-        conn.close.assert_called_once()
-
-    @patch("scripts.sync_search.HTTPConnection")
-    def test_missing_queue_or_incomplete_stats_cannot_be_treated_as_empty(self, connection: Mock) -> None:
-        broker = sync.Broker("broker.example.test", "/", "Basic test")
-        for status in (200, 302, 403, 404):
-            with self.subTest(status=status):
-                response = QueueResponse(json.dumps({
-                    "name": min(sync.QUEUES), "vhost": "/", "messages": 0,
-                }).encode())
-                response.status = status
-                connection.return_value.getresponse.return_value = response
+    @patch("scripts.sync_search.output")
+    def test_missing_duplicate_or_invalid_statistics_stop_maintenance(self, output: Mock) -> None:
+        rows = [{"name": q, "messages": 0, "consumers": 0} for q in sync.QUEUES]
+        for invalid in (rows[:-1], rows + rows[:1], {}, [None],
+                        [*rows[:-1], {"name": rows[-1]["name"], "messages": 0}],
+                        [*rows[:-1], dict(rows[-1], messages=False)],
+                        [*rows[:-1], dict(rows[-1], consumers=-1)]):
+            with self.subTest(invalid=invalid):
+                output.return_value = json.dumps(invalid)
                 with self.assertRaises(RuntimeError):
-                    sync.queue_counts(broker)
+                    sync.queue_counts(self.broker)
 
-    @patch.dict(os.environ, {"RABBITMQ_MONITOR_USER": "reader", "RABBITMQ_MONITOR_PASSWORD": "test"})
-    def test_monitor_credentials_take_precedence_and_are_not_logged(self) -> None:
-        broker = sync.Broker.from_environment({"spring.rabbitmq.host": "wg-router"})
-        self.assertEqual("Basic cmVhZGVyOnRlc3Q=", broker.authorization)
-        self.assertNotIn(broker.authorization, repr(broker))
+    @patch("scripts.sync_search.output")
+    def test_refuse_to_check_the_wrong_broker(self, output: Mock) -> None:
+        for host, port in (("other.test", "5672"), ("broker.test", "5673")):
+            output.side_effect = ["broker-id", 'image-id {"default":{"Aliases":["broker.test"]}}']
+            with self.assertRaisesRegex(RuntimeError, "local RabbitMQ"):
+                sync.Broker.local(Path("apps"), {"spring.rabbitmq.host": host, "spring.rabbitmq.port": port})
 
 
 class RemoteCutoverTest(unittest.TestCase):
-    @patch.dict(os.environ, {}, clear=True)
     @patch("scripts.sync_search.up")
     @patch("scripts.sync_search.request")
     @patch("scripts.sync_search.queue_counts")
@@ -61,18 +51,16 @@ class RemoteCutoverTest(unittest.TestCase):
     def test_unhealthy_remote_observe_stops_before_maintenance(
         self, output: Mock, ready: Mock, status: Mock, queues: Mock, request: Mock, up: Mock,
     ) -> None:
-        output.return_value = json.dumps({"services": {"micro-search-rs": {"environment": {
-            "spring.rabbitmq.host": "wg-router",
-            "spring.rabbitmq.username": "user",
-            "spring.rabbitmq.password": "test",
+        output.side_effect = [json.dumps({"services": {"micro-search-rs": {"environment": {
+            "SPRING_RABBITMQ_HOST": "broker.test",
+            "SPRING_RABBITMQ_VIRTUAL_HOST": "search-test",
             "management.opentelemetry.logging.export.otlp.endpoint":
                 "http://wg-router:5080/api/default/v1/logs",
-        }}}})
+        }}}}), "broker-id", 'image-id {"default":{"Aliases":["broker.test"]}}']
         request.return_value = {"status": "unavailable"}
         args = sync.Arguments(apply=True, first_release=True)
         with self.assertRaisesRegex(RuntimeError, "OpenObserve"):
             sync.synchronize(args)
         request.assert_called_once_with("http://wg-router:5080/healthz", timeout=5)
         up.assert_not_called()
-        self.assertEqual("wg-router", queues.call_args.args[0].host)
-        self.assertEqual(1, output.call_count)
+        queues.assert_called_once_with(sync.Broker("broker-id", "image-id", "search-test"))

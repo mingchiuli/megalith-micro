@@ -164,7 +164,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
       rabbitmq:
-        image: rabbitmq:4.3.4-management
+        image: rabbitmq:4.3.4
         env:
           RABBITMQ_DEFAULT_USER: integration
           RABBITMQ_DEFAULT_PASS: integration

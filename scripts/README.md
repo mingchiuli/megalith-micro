@@ -51,7 +51,7 @@ The SSH action changes to `/root/megalith/apps` before running Compose. Provisio
 on the host, not in Git:
 
 - `docker-compose.yml` for the frontend and five backend services, and
-  `docker-compose.infrastructure.yml` for `micro-gateway-rs` and `redis`. Both files share
+  `docker-compose.infrastructure.yml` for `micro-gateway-rs`, `redis` and `rabbitmq`. Both files share
   the same project. Target services by name and never use `--remove-orphans`.
 - The deployment `.env` with `MEGALITH_DNS` set to the application bridge's private resolver
   address, plus the files referenced by `env_file`. Do not log rendered Compose credentials.
@@ -81,15 +81,64 @@ the Auth, Exhibit and Search keys, and replace each old container before startin
 successor. Never run both consumers against the same queue during the cutover.
 Stage the matching `sync_search.py` before the first deployment with the new keys.
 
+## VPS memory checks
+
+After moving RabbitMQ to the 1 vCPU VPS, keep host swap enabled and review memory over
+24–72 hours before moving another service. Sample during publishing, cache invalidation,
+index updates and deployments, not just while idle. Allow for the temporary CLI container
+used by [search maintenance](#search-maintenance).
+
+**Baseline (2026-12-21 03:41 UTC).** About 19 minutes after the broker restart, the host had
+323 MiB available out of 929 MiB RAM and used 305 of 511 MiB swap. A five-second sample
+showed no swap-out. This is a snapshot, not a capacity guarantee.
+
+| Container | RAM incl. cache (MiB) | Swap (MiB) | Peak RAM / limit (MiB) | `max` / `oom_kill` events |
+| --- | ---: | ---: | ---: | ---: |
+| RabbitMQ | 37.9 | 68.4 | 227.6 / 256 | 0 / 0 |
+| Base | 159.6 | 91.6 | 256 / 256 | 520 / 0 |
+
+Run from the VPS deployment directory. The cgroup v2 memory and swap sizes are in bytes.
+Record the container ID alongside `memory.peak` and event counters: recreating a container
+resets these readings.
+
+```sh
+free -m
+vmstat 1 6
+cat /proc/pressure/memory
+check_memory() (
+  set -eu
+  id=$(docker compose -f "$1" ps -q "$2")
+  docker inspect -f '{{.Name}} {{.Id}}' "$id"
+  pid=$(docker inspect -f '{{.State.Pid}}' "$id")
+  cg=$(awk -F: '$1 == "0" {print $3}' "/proc/$pid/cgroup")
+  cd "/sys/fs/cgroup${cg:?Missing cgroup v2 path}"
+  grep -H . memory.current memory.peak memory.max memory.swap.current memory.swap.max \
+    memory.events memory.pressure
+)
+check_memory docker-compose.yml micro-base
+check_memory docker-compose.infrastructure.yml rabbitmq
+```
+
+- Use `available` rather than `free`. Ignore the first `vmstat` row (averages since boot).
+  Sustained `si`/`so` activity with rising memory pressure indicates contention; occupied
+  swap alone does not. Do not flush swap just to lower the number.
+- Compare **changes** in `memory.events`. `max` counts attempts to exceed the RAM limit,
+  not process kills. Check Base first if it keeps rising. Investigate any new `oom_kill`,
+  sustained stalls or broker alarms before reducing limits or adding workloads.
+
 ## Search maintenance
 
 Stage `scripts/sync_search.py` on the VPS as `megalith-ops/sync_search.py` beside the Compose
-files. Run it without flags first. It reads the rendered `micro-search-rs` environment, queries
-RabbitMQ's management HTTP API over WireGuard on port `15672` and checks all ten search queues.
-Use a monitoring account with access to the configured vhost via `RABBITMQ_MONITOR_USER`
-and `RABBITMQ_MONITOR_PASSWORD` in the process environment. Otherwise the script uses the
-application's RabbitMQ credentials, which must have management read access. Missing counters,
-authentication errors or unreachable queues stop the procedure; do not assume empty queues.
+files. Run it without flags first. It reads the rendered `micro-search-rs` environment and
+checks that the configured AMQP address belongs to the local `rabbitmq` service in the
+adjacent `docker-compose.infrastructure.yml`. It runs `rabbitmqctl list_queues` in a temporary
+128 MiB container using the broker's exact local image, network namespace and read-only
+mounts. This keeps the CLI outside the broker's memory limit. No HTTP API, host mapping or
+monitor credentials are needed.
+
+Check all ten search queues in the configured vhost. `messages` includes ready and
+unacknowledged deliveries. A missing queue, invalid counters or a failed CLI command stops
+maintenance; never assume the queue is empty.
 
 Only set `megalith-ops/search-cutover.pending` for an intentional maintenance window.
 On `micro-search-rs` deployment the synchronizer checks the remote OpenObserve `/healthz`
@@ -114,14 +163,37 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
   then verify an AOF restart and key counts before reconnecting clients. Once writes resume,
   a rollback must transfer the latest state, not just restore the pre-cutover snapshot.
 
+**VPS RabbitMQ**
+
+- Provision `rabbitmq` before Base, Auth, Exhibit and Search. Set `spring.rabbitmq.host` to
+  `mq.svc.chiu.wiki` and use port `5672`. Do not publish broker ports with Docker. Persist
+  `/var/lib/rabbitmq` in `rabbitmq/data` and retain the node name when restoring it.
+- Set Docker memory and memory-plus-swap to `256m` each. After recreation verify cgroup v2
+  `memory.max` is `268435456` and `memory.swap.max` is `0` inside the broker container.
+  If Docker reports the limits but the kernel still allows swap, reapply them with
+  `docker update --memory 256m --memory-swap 256m CONTAINER_ID` and recheck. Existing
+  swapped pages can remain until accessed. Keep the absolute RabbitMQ memory watermark
+  at `160MiB` and the disk free limit at `2GB`.
+  Monitor broker alarms, ready and unacknowledged messages, cgroup `memory.events` and
+  host swap pressure. Publisher throttling does not prevent an OOM kill.
+- Use `rabbitmq:4.3.4` with `rabbit@localhost` and a read-only `/etc/rabbitmq/enabled_plugins`
+  containing `[].` to disable optional plugins, including the image's default Prometheus plugin.
+  Check the AMQP listener for health. Do not rely on an HTTP port or run a second Erlang VM
+  inside the broker container for routine probes.
+- For a broker move, pause publishers, drain queues, then stop clients and recheck all outbox
+  rows, ready and unacknowledged counts, retries and dead letters. Definitions contain no
+  messages. Compare durable queues, exchanges and bindings before starting clients. Verify
+  the two exclusive cache queues reappear and check consumer counts and search maintenance.
+  Retain the stopped source and its data. After writes resume, drain or transfer outstanding
+  deliveries before reverting: confirmed events may no longer exist in the outbox.
+
 **Application tunnel**
 
 - Verify a fresh WireGuard handshake through the WSS client and bidirectional traffic. The
   router watchdog checks reachability and handshake age before a rate-limited WSS client
   restart. Do not restart databases or the operator tunnel in response to a failed probe.
-- Use nginx stream for MariaDB (`3306`) and RabbitMQ (`5672`), and HTTP for
-  Meilisearch (`7700`) and OpenObserve (`5080`). Only the application peer should reach these
-  listeners. The RabbitMQ HTTP listener (`15672`) permits only GET for the search queues.
+- Use nginx stream for MariaDB (`3306`) and HTTP for Meilisearch (`7700`) and OpenObserve
+  (`5080`). Only the application peer should reach these listeners. Keep AMQP on the VPS.
 - Verify credentials from the application network, database route targets, search indexes and
   telemetry ingestion before rollout. A ping or a successful Compose parse is not sufficient.
 - For `micro-base`, use the three Spring `MANAGEMENT_*_HEADERS_AUTHORIZATION` settings
@@ -151,9 +223,9 @@ profiles on their respective hosts. These are deployment checks, not CI provisio
 - Publish nginx `9443` only on the router's LAN and management tunnel addresses. Match each
   ingress interface and source before Docker DNAT and restrict forwarding to the published port.
   Preserve the LAN and management peer allowlists in both active and renewal configurations.
-- Test the five management names from a LAN client with WireGuard off and again over `wg_home`.
+- Test the four management names from a LAN client with WireGuard off and again over `wg_home`.
   Confirm they resolve to the corresponding router address, not Fake-IP, while `home.chiu.wiki`
-  still resolves publicly. Verify OpenObserve, RabbitMQ, Zashboard and AdGuard Home on `9443`
+  still resolves publicly. Verify OpenObserve, Zashboard and AdGuard Home on `9443`
   from both paths, and verify denial from the WAN and the application peer.
   For Zashboard, check authenticated API calls and
   live WebSocket updates, and confirm the operator peer cannot reach `9090` directly.
@@ -193,7 +265,7 @@ must resolve before WireGuard can connect.
    ```text
    d.init
    d.add ServerAddresses * TUNNEL_DNS
-   d.add SupplementalMatchDomains * luci.home.chiu.wiki clash.home.chiu.wiki adguard.home.chiu.wiki monitor.home.chiu.wiki mq.home.chiu.wiki
+   d.add SupplementalMatchDomains * luci.home.chiu.wiki clash.home.chiu.wiki adguard.home.chiu.wiki monitor.home.chiu.wiki
    d.add SupplementalMatchDomainsNoSearch # 1
    d.show
    set /NetworkServices/SERVICE_UUID/DNS
@@ -210,14 +282,14 @@ than `dig` or `nslookup`, which can bypass the system's split DNS selection.
 
 ```sh
 scutil --dns
-for name in luci clash adguard monitor mq; do
+for name in luci clash adguard monitor; do
   dscacheutil -q host -a name "$name.home.chiu.wiki"
 done
 dscacheutil -q host -a name home.chiu.wiki
 ```
 
-With WireGuard on, expect five supplemental resolvers and the router's tunnel address.
-With it off, those resolvers should disappear and the five names should return the LAN
+With WireGuard on, expect four supplemental resolvers and the router's tunnel address.
+With it off, those resolvers should disappear and the four names should return the LAN
 address at home. The public endpoint must resolve publicly in both cases. Recheck the UUID
 and settings after reimporting or editing the profile; a replacement service may have a new UUID.
 

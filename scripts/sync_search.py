@@ -3,21 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import fcntl
 import json
-import os
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from http.client import HTTPConnection, HTTPException, HTTPResponse
+from dataclasses import dataclass
+from http.client import HTTPException, HTTPResponse
 from pathlib import Path
 from typing import TypedDict, cast
 from urllib.error import URLError
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 HTTP = build_opener(ProxyHandler({}))
@@ -106,44 +104,52 @@ def up(compose: Sequence[str], service: str) -> None:
 
 @dataclass(frozen=True)
 class Broker:
-    host: str
+    container_id: str
+    image: str
     vhost: str
-    authorization: str = field(repr=False)
 
     @classmethod
-    def from_environment(cls, env: dict[str, str]) -> Broker:
-        user = os.environ.get("RABBITMQ_MONITOR_USER")
-        password = os.environ.get("RABBITMQ_MONITOR_PASSWORD")
-        if user is None and password is None:
-            user = env.get("spring.rabbitmq.username")
-            password = env.get("spring.rabbitmq.password")
-        host = env.get("spring.rabbitmq.host")
-        if not host or not user or not password:
-            raise RuntimeError("Missing RabbitMQ host or management credentials")
-        token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
-        return cls(host, env.get("spring.rabbitmq.virtual-host", "/"), "Basic " + token)
+    def local(cls, directory: Path, env: dict[str, str]) -> Broker:
+        infra = ["docker", "compose", "-f", str(directory / "docker-compose.infrastructure.yml")]
+        cid = container(infra, "rabbitmq")
+        image, networks = output("docker", "inspect", "--format",
+                                 "{{.Image}} {{json .NetworkSettings.Networks}}", cid).split(" ", 1)
+        host = env.get("spring.rabbitmq.host", env.get("SPRING_RABBITMQ_HOST"))
+        port = env.get("spring.rabbitmq.port", env.get("SPRING_RABBITMQ_PORT", "5672"))
+        if port != "5672" or not any(host in (net.get("Aliases") or []) for net in json.loads(networks).values()):
+            raise RuntimeError("Search must use the local RabbitMQ service on port 5672")
+        vhost = env.get("spring.rabbitmq.virtual-host", env.get("SPRING_RABBITMQ_VIRTUAL_HOST", "/"))
+        return cls(cid, image, vhost)
 
 
 def queue_counts(broker: Broker) -> dict[str, tuple[int, int]]:
-    # Direct HTTP over WireGuard. Never pass credentials to a shell, proxy or redirect.
-    connection = HTTPConnection(broker.host, 15672, timeout=10)
+    # Run the CLI outside the broker's memory limit. Share only its network and read-only mounts.
+    raw = output(
+        "docker", "run", "--rm", "--pull", "never", "--memory", "128m",
+        "--network", f"container:{broker.container_id}", "--volumes-from", f"{broker.container_id}:ro",
+        "--user", "rabbitmq", "-e", "HOME=/var/lib/rabbitmq", "-e", "ERL_FLAGS=+S 1:1 +SDcpu 1 +SDio 1 +A 2",
+        "--entrypoint", "rabbitmqctl", broker.image, "-n", "rabbit@localhost", "-q",
+        "list_queues", "--timeout", "15", "--formatter=json", "-p", broker.vhost,
+        "name", "messages", "consumers",
+    )
+    rows = json.loads(raw)
+    if not isinstance(rows, list):
+        raise RuntimeError("Invalid RabbitMQ queue listing")
     queues: dict[str, tuple[int, int]] = {}
-    try:
-        for name in sorted(QUEUES):
-            path = f"/api/queues/{quote(broker.vhost, safe='')}/{name}"
-            connection.request("GET", path, headers={"Authorization": broker.authorization})
-            with connection.getresponse() as response:
-                if response.status != 200:
-                    raise RuntimeError(f"RabbitMQ queue {name}: HTTP {response.status}")
-                row = json.load(response)
-            messages, consumers = row.get("messages"), row.get("consumers")
-            if (row.get("name") != name or row.get("vhost") != broker.vhost
-                    or type(messages) is not int or messages < 0
-                    or type(consumers) is not int or consumers < 0):
-                raise RuntimeError(f"Missing or invalid RabbitMQ statistics for {name}")
-            queues[name] = messages, consumers
-    finally:
-        connection.close()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise RuntimeError("Invalid RabbitMQ queue entry")
+        name = row["name"]
+        if name not in QUEUES:
+            continue
+        # RabbitMQ's total includes ready and unacknowledged deliveries.
+        messages, consumers = row.get("messages"), row.get("consumers")
+        if (name in queues or type(messages) is not int or messages < 0
+                or type(consumers) is not int or consumers < 0):
+            raise RuntimeError(f"Invalid RabbitMQ statistics for {name}")
+        queues[name] = messages, consumers
+    if missing := QUEUES - queues.keys():
+        raise RuntimeError(f"Missing RabbitMQ queues: {sorted(missing)}")
     return queues
 
 
@@ -166,7 +172,7 @@ def synchronize(args: Arguments) -> None:
     base = ["docker", "compose", "-f", str(args.compose.resolve())]
     model = json.loads(output(*base, "config", "--format", "json", SEARCH_SERVICE))
     env = model["services"][SEARCH_SERVICE]["environment"]
-    broker = Broker.from_environment(env)
+    broker = Broker.local(args.compose.resolve().parent, env)
     blog = wait_ready(base, "micro-base", 8082)
     print("Source:", source_status(blog), flush=True)
     print("Search queues (messages, consumers):", queue_counts(broker), flush=True)
@@ -196,7 +202,7 @@ def synchronize(args: Arguments) -> None:
             raise RuntimeError("The blog source must report revisionTotal before the index swap")
         up(maintenance, SEARCH_SERVICE)
         search = wait_ready(base, SEARCH_SERVICE, 8085)
-        # RabbitMQ management statistics can lag the consumer shutdown.
+        # Allow time for the broker to observe the consumer shutdown.
         for _ in range(10):
             if not any(consumers or messages for messages, consumers in queue_counts(broker).values()):
                 break
@@ -244,5 +250,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, HTTPException, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, HTTPException, json.JSONDecodeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

@@ -41,7 +41,7 @@ class RabbitCacheEvictionIntegrationTest {
 
     @Container
     private static final RabbitMQContainer RABBIT =
-        new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.3.4-management"));
+        new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.3.4"));
 
     @Test
     void confirmsFanoutAndInvalidatesEveryReplica() throws Exception {
