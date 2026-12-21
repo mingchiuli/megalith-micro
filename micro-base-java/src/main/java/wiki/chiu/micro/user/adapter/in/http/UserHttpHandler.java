@@ -1,5 +1,7 @@
 package wiki.chiu.micro.user.adapter.in.http;
 
+import static wiki.chiu.micro.common.auth.web.AuthWeb.authPrincipal;
+import static wiki.chiu.micro.common.auth.web.AuthWeb.includes;
 import static wiki.chiu.micro.common.web.FunctionalWeb.*;
 
 import java.io.IOException;
@@ -93,6 +95,9 @@ public class UserHttpHandler {
         Integer currentPage =
             v.positive(pathVariable(request, "currentPage", Integer::valueOf), "currentPage");
         Integer size = v.positive(optionalParam(request, "size", 5, Integer::valueOf), "size");
+        if (includes(request, authPrincipal(request), "/sys/role/valid/all")) {
+            return ok(Result.success(() -> UserViewConvertor.toVo(userService.listWithRoles(currentPage, size))));
+        }
         return ok(Result.success(() -> UserViewConvertor.toUserVos(userService.listPage(currentPage, size))));
     }
 

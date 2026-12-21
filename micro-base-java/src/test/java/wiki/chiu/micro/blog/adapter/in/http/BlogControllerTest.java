@@ -276,6 +276,30 @@ class BlogControllerTest {
     }
 
     @Test
+    void aGrantForADifferentRevisionDoesNotIncludeThePublishedBody() throws Exception {
+        var principal = new AuthPrincipal(1L, List.of("ROLE_USER"), List.of(), "/sys/blog/7/versions/11");
+        mockMvc.perform(post("/sys/blog/7/publish?bootstrap=true&revisionId=11")
+                .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(principal))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"revisionId\":9}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data").doesNotExist());
+        verify(blogService).publish(7L, 9L, null, 1L, List.of());
+    }
+
+    @Test
+    void oldIndexedArticlesCanLoadTheirBodyWithoutExpandingTheList() throws Exception {
+        var item = new BlogListItem(7L, "old document", "", null, "", 0L, null, null, 0, false, false, 1L);
+        when(blogService.findAllBlogs(any(), anyLong(), anyList()))
+            .thenReturn(new Page<>(List.of(item), 1, 1, 10, true, true, false, 1));
+        mockMvc.perform(get("/sys/blog/blogs?currentPage=1&size=10&compact=true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].content").value("…"))
+            .andExpect(jsonPath("$.data.content[0].bodyRef.draft").value(false));
+        when(blogService.previewBody(7L, 1L, false, 1L, List.of())).thenReturn("full body");
+        mockMvc.perform(get("/sys/blog/blogs?previewId=7&adminRevision=1&draft=false"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("full body"));
+        mockMvc.perform(get("/sys/blog/blogs?previewId=7")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void versionListOmitsFullArticleContent() throws Exception {
         LocalDateTime createdAt = LocalDateTime.of(2026, 10, 21, 11, 58, 33);
         BlogVersionSummary summary =
@@ -364,7 +388,7 @@ class BlogControllerTest {
     @Test
     void getAllBlogsReturnsPage() throws Exception {
         BlogListItem item =
-            new BlogListItem(1L, "t", null, null, null, null, null, null, null, false, false);
+            new BlogListItem(1L, "t", null, "蓝".repeat(121), null, null, null, null, null, false, false, 8L);
         Page<BlogListItem> page =
             new Page<>(List.of(item), 1, 1, 10, true, true, false, 1);
         when(blogService.findAllBlogs(any(), anyLong(), anyList())).thenReturn(page);
@@ -372,7 +396,14 @@ class BlogControllerTest {
         mockMvc
             .perform(get("/sys/blog/blogs").param("currentPage", "1").param("size", "10"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.content[0].id").value(1));
+            .andExpect(jsonPath("$.data.content[0].id").value(1))
+            .andExpect(jsonPath("$.data.content[0].content").value("蓝".repeat(121)))
+            .andExpect(jsonPath("$.data.content[0].bodyRef").doesNotExist());
+        mockMvc.perform(get("/sys/blog/blogs?currentPage=1&size=10&compact=true&status=3"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].content").value("蓝".repeat(120)))
+            .andExpect(jsonPath("$.data.content[0].bodyRef.adminRevision").value(8))
+            .andExpect(jsonPath("$.data.content[0].bodyRef.draft").value(true));
     }
 
     @Test

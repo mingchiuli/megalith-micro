@@ -13,6 +13,8 @@ import wiki.chiu.micro.blog.adapter.in.http.BlogIdVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionComparisonVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionSaveVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionSummaryVo;
+import wiki.chiu.micro.blog.adapter.in.http.BlogVersionVo;
+import wiki.chiu.micro.blog.adapter.in.http.EditorBootstrapVo;
 import wiki.chiu.micro.blog.adapter.in.http.OssDeleteReq;
 import wiki.chiu.micro.blog.adapter.in.http.PublishBlogReq;
 import wiki.chiu.micro.blog.application.model.BlogOwnership;
@@ -39,7 +41,9 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
                 BlogEntityVo.class,
                 BlogDeleteVo.class,
                 BlogEditVo.class,
+                EditorBootstrapVo.class,
                 BlogVersionSaveVo.class,
+                BlogVersionVo.class,
                 BlogVersionSummaryVo.class,
                 BlogVersionComparisonVo.class,
                 BlogWorkingDraft.class);

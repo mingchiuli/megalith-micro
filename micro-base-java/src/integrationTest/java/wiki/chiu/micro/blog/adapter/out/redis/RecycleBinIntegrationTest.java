@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,25 @@ class RecycleBinIntegrationTest {
         GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse("redis:8.10.0"));
         container.addExposedPorts(6379);
         return container;
+    }
+
+    @Test
+    void changesCoalesceUntilClaimedAndNewVisitsRemainPending() throws Exception {
+        var connection = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
+        connection.afterPropertiesSet();
+        try {
+            var store = new RedisBlogRuntimeStore(new StringRedisTemplate(connection), new DefaultResourceLoader(),
+                JsonMapper.builder().build());
+            assertThat(store.takeChangedReadCounts(5)).isEmpty();
+            store.markReadCountsChanged(List.of(1L, 2L, 1L));
+            var claimed = store.takeChangedReadCounts(1);
+            assertThat(claimed).hasSize(1);
+            store.markReadCountsChanged(claimed);
+            assertThat(store.takeChangedReadCounts(5)).containsExactlyInAnyOrder(1L, 2L);
+            assertThat(store.takeChangedReadCounts(5)).isEmpty();
+        } finally {
+            connection.destroy();
+        }
     }
 
     @Test

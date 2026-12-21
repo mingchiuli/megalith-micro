@@ -8,9 +8,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import wiki.chiu.micro.common.enums.StatusEnum;
+import wiki.chiu.micro.common.observability.SqlRead;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.AccountViewConvertor;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
+import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.application.port.out.AccountViewReader;
 
@@ -23,13 +25,16 @@ public class JdbcAccountViewReader implements AccountViewReader {
             FROM m_user WHERE :id IS NULL OR id = :id ORDER BY created, id LIMIT :size OFFSET :offset
         )
         SELECT 'user' AS kind, id, username, nickname, avatar, email, phone, status, created, updated, last_login,
-               NULL AS role_code FROM items
+               NULL AS role_code, NULL AS role_name FROM items
         UNION ALL
         SELECT 'role', user_id, NULL,NULL,NULL,NULL,NULL,NULL,NULL, updated, NULL,
-               (SELECT code FROM m_role WHERE id = ur.role_id AND (:id IS NULL OR status = :enabled))
+               (SELECT code FROM m_role WHERE id = ur.role_id AND (:id IS NULL OR status = :enabled)), NULL
         FROM m_user_role ur WHERE user_id IN (SELECT id FROM items)
         UNION ALL
-        SELECT 'total', COUNT(*), NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM m_user WHERE :id IS NULL
+        SELECT 'option', id, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL, code, name
+        FROM m_role WHERE :options AND status = :enabled
+        UNION ALL
+        SELECT 'total', COUNT(*), NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM m_user WHERE :id IS NULL
         ORDER BY created, id
         """;
 
@@ -63,27 +68,32 @@ public class JdbcAccountViewReader implements AccountViewReader {
         return jdbc.sql(sql).param("id", id).param("size", size).param("offset", (page - 1L) * size);
     }
 
-    private Page<UserView> users(Long id, int page, int size) {
-        return select(USERS, id, page, size).param("enabled", StatusEnum.NORMAL.getCode())
+    private UserListing users(Long id, int page, int size, boolean options) {
+        return SqlRead.USERS.measure(() -> select(USERS, id, page, size).param("options", options).param("enabled", StatusEnum.NORMAL.getCode())
             .query(rows -> {
                 return AccountViewConvertor.users(rows, page, size, id == null);
-            });
+            }));
     }
 
     private Page<RoleView> roles(Long id, int page, int size) {
-        return select(ROLES, id, page, size).query(rows -> {
+        return SqlRead.ROLES.measure(() -> select(ROLES, id, page, size).query(rows -> {
             return AccountViewConvertor.roles(rows, page, size, id == null);
-        });
+        }));
+    }
+
+    @Override
+    public UserListing usersWithRoles(int page, int size) {
+        return users(null, page, size, true);
     }
 
     @Override
     public Page<UserView> users(int page, int size) {
-        return users(null, page, size);
+        return users(null, page, size, false).users();
     }
 
     @Override
     public Optional<UserView> user(Long id) {
-        return users(id, 1, 1).content().stream().findFirst();
+        return users(id, 1, 1, false).users().content().stream().findFirst();
     }
 
     @Override

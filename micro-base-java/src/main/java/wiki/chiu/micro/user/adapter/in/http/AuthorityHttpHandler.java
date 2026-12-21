@@ -1,5 +1,7 @@
 package wiki.chiu.micro.user.adapter.in.http;
 
+import static wiki.chiu.micro.common.auth.web.AuthWeb.authPrincipal;
+import static wiki.chiu.micro.common.auth.web.AuthWeb.includes;
 import static wiki.chiu.micro.common.web.FunctionalWeb.*;
 
 import java.util.List;
@@ -30,6 +32,9 @@ public class AuthorityHttpHandler {
     }
 
     public ServerResponse list(ServerRequest request) {
+        if (includes(request, authPrincipal(request), "/sys/service/list")) {
+            return ok(Result.success(() -> UserViewConvertor.toVo(authorityService.listWithServices())));
+        }
         return ok(Result.success(() -> UserViewConvertor.toAuthorityVos(authorityService.findAll())));
     }
 

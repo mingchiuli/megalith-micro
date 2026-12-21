@@ -7,6 +7,7 @@ import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
+import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 
 public interface BlogAuthoringWriter {
@@ -19,7 +20,7 @@ public interface BlogAuthoringWriter {
 
     SavedBlogVersion saveDraftVersion(BlogVersionWriteCommand command);
 
-    void publish(BlogPublishCommand command);
+    BlogVersion publish(BlogPublishCommand command);
 
     void changeStatus(BlogStatusWriteCommand command);
 }

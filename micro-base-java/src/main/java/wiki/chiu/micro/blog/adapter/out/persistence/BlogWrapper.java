@@ -149,8 +149,8 @@ public class BlogWrapper implements BlogWriter {
 
     @Transactional
     @Override
-    public void incrementViews(Long blogId) {
-        blogs.setReadCount(blogId);
+    public void incrementViews(Long blogId, long delta) {
+        blogs.incrementViews(blogId, delta);
     }
 
     private void enqueue(

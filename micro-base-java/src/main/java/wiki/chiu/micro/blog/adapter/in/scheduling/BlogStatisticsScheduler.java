@@ -14,8 +14,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import wiki.chiu.micro.blog.application.port.in.BlogStatisticsSync;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
+import wiki.chiu.micro.blog.application.port.in.BlogStatisticsSync;
 import wiki.chiu.micro.common.scheduling.RedisTaskLock;
 
 @Component
@@ -31,6 +31,7 @@ public class BlogStatisticsScheduler {
     private final Counter processed;
     private final Timer duration;
     private final AtomicLong lastSuccess;
+    private long reconcileAfter;
 
     public BlogStatisticsScheduler(
         BlogStatisticsSync statistics,
@@ -61,7 +62,11 @@ public class BlogStatisticsScheduler {
             lock.tryRun("blog:search-read-count-sync", () -> {
                 long started = System.nanoTime();
                 try {
-                    processed.increment(statistics.synchronize(batchSize));
+                    if (reconcileAfter == 0 || started - reconcileAfter >= 0) {
+                        processed.increment(statistics.synchronize(batchSize));
+                        reconcileAfter = System.nanoTime() + TimeUnit.HOURS.toNanos(1);
+                    }
+                    processed.increment(statistics.synchronizeChanges(batchSize));
                     lastSuccess.set(Instant.now().getEpochSecond());
                 } finally {
                     duration.record(System.nanoTime() - started, TimeUnit.NANOSECONDS);

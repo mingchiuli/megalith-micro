@@ -145,7 +145,7 @@ public class BlogServiceImpl implements BlogService {
     }
 
     @Override
-    public void publish(
+    public BlogVersion publish(
         Long blogId,
         Long revisionId,
         Integer accessMode,
@@ -168,7 +168,7 @@ public class BlogServiceImpl implements BlogService {
         BlogWorkingDraft draft = prepared.draft();
         BlogWorkingDraft archived =
             draft != null && !same(draft, selected) ? draft : null;
-        authoringWriter.publish(
+        return authoringWriter.publish(
             new BlogPublishCommand(
                 prepared.identity(),
                 selected,
@@ -225,15 +225,17 @@ public class BlogServiceImpl implements BlogService {
         String keywords,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
+        boolean allData = dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL);
+        if (keywords == null || keywords.isBlank()) {
+            var listing = authoring.listVersions(blogId, userId,
+                allData && dataPermissions.contains(DataPermissionEnum.BLOG_EDIT_ALL), page, pageSize)
+                .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+            accessPolicy.requireOwnerOrEditor(listing.owner(), userId, dataPermissions);
+            return listing.page();
+        }
         var identity = authoring.findIdentity(blogId).orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
         accessPolicy.requireEdit(identity, userId, dataPermissions);
-        return blogSearch.searchVersions(
-            blogId,
-            page,
-            pageSize,
-            keywords,
-            userId,
-            dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL));
+        return blogSearch.searchVersions(identity, page, pageSize, keywords, userId, allData);
     }
 
     private BlogWriteState prepareWrite(
@@ -298,6 +300,13 @@ public class BlogServiceImpl implements BlogService {
     }
 
     @Override
+    public String previewBody(Long id, long adminRevision, boolean draft, Long userId, List<DataPermissionEnum> dataPermissions) {
+        accessPolicy.requireAuthenticated(userId);
+        return blogs.previewBody(id, adminRevision, draft, userId, dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL))
+            .orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+    }
+
+    @Override
     public Page<BlogListItem> findAllBlogs(
         BlogQuery query, Long userId, List<DataPermissionEnum> dataPermissions) {
 
@@ -311,7 +320,8 @@ public class BlogServiceImpl implements BlogService {
                     query.createStart(),
                     query.createEnd(),
                     userId,
-                    dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL)));
+                    dataPermissions.contains(DataPermissionEnum.BLOG_VIEW_ALL)),
+                false, query.compact());
         Page<BlogListItem> result = blogSearch.searchAdmin(searchQuery);
         List<Long> missing = result.content().stream()
             .filter(item -> item.readCount() == null).map(BlogListItem::id).distinct().toList();

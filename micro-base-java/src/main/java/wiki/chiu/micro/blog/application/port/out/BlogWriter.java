@@ -12,5 +12,5 @@ public interface BlogWriter {
 
     void deleteByIds(List<BlogDeletionTarget> deleted, BlogEventContext event);
 
-    void incrementViews(Long blogId);
+    void incrementViews(Long blogId, long delta);
 }

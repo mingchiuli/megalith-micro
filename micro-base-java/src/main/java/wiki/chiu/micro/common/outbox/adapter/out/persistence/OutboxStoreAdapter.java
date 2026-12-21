@@ -3,8 +3,11 @@ package wiki.chiu.micro.common.outbox.adapter.out.persistence;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.convertor.OutboxPersistenceConvertor;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.entity.OutboxEventEntity;
@@ -17,9 +20,11 @@ import wiki.chiu.micro.common.outbox.domain.OutboxProducer;
 public class OutboxStoreAdapter implements OutboxStore {
 
     private final OutboxEventRepository repository;
+    private final Consumer<OutboxProducer> wake;
 
-    public OutboxStoreAdapter(OutboxEventRepository repository) {
+    public OutboxStoreAdapter(OutboxEventRepository repository, Consumer<OutboxProducer> wake) {
         this.repository = repository;
+        this.wake = wake;
     }
 
     @Override
@@ -34,6 +39,20 @@ public class OutboxStoreAdapter implements OutboxStore {
         OutboxEventEntity entity = OutboxPersistenceConvertor.toEntity(
             eventId, producer, aggregateType, aggregateId, eventType, payload, now);
         repository.save(entity);
+        signalAfterCommit(producer);
+    }
+
+    private void signalAfterCommit(OutboxProducer producer) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            wake.accept(producer);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                wake.accept(producer);
+            }
+        });
     }
 
     @Override
@@ -67,13 +86,17 @@ public class OutboxStoreAdapter implements OutboxStore {
 
     @Override
     public boolean manage(String eventId, OutboxProducer producer, String action) {
-        return switch (action.toLowerCase(Locale.ROOT)) {
+        boolean changed = switch (action.toLowerCase(Locale.ROOT)) {
             case "pause" -> repository.pause(eventId, producer) == 1;
             case "resume", "retry" ->
                 repository.resume(eventId, producer, LocalDateTime.now()) == 1;
             case "discard" -> repository.discard(eventId, producer) == 1;
             default -> throw new IllegalArgumentException("Unsupported outbox action: " + action);
         };
+        if (changed) {
+            signalAfterCommit(producer);
+        }
+        return changed;
     }
 
     private static String truncate(String error) {

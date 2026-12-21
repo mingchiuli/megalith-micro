@@ -46,7 +46,10 @@ describe('admin list views', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mocks.GET.mockImplementation((url: string) => {
-      if (url.startsWith('/sys/user/page/') || url.startsWith('/sys/blog/blogs')) {
+      if (url.startsWith('/sys/user/page/')) return Promise.resolve({ users: emptyPage, roles: [] })
+      if (url.startsWith('/sys/authority/list'))
+        return Promise.resolve({ authorities: [], services: [] })
+      if (url.startsWith('/sys/blog/blogs')) {
         return Promise.resolve(emptyPage)
       }
       return Promise.resolve([])
@@ -56,14 +59,28 @@ describe('admin list views', () => {
   afterEach(() => vi.clearAllMocks())
 
   it.each([
-    ['users', UsersView, '/sys/user/page/1?size=5'],
-    ['authorities', AuthorityView, '/sys/authority/list'],
+    [UsersView, emptyPage, '/sys/role/valid/all'],
+    [AuthorityView, [], '/sys/service/list']
+  ] as const)(
+    'loads the separate directory for a legacy response (%s)',
+    async (view, legacy, directory) => {
+      mocks.GET.mockResolvedValueOnce(legacy)
+      const wrapper = await mountView(view)
+      expect(mocks.GET).toHaveBeenCalledTimes(2)
+      expect(mocks.GET).toHaveBeenLastCalledWith(directory)
+      wrapper.unmount()
+    }
+  )
+
+  it.each([
+    ['users', UsersView, '/sys/user/page/1?size=5&bootstrap=true'],
+    ['authorities', AuthorityView, '/sys/authority/list?bootstrap=true'],
     ['services', ServicesView, '/sys/service/list'],
     ['menus', MenusView, '/sys/menu/list'],
-    ['blogs', BlogsView, '/sys/blog/blogs?currentPage=1&size=5']
+    ['blogs', BlogsView, '/sys/blog/blogs?currentPage=1&size=5&compact=true']
   ])('loads the %s list through its dedicated endpoint', async (_, view, endpoint) => {
     const wrapper = await mountView(view)
-    expect(mocks.GET).toHaveBeenCalledWith(endpoint)
+    expect(mocks.GET).toHaveBeenCalledExactlyOnceWith(endpoint)
     wrapper.unmount()
   })
 })

@@ -16,19 +16,16 @@ public class BlogAccessPolicy {
 
     public boolean canCollaborate(
         Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
-        if (!isAuthenticated(userId)) {
-            return false;
-        }
-        return isOpenForCollaboration(blog) || canEdit(blog, userId, dataPermissions);
+        return canCollaborate(blog.userId(), blog.status(), userId, dataPermissions);
+    }
+
+    boolean canCollaborate(Long owner, Integer status, Long userId, List<DataPermissionEnum> dataPermissions) {
+        return isAuthenticated(userId) && (Objects.equals(BlogStatusEnum.NORMAL.getCode(), status)
+            || Objects.equals(BlogStatusEnum.DRAFT.getCode(), status) || canEdit(owner, userId, dataPermissions));
     }
 
     public boolean canEdit(Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
         return canEdit(blog.userId(), userId, dataPermissions);
-    }
-
-    public boolean canEdit(
-        BlogIdentity identity, Long userId, List<DataPermissionEnum> dataPermissions) {
-        return canEdit(identity.userId(), userId, dataPermissions);
     }
 
     public boolean canDelete(Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
@@ -42,13 +39,6 @@ public class BlogAccessPolicy {
         boolean manage = canEdit(blog, userId, dataPermissions);
         return new BlogPermissions(
             canCollaborate(blog, userId, dataPermissions), manage, manage, manage);
-    }
-
-    public void requireCollaboration(
-        Blog blog, Long userId, List<DataPermissionEnum> dataPermissions) {
-        if (!canCollaborate(blog, userId, dataPermissions)) {
-            throw new MissException(EDIT_NO_AUTH.getMsg());
-        }
     }
 
     public void requireOwnerOrEditor(Long owner, Long userId, List<DataPermissionEnum> dataPermissions) {
@@ -66,11 +56,6 @@ public class BlogAccessPolicy {
         if (!isAuthenticated(userId)) {
             throw new MissException(EDIT_NO_AUTH.getMsg());
         }
-    }
-
-    private boolean isOpenForCollaboration(Blog blog) {
-        return Objects.equals(BlogStatusEnum.NORMAL.getCode(), blog.status())
-            || Objects.equals(BlogStatusEnum.DRAFT.getCode(), blog.status());
     }
 
     private boolean isAuthenticated(Long userId) {

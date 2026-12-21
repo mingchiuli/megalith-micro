@@ -8,6 +8,7 @@ vi.mock('@/http/http', () => ({
   useHttp: () => ({ GET: mocks.GET })
 }))
 
+import { blogsStore } from '@/stores'
 import SearchItem from '@/components/SearchItem.vue'
 import type { SearchPage, BlogDesc } from '@/type/entity'
 
@@ -121,7 +122,22 @@ describe('SearchItem.vue', () => {
     wrapper.unmount()
   })
 
-  it('debounces suggestions, ignores superseded responses and opens the keyboard selection once', async () => {
+  it('requests only the last term after a full quiet interval', async () => {
+    mocks.GET.mockResolvedValueOnce(buildPage([article]))
+    const { wrapper, field } = await open()
+    await field.setValue('vu')
+    await vi.advanceTimersByTimeAsync(250)
+    await field.setValue('  vue  ')
+    await vi.advanceTimersByTimeAsync(299)
+    expect(mocks.GET).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mocks.GET).toHaveBeenCalledOnce()
+    const url = new URL(mocks.GET.mock.calls[0]![0], 'https://search.test')
+    expect(url.searchParams.get('keywords')).toBe('vue')
+    wrapper.unmount()
+  })
+
+  it('ignores superseded responses and opens the keyboard selection once', async () => {
     let finish!: (page: SearchPage<BlogDesc>) => void
     mocks.GET.mockImplementationOnce(
       () =>
@@ -149,6 +165,23 @@ describe('SearchItem.vue', () => {
     expect(wrapper.emitted('select')).toEqual([[expect.objectContaining({ id: 9 })]])
     expect(mocks.GET).toHaveBeenCalledTimes(2)
     wrapper.unmount()
+  })
+
+  it('hands the matching in-flight full page to the feed exactly once on submit', async () => {
+    const page = Promise.withResolvers<SearchPage<BlogDesc>>()
+    mocks.GET.mockReturnValueOnce(page.promise)
+    const { wrapper, field, form } = await open()
+    await field.setValue('vue')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.GET.mock.calls[0]![0]).toContain('allInfo=true')
+    await form.trigger('submit')
+    wrapper.unmount()
+    const feed = blogsStore()
+    const submitted = feed.takeSearch('vue')!
+    expect(submitted.controller.signal.aborted).toBe(false)
+    expect(feed.takeSearch('vue')).toBeUndefined()
+    page.resolve(buildPage([article]))
+    expect((await submitted.result).content).toEqual([article])
   })
 
   it('opens a clicked suggestion without a second search', async () => {

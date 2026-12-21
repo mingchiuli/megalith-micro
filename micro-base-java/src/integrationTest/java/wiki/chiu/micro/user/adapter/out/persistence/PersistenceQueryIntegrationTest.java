@@ -115,7 +115,7 @@ class PersistenceQueryIntegrationTest {
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         outbox = context.getBean(OutboxEventRepository.class);
-        outboxStore = new OutboxStoreAdapter(outbox);
+        outboxStore = new OutboxStoreAdapter(outbox, ignored -> {});
         roles = context.getBean(RoleRepository.class);
         userRoles = context.getBean(UserRoleRepository.class);
         roleMenus = context.getBean(RoleMenuRepository.class);
@@ -197,6 +197,11 @@ class PersistenceQueryIntegrationTest {
         roleMenus.save(roleMenu(role, menu));
         dataPermissions.save(dataPermission(role));
         menuAuthorities.save(new MenuAuthorityEntity(null, menu, authority.getId(), NOW, NOW));
+        var directory = new JpaAuthorityReader(authorities, context.getBean(DataSource.class));
+        var listing = oneSelect(context, directory::listWithServices);
+        assertThat(listing.services()).extracting(item -> item.id()).contains(target);
+        assertThat(listing.authorities()).extracting(item -> item.id()).contains(authority.getId());
+        assertThat(listing.menuAuthorities()).isEmpty();
         var live = oneSelect(context, () -> sessions.authorization(user));
         assertThat(live.access()).isEqualTo(oneSelect(context, () -> access.findUserAccess(user)));
         var cached = oneSelect(context, access::findAllRoleAuthorizations);
@@ -233,6 +238,22 @@ class PersistenceQueryIntegrationTest {
         var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         tx.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
         return tx;
+    }
+
+    @Test
+    void outboxHintsOnlyFollowCommittedWrites() {
+        var hints = new java.util.ArrayList<OutboxProducer>();
+        var store = new OutboxStoreAdapter(outbox, hints::add);
+        transaction.executeWithoutResult(tx -> {
+            store.insert("hint-rollback", OutboxProducer.USER, "USER", "1", "update", "{}");
+            tx.setRollbackOnly();
+        });
+        transaction.executeWithoutResult(tx -> {
+            store.insert("hint-commit", OutboxProducer.BLOG, "BLOG", "2", "update", "{}");
+            assertThat(hints).isEmpty();
+        });
+        assertThat(hints).containsExactly(OutboxProducer.BLOG);
+        jdbc.update("DELETE FROM m_outbox_event WHERE event_id = 'hint-commit'");
     }
 
     @Test
@@ -674,7 +695,17 @@ class PersistenceQueryIntegrationTest {
         userRoles.save(userRole(ids.getFirst(), roleIds.getFirst()));
         userRoles.save(userRole(ids.getFirst(), roleIds.getLast()));
         dataPermissions.save(dataPermission(roleIds.getFirst()));
+        roles.save(role("page-disabled"));
+        var combined = oneSelect(context, () -> views.usersWithRoles(1, 2));
+        assertThat(combined.roles()).extracting(option -> option.code())
+            .contains("page-0", "page-1", "page-2", "page-3").doesNotContain("page-disabled");
+        assertThat(combined.roles()).filteredOn(option -> option.code().equals("page-1"))
+            .extracting(option -> option.name()).containsExactly("page-1");
+        var empty = oneSelect(context, () -> views.usersWithRoles(999, 2));
+        assertThat(empty.users().content()).isEmpty();
+        assertThat(empty.roles()).containsExactlyInAnyOrderElementsOf(combined.roles());
         var firstUsers = oneSelect(context, () -> views.users(1, 2));
+        assertThat(combined.users()).isEqualTo(firstUsers);
         assertThat(firstUsers.content()).extracting(v -> v.user().id()).containsExactlyElementsOf(ids.subList(0, 2));
         assertThat(views.users(2, 2).content()).extracting(v -> v.user().id()).containsExactlyElementsOf(ids.subList(2, 4));
         assertThat(views.user(ids.getFirst()).orElseThrow().roles()).containsExactly("page-0", "page-3");

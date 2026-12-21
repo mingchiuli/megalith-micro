@@ -22,7 +22,20 @@ pub(crate) fn prepare_route_request(
     uri: &Uri,
 ) -> AuthRouteRequest {
     let ip_addr = get_ip_from_headers(headers).unwrap_or_else(|| UNKNOWN.to_string());
-    AuthRouteRequest::new(method, uri.path().to_string(), ip_addr)
+    let mut request = AuthRouteRequest::new(method, uri.path().to_string(), ip_addr);
+    // Forward typed options only, never the query string or a caller-selected permission.
+    request.bootstrap = uri
+        .query()
+        .is_some_and(|q| q.split('&').any(|part| part == "bootstrap=true"));
+    if request.bootstrap && method == Method::POST && uri.path().ends_with("/publish") {
+        request.revision_id = uri.query().and_then(|q| {
+            q.split('&')
+                .find_map(|pair| pair.strip_prefix("revisionId="))?
+                .parse()
+                .ok()
+        });
+    }
+    request
 }
 
 pub(crate) fn parse_url(
@@ -143,6 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_forwards_typed_options_only() {
+        let publish = "/sys/blog/7/publish?bootstrap=true&revisionId=11"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            prepare_route_request(&Method::POST, &HeaderMap::new(), &publish).revision_id,
+            Some(11)
+        );
+        for (query, expected) in [
+            ("id=1&bootstrap=true", true),
+            ("renew=true", false),
+            ("q=bootstrap=true", false),
+        ] {
+            let uri = format!("/sys/blog/edit/ticket?{query}").parse().unwrap();
+            let request = prepare_route_request(&Method::POST, &HeaderMap::new(), &uri);
+            assert_eq!(request.bootstrap, expected);
+            assert_eq!(request.route_mapping, "/sys/blog/edit/ticket");
+        }
+    }
+
+    #[test]
     fn refresh_forwards_only_refresh_cookie_and_trusted_principal() {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -169,6 +203,28 @@ mod tests {
         assert_eq!(
             json,
             r#"{"userId":42,"roles":["user"],"dataPermissions":[]}"#
+        );
+    }
+
+    #[test]
+    fn forwards_only_the_read_authorized_by_auth() {
+        let mut headers = HeaderMap::new();
+        headers.insert(PRINCIPAL_HEADER, HeaderValue::from_static("client-input"));
+        let mut authorized = route();
+        authorized.principal.included_read = Some("/sys/blog/edit/pull/echo".into());
+        let headers = prepare_headers(
+            &headers,
+            authorized.principal(),
+            "/sys/blog/edit/ticket",
+            Some(123),
+        )
+        .unwrap();
+        let bytes = URL_SAFE_NO_PAD
+            .decode(headers[PRINCIPAL_HEADER].as_bytes())
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<AuthPrincipal>(&bytes).unwrap(),
+            authorized.principal
         );
     }
 

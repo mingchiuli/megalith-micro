@@ -33,7 +33,9 @@ pub(crate) trait SearchState: Send + Sync {
         size: usize,
         ttl: Duration,
     ) -> Result<Option<Vec<Value>>>;
-    async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>>;
+    // Current ranking and remaining lifetime, or no lifetime if the next list is staged.
+    async fn ranking(&self, key: &str) -> Result<Option<(Uuid, Option<Duration>)>>;
+    async fn retain_ranking(&self, previous: &str, current: &str) -> Result<()>;
     async fn invalidate_public(&self, index: &str) -> Result<()>;
     async fn public_epoch(&self, index: &str) -> Result<Option<Uuid>>;
     async fn start_public_epoch(&self, index: &str) -> Result<Uuid>;

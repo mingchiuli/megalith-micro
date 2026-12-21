@@ -125,32 +125,16 @@ public class BlogEntity {
         return id;
     }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
     public Long getUserId() {
         return userId;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
     }
 
     public LocalDateTime getCreated() {
         return created;
     }
 
-    public void setCreated(LocalDateTime created) {
-        this.created = created;
-    }
-
     public Long getReadCount() {
         return readCount;
-    }
-
-    public void setReadCount(Long readCount) {
-        this.readCount = readCount;
     }
 
     public Long getPublishedRevisionId() {
@@ -171,10 +155,6 @@ public class BlogEntity {
 
     public LocalDateTime getOfflineAt() {
         return offlineAt;
-    }
-
-    public void setOfflineAt(LocalDateTime offlineAt) {
-        this.offlineAt = offlineAt;
     }
 
     public Integer getAccessMode() {

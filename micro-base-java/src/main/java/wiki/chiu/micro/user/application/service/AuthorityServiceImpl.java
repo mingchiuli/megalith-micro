@@ -38,6 +38,11 @@ public class AuthorityServiceImpl implements AuthorityService {
     }
 
     @Override
+    public AuthorityExport listWithServices() {
+        return authorityRepository.listWithServices();
+    }
+
+    @Override
     public List<Authority> findAll() {
         return authorityRepository.findAll();
     }

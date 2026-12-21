@@ -129,9 +129,36 @@ impl SearchState for Store {
         Ok(Some(rows))
     }
 
-    async fn snapshot_id(&self, key: &str) -> Result<Option<Uuid>> {
-        let raw: Option<String> = self.0.clone().get(key).await?;
-        Ok(raw.map(|id| id.parse()).transpose()?)
+    async fn ranking(&self, key: &str) -> Result<Option<(Uuid, Option<Duration>)>> {
+        let pointer: Option<(String, i64)> = Script::new(include_str!("redis/scripts/ranking.lua"))
+            .key(key)
+            .key(format!("{key}:next"))
+            .invoke_async(&mut self.0.clone())
+            .await?;
+        let Some((id, millis)) = pointer else {
+            return Ok(None);
+        };
+        Ok(Some((
+            id.parse()?,
+            u64::try_from(millis).ok().map(Duration::from_millis),
+        )))
+    }
+
+    async fn retain_ranking(&self, previous: &str, current: &str) -> Result<()> {
+        // COPY preserves the absolute expiry. Copy only the two pointers, never their lists.
+        redis::pipe()
+            .atomic()
+            .cmd("COPY")
+            .arg(previous)
+            .arg(current)
+            .ignore()
+            .cmd("COPY")
+            .arg(format!("{previous}:next"))
+            .arg(format!("{current}:next"))
+            .ignore()
+            .query_async::<()>(&mut self.0.clone())
+            .await?;
+        Ok(())
     }
 
     async fn invalidate_public(&self, index: &str) -> Result<()> {
@@ -140,7 +167,8 @@ impl SearchState for Store {
     }
 
     async fn public_epoch(&self, index: &str) -> Result<Option<Uuid>> {
-        self.snapshot_id(&Self::epoch_key(index)).await
+        let raw: Option<String> = self.0.clone().get(Self::epoch_key(index)).await?;
+        Ok(raw.map(|id| id.parse()).transpose()?)
     }
 
     async fn start_public_epoch(&self, index: &str) -> Result<Uuid> {
@@ -251,13 +279,16 @@ mod tests {
             .map(|id| json!({"id":id,"title":"x".repeat(256)}))
             .collect();
         let id = store.save_snapshot(&index, &key, &rows, ttl).await?;
-        assert_eq!(store.snapshot_id(&key).await?, Some(id));
+        assert_eq!(store.ranking(&key).await?.map(|(id, _)| id), Some(id));
         let page = store.snapshot_page(&index, id, 125, 5, ttl).await?.unwrap();
         assert_eq!(page, rows[125..131]);
         let last = store.snapshot_page(&index, id, 200, 5, ttl).await?.unwrap();
         assert_eq!(last, rows[200..]);
         assert!(store.save_snapshot(&index, &key, &[], ttl).await?.is_nil());
-        assert_eq!(store.snapshot_id(&key).await?, Some(Uuid::nil()));
+        assert_eq!(
+            store.ranking(&key).await?.map(|(id, _)| id),
+            Some(Uuid::nil())
+        );
         Ok(())
     }
 }

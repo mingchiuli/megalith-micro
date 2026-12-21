@@ -1,7 +1,6 @@
 package wiki.chiu.micro.blog.application.service;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -12,7 +11,6 @@ import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogFixtures;
 import wiki.chiu.micro.common.enums.BlogStatusEnum;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
-import wiki.chiu.micro.common.exception.MissException;
 
 class BlogAccessPolicyTest {
 
@@ -30,8 +28,8 @@ class BlogAccessPolicyTest {
         Blog hidden = blog(BlogStatusEnum.HIDE, 1L);
         Blog sensitive = blog(BlogStatusEnum.SENSITIVE_FILTER, 1L);
 
-        assertThrows(MissException.class, () -> policy.requireCollaboration(hidden, 2L, List.of()));
-        assertThrows(MissException.class, () -> policy.requireCollaboration(sensitive, 2L, List.of()));
+        assertFalse(policy.canCollaborate(hidden, 2L, List.of()));
+        assertFalse(policy.canCollaborate(sensitive, 2L, List.of()));
         assertTrue(policy.canCollaborate(hidden, 1L, List.of()));
         assertTrue(policy.canCollaborate(sensitive, 2L, List.of(DataPermissionEnum.BLOG_EDIT_ALL)));
     }

@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { buttonStore } from '@/stores'
 import { RoutesEnum, RoutesStatus, type Button, type Menu, type MenuNode } from '@/type/entity'
-import { cleanJsonResponse, debounce, diff, findMenuByPath } from '@/utils/common'
+import { cleanJsonResponse, diff, findMenuByPath } from '@/utils/common'
 import { render } from '@/utils/markdown'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 
@@ -36,33 +36,6 @@ const buttonNode = (overrides: Partial<Button> = {}): Button => ({
 describe('frontend utilities', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.clearAllMocks()
-  })
-
-  describe('debounce', () => {
-    it('在间隔内多次调用只触发最后一次', () => {
-      vi.useFakeTimers()
-      const spy = vi.fn()
-      const debounced = debounce(spy, 200)
-      debounced()
-      debounced()
-      debounced()
-      expect(spy).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(200)
-      expect(spy).toHaveBeenCalledTimes(1)
-      vi.useRealTimers()
-    })
-
-    it('保留最后一次调用的参数', () => {
-      vi.useFakeTimers()
-      const spy = vi.fn()
-      const debounced = debounce(spy as (...args: unknown[]) => unknown, 50)
-      debounced('a')
-      debounced('b')
-      vi.advanceTimersByTime(50)
-      expect(spy).toHaveBeenCalledWith('b')
-      vi.useRealTimers()
-    })
   })
 
   describe('render', () => {

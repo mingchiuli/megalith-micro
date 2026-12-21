@@ -13,6 +13,8 @@ public interface AuthorityService {
 
     List<Authority> findAll();
 
+    AuthorityExport listWithServices();
+
     Authority findById(Long id);
 
     void saveOrUpdate(AuthorityDraft req);

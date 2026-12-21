@@ -31,6 +31,32 @@ const adminMenu = {
       url: '/sys/users',
       component: 'sys/UsersView',
       children: []
+    },
+    {
+      id: 3,
+      title: '编辑',
+      name: 'system-edit',
+      icon: '',
+      orderNum: 1,
+      parentId: 1,
+      status: 0,
+      type: 1,
+      url: '/sys/edit',
+      component: 'sys/EditView',
+      children: []
+    },
+    {
+      id: 4,
+      title: '权限',
+      name: 'system-authorities',
+      icon: '',
+      orderNum: 2,
+      parentId: 1,
+      status: 0,
+      type: 1,
+      url: '/sys/authorities',
+      component: 'sys/AuthorityView',
+      children: []
     }
   ]
 }
@@ -43,6 +69,7 @@ const unstyledElementPlusClasses = new Set([
   'tab-pane',
   'scrollbar__view',
   'select__icon',
+  'tooltip', // el-tooltip.css is empty; only table cells use a scoped rule in el-table.css.
   'tooltip__trigger',
   'calendar__button-group'
 ])
@@ -108,6 +135,8 @@ const assertFirstPaintStyles = async (base: string, route: string, html: string)
   }
 }
 
+const sessionReads: string[] = []
+const adminReads: string[] = []
 const gateway = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -153,11 +182,26 @@ const gateway = Bun.serve({
         }
       })
     }
+    if (['/auth/menu/nav', '/token/userinfo'].includes(url.pathname))
+      sessionReads.push(url.pathname)
     if (url.pathname === '/auth/menu/nav') {
       return Response.json({ msg: 'OK', data: adminMenu })
     }
     if (url.pathname === '/token/userinfo') {
       return Response.json({ msg: 'OK', data: { nickname: 'SSR', avatar: '', id: 1 } })
+    }
+    if (url.pathname.startsWith('/sys/')) adminReads.push(url.pathname + url.search)
+    if (url.pathname === '/sys/user/page/1') {
+      return Response.json({
+        msg: 'OK',
+        data: {
+          users: { content: [], totalElements: 0, pageSize: 5, pageNumber: 1 },
+          roles: []
+        }
+      })
+    }
+    if (url.pathname === '/sys/authority/list') {
+      return Response.json({ msg: 'OK', data: { authorities: [], services: [] } })
     }
     if (url.pathname.startsWith('/sys/')) {
       return Response.json({
@@ -206,6 +250,15 @@ try {
   assert.equal(blog.status, 200)
   assert.match(await blog.text(), /<title>Standalone SSR blog<\/title>/)
 
+  sessionReads.length = 0
+  for (const path of ['/', '/blogs', '/blog/standalone-smoke']) {
+    const response = await fetch(baseUrl + path, {
+      headers: { Cookie: 'megalith_access_token=smoke' }
+    })
+    assert.equal(response.status, 200)
+    await response.text()
+  }
+  assert.deepEqual(sessionReads, [])
   const blogs = await fetch(`${baseUrl}/blogs`)
   assert.equal(blogs.status, 200)
   const blogsHtml = await blogs.text()
@@ -222,8 +275,11 @@ try {
     { path: '/login', status: 200 },
     { path: '/register/smoke-token', status: 200 },
     { path: '/production-ssr-smoke-not-found', status: 404 },
-    { path: '/sys/users', status: 200, cookie: 'megalith_access_token=smoke' }
+    { path: '/sys/users', status: 200, cookie: 'megalith_access_token=smoke' },
+    { path: '/sys/authorities', status: 200, cookie: 'megalith_access_token=smoke' },
+    { path: '/sys/edit?id=42', status: 200, cookie: 'megalith_access_token=smoke' }
   ]
+  adminReads.length = 0
   for (const route of routes) {
     const response = await fetch(`${baseUrl}${route.path}`, {
       headers: route.cookie ? { Cookie: route.cookie } : undefined
@@ -232,6 +288,10 @@ try {
     await assertFirstPaintStyles(baseUrl, route.path, await response.text())
   }
 
+  assert.deepEqual(
+    adminReads.filter((url) => !url.startsWith('/sys/user/register/')),
+    ['/sys/user/page/1?size=5&bootstrap=true', '/sys/authority/list?bootstrap=true']
+  )
   const notFound = await fetch(`${baseUrl}/production-ssr-smoke-not-found`)
   assert.equal(notFound.status, 404)
   assert.match(await notFound.text(), /404 NOT FOUND/)

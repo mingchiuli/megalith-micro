@@ -128,6 +128,30 @@ describe('collaborative editor connection notices', () => {
     expect(noticeTypes()).toEqual(['warning', 'success'])
     wrapper.unmount()
   })
+  it('connects with the bundled ticket without requesting a duplicate', async () => {
+    const takeInitialTicket = vi.fn(() => ({
+      ticket: 'initial',
+      roomId: 'blog:42:epoch',
+      collaborationEpoch: 'epoch',
+      expiresAt: Date.now() + 60_000
+    }))
+    const wrapper = mount(EditorItem, {
+      props: {
+        blogId: 42,
+        collaborationEpoch: 'epoch',
+        formStatus: 0,
+        manageAssets: false,
+        takeInitialTicket
+      },
+      global: { plugins: [createPinia()] }
+    })
+    await flushPromises()
+    expect(mocks.POST).not.toHaveBeenCalled()
+    expect(mocks.createCollaborationSession.mock.calls[0]![1]).toBe('initial')
+    expect(sessionStub.connect).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it('renews and reconnects before authorization expires without a warning', async () => {
     vi.useFakeTimers()
     const wrapper = await mountEditor()
@@ -136,6 +160,8 @@ describe('collaborative editor connection notices', () => {
     await vi.advanceTimersByTimeAsync(45_000)
     await flushPromises()
     expect(mocks.POST).toHaveBeenCalledTimes(2)
+    expect(mocks.POST.mock.calls[0]![0]).not.toContain('renew=')
+    expect(mocks.POST.mock.calls[1]![0]).toContain('renew=true')
     expect(sessionStub.restart).toHaveBeenCalledWith('ticket')
     expect(noticeTypes()).toEqual([])
     wrapper.unmount()

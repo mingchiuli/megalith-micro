@@ -27,6 +27,7 @@ pub fn principal(headers: &HeaderMap) -> Result<AuthPrincipal, WebError> {
             user_id: 0,
             roles: Vec::new(),
             data_permissions: Vec::new(),
+            included_read: None,
         });
     }
     let bytes = URL_SAFE_NO_PAD
@@ -36,7 +37,8 @@ pub fn principal(headers: &HeaderMap) -> Result<AuthPrincipal, WebError> {
     let p: AuthPrincipal = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     if p.user_id > i64::MAX as u64
         || p.roles.iter().any(|r| r.trim().is_empty())
-        || (p.user_id == 0 && (!p.roles.is_empty() || !p.data_permissions.is_empty()))
+        || (p.user_id == 0
+            && (!p.roles.is_empty() || !p.data_permissions.is_empty() || p.included_read.is_some()))
         || p.data_permissions.iter().any(|d| {
             ![
                 "BLOG_VIEW_ALL",

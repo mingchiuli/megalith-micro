@@ -33,6 +33,7 @@ export const useDraftAutosave = (
   const canSave = computed(
     () => enabled.value && !manual.value && !offline.value && !!form.id && !!form.collaborationEpoch
   )
+  let firstEditAt: number | undefined
   let pending: Promise<void> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
@@ -43,6 +44,7 @@ export const useDraftAutosave = (
   }
   const reset = () => {
     generation++
+    firstEditAt = undefined
     cancelTimer()
     pending = undefined
     saving.value = false
@@ -50,18 +52,26 @@ export const useDraftAutosave = (
     acknowledged.value = snapshot.value
   }
   const acknowledge = (sent: string) => {
+    if (sent === snapshot.value) firstEditAt = undefined
     acknowledged.value = sent
     failed.value = false
   }
   const schedule = () => {
     cancelTimer()
-    if (canSave.value && dirty.value && !pending && !failed.value) {
-      timer = globalThis.setTimeout(flush, 1200)
+    if (!dirty.value) {
+      firstEditAt = undefined
+      return
+    }
+    firstEditAt ??= Date.now()
+    if (canSave.value && !pending && !failed.value) {
+      const remaining = Math.max(0, firstEditAt + 20_000 - Date.now())
+      timer = globalThis.setTimeout(flush, Math.min(5000, remaining))
     }
   }
   const flush = () => {
     cancelTimer()
     if (!canSave.value || (!dirty.value && !failed.value) || pending) return
+    firstEditAt = undefined
     const sent = snapshot.value
     const owner = generation
     saving.value = true

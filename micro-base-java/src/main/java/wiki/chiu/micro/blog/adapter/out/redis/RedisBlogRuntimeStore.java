@@ -17,7 +17,10 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.core.types.Expiration;
@@ -33,6 +36,8 @@ import wiki.chiu.micro.blog.domain.Blog;
 @Component
 public class RedisBlogRuntimeStore implements BlogRuntimeStore {
 
+    private static final String CHANGED_COUNTS = "blog:changed-read-counts:v1";
+    private static final Logger log = LoggerFactory.getLogger(RedisBlogRuntimeStore.class);
     private final StringRedisTemplate redis;
     private final ResourceLoader resources;
     private final JsonMapper jsonMapper;
@@ -115,6 +120,21 @@ public class RedisBlogRuntimeStore implements BlogRuntimeStore {
     @Override
     public void removeDeletedBlog(Long userId, String receipt) {
         redis.opsForList().remove(QUERY_DELETED + userId, 1, receipt);
+    }
+
+    @Override
+    public void markReadCountsChanged(List<Long> blogIds) {
+        try {
+            redis.opsForSet().add(CHANGED_COUNTS, blogIds.stream().map(String::valueOf).toArray(String[]::new));
+        } catch (DataAccessException failure) {
+            // The increment already committed. Never retry a delta just because a hint failed.
+            log.warn("Read count hint unavailable; periodic reconciliation will repair the index", failure);
+        }
+    }
+
+    @Override
+    public List<Long> takeChangedReadCounts(int limit) {
+        return redis.opsForSet().pop(CHANGED_COUNTS, limit).stream().map(Long::valueOf).toList();
     }
 
     @Override

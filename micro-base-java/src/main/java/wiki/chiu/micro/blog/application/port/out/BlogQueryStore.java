@@ -12,6 +12,8 @@ import wiki.chiu.micro.common.model.BlogSnapshot;
 
 public interface BlogQueryStore {
 
+    Optional<String> previewBody(Long id, long adminRevision, boolean draft, Long userId, boolean allData);
+
     List<BlogReadCount> findReadCountsByIds(List<Long> ids);
 
     List<BlogReadCount> findReadCountsAfter(long afterId, int limit);

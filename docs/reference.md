@@ -53,26 +53,56 @@ and writes are separate. Add gateway authorization to the business operation unl
 | --- | --- | --- |
 | Ordinary authorization | 0 warm, up to 3 cold | One statement each for routes, user access and all role grants. Each cache still has its own eviction contract. |
 | Login | 1 | One live snapshot for credentials, active roles, profile, assigned menus and grants. Auth queues the last-login write locally. |
+| Public landing, list or detail session restoration | 0 | Forward cookies on the page request; no menu or profile lookup until private navigation. |
+| Public keyword submission | 0–1 | Reuse the exact full first page from the suggestion request for five seconds, including a pending request. Other terms and pages query independently. |
 | Navigation / profile | 0 warm or 1 cold / 1 | Auth selects the principal's roles from the shared navigation directory. Profile data stays fresh. |
-| Editor / collaboration ticket | 1 / 2 including ticket authorization | Ticket grants and editor state are fresh, separate projections. Initialize the room after the editor transaction. |
+| Open existing editor / renew collaboration ticket | 2 / 2 including ticket authorization | One live grant snapshot plus one editor or renewal projection. Renewals omit bodies and spans; a missing room adds one full editor read. |
 | Save, publish, change visibility | 1 per command before writing | Saving a version and publishing it are separate commits. A failed publish must leave the saved version available. |
 | Version preview or comparison / read token / asset ownership | 1 each | Load only the requested revisions, or just ownership and link. |
-| Version list | 3 | Check live edit permission, then indexed visibility and history generation, then search summaries. No draft hydration. |
+| Version list | 1 plain / 2 with keywords | A single MariaDB statement returns ownership, totals and summaries. Keyword search uses the live identity plus one article- and generation-filtered Meilisearch query. |
 | Public recommendations | 0 on a hit | A miss fetches batches of 256 cards. Missing epochs also require an index task check and possibly a wait. |
-| Admin article list | 1 on count hit | Batch-fetch missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
+| Admin article list | 1 on count hit | `compact=true` returns short previews. Batch-fetch missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
+| Admin body hover | 0–1 | Complete short bodies and already opened previews need no query. Otherwise read the selected draft or publication at the listed admin revision. |
+| Restore a version | 1 before writing | Reuse the preview or include the authorized version in the publish response. A legacy response can require a separate GET after success, never another publish. |
 | Article export | 2 per page | Request matching IDs only, then read authorized articles, versions and spans together, preserving search order. |
-| User and role pages, role permissions, menu selections and directory exports | 1 per endpoint | Page parents before expanding memberships. The user screen requests the independent valid-role list in parallel. |
+| User management / authority management | 1 each | Include enabled role choices or the service directory in the first statement. User pagination and authority refreshes request only their rows. |
+| Role pages, role permissions, menu selections and directory exports | 1 per endpoint | Page parents before expanding memberships. |
 
 `ReadBudget.oneSelect` checks MariaDB session counters in integration tests, including reads
 made through `JdbcClient` that Hibernate's statement inspector cannot see. When profiling a
 real page, also check repeated navigation, token renewal, SSR hydration and the write path.
+Base records `megalith.sql.read.duration` with a fixed `projection` tag for selected single-statement
+reads (including login, live grants, editor, article detail, admin preview, versions and pre-write
+snapshots). The count and duration cover calls through the reader, including JDBC result conversion
+and any connection acquisition inside that call, not just server execution time. They are not an
+all-SQL counter. Compare with Hikari pool metrics and `megalith.meili.request.duration` separately.
+SQL text, IDs, search terms and bodies are not metric labels.
+
+These budgets assume a restored dashboard session. A private full-page reload still loads the
+profile and navigation separately. Four existing endpoints accept `bootstrap=true`:
+
+| Primary request | Additional GET checked by Auth | Combined `data` |
+| --- | --- | --- |
+| `GET /sys/user/page/{currentPage}` | `/sys/role/valid/all` | `{users, roles}`; options contain only code and name |
+| `GET /sys/authority/list` | `/sys/service/list` | `{authorities, services}`; no menu assignments |
+| `POST /sys/blog/edit/ticket` | `/sys/blog/edit/pull/echo` | `{editor, collaboration}`; not used for renewals |
+| `POST /sys/blog/{id}/publish?bootstrap=true&revisionId={revision}` | `/sys/blog/{id}/versions/{revision}` | The committed version, only for the matching revision in the POST body |
+
+The gateway passes the opt-in flag and, for publication only, a typed revision ID alongside the ordinary route request. Auth checks
+both routes and their service destinations in the same authorization snapshot. The trusted
+principal's optional `includedRead` identifies the allowed GET. Base checks the exact grant and
+flag, and still enforces article edit permission separately from collaboration. Without a matching
+grant or during a rolling upgrade the original response shape remains valid: Vue requests the
+missing GET normally, never treating an omitted grant as authorization. No new route rows are needed.
+Deploy Base before enabling the combined path on Gateway and Auth, then deploy the frontend.
+Roll back the frontend first. Use the same service host and port for each pair of routes.
 
 For an interactive dashboard login, `POST /login` sets HttpOnly cookies and returns
 `data: {user, menu}` only when both corresponding GET routes are allowed. Auth uses the
 normal route directory and the account's live grants; no credentials, tokens or grants are
 in the JSON response. Vue installs the menu before resolving the redirect without another
 session request. Cookie-only responses, including during a rolling upgrade, and new page
-loads without in-memory state still use `/token/userinfo` and `/auth/menu/nav`. A rejected
+loads of private pages without in-memory state still use `/token/userinfo` and `/auth/menu/nav`. A rejected
 login is never refreshed or replayed. Later private navigations still refresh the menu.
 Deploy Gateway before the frontend. The one-request budget covers browser session
 initialization, not static assets, destination page data, database transaction
@@ -238,11 +268,22 @@ an outbox entry after RabbitMQ confirms publication and retries failed publicati
 backoff. Consumers use manual acknowledgements and confirmed retry publication; messages that
 exhaust their delayed retries are retained in dead-letter queues for investigation and recovery.
 
+A committed insert or administrative change signals the matching local publisher for the next
+scheduler tick (default 200 ms). Rollbacks do not signal. Empty scans back off from 400 ms to
+5 s; startup, pending work and lock misses do not wait for the idle interval. Notifications are
+hints only: the shared lock and durable rows handle crashes and rolling replicas. A missed hint
+can add a scan interval plus scheduling time. Compare `megalith.outbox.scans` and
+`megalith.outbox.scans.empty` by producer, separately from pending-count gauge queries.
+
 ### Search and caching
 
 Meilisearch serves public search and recommendations from `blog_search`. Administration
-lists use `blog_admin_search`, and version search uses `blog_revision_search`. Editing and version
-diff payloads are read from MariaDB so index lag cannot affect the editor. Content events carry
+lists use `blog_admin_search`, and keyword version search uses `blog_revision_search`.
+Base supplies the authorized owner, history generation and publication ID on the internal
+revision request, never from browser parameters. Older clients without this scope still incur
+an admin document lookup. Search records the count and latency of outbound requests in
+`megalith.meili.request.duration` by operation and HTTP status, without query text or IDs.
+Editing and version diff payloads are read from MariaDB so index lag cannot affect the editor. Content events carry
 self-contained administration snapshots and monotonic projection revisions so consumers can reject
 out-of-order updates without reading potentially stale index state. The search adapter initializes the three serving indexes at startup. Writers serialize revisions
 per article across replicas and wait for the Meilisearch task before acknowledging the event.
@@ -257,14 +298,39 @@ Search owns the public index and its Redis epoch. Under the public lock it retir
 **before** a document change, read-count update or index swap. A new epoch becomes visible only
 after the task succeeds or outstanding tasks drain. Startup retires the old epoch too. All
 writers must follow this protocol; stop old Search writers before switching and restart Search
-after any out-of-band index restore. Old cursors retain their original lists until expiry.
+after any out-of-band index restore. A count-only change copies the current ranking pointer
+with its original expiry (default two minutes), not the list. A content change or expired
+pointer restarts pagination rather than serving the retired list to an old cursor.
 Never retry an ambiguous swap automatically.
+
+A first-page hit in the last eighth of the ranking lifetime (15 s by default) can enqueue a
+refresh without delaying the response. One bounded worker per Search process uses a shared
+warmup lock, then checks the public epoch and active snapshot again under the publication lock.
+Redis promotes the staged pointer atomically only after the original deadline. Count changes
+carry both pointers forward without extending their lifetime. Content changes retire both.
+No idle scans or maintenance warmups run. A failed refresh leaves the original expiry intact;
+a cold miss still uses the ordinary locked build. Allow room in Redis for an additional list.
+
+The admin index stores 121 Unicode characters per draft/publication preview (the last character
+indicates overflow). Full bodies remain searchable. The browser opts in with `compact=true`;
+Base returns at most 120 characters and a `bodyRef` for long or unpopulated previews. Hover on
+such a row uses the same list grant and `previewId`, `adminRevision`, `draft` to read the body
+from MariaDB. Ownership or `BLOG_VIEW_ALL` and the revision must still match. Old documents
+show `…` until the next indexing event or a [maintenance rebuild](../scripts/README.md#search-maintenance);
+full hover remains available. Upgrade Base and Search before the frontend requests compact
+lists. Older clients still receive full bodies. No automatic rebuild or database migration runs.
 
 The first recommendation page for an epoch reads the published cards and applies the
 read-count and publication-age formula. `total` counts all article identities;
 `publishedTotal` counts only identities with a published revision. Public and administration rebuilds
 validate against those respective counts. Article visits update MariaDB counters;
-cumulative counts are synchronized to Meilisearch in batches through idempotent updates.
+concurrent increments for the same article on one Base replica queue behind an active write
+and share the following delta. Acknowledgements wait for the corresponding commit. Never
+retry an ambiguous increment. Redis `blog:changed-read-counts:v1` contains only changed IDs,
+not uncommitted deltas. Each ordinary statistics tick (default 60 s) claims up to one batch
+(default 500 IDs), then reads and sends cumulative values. Failures requeue IDs; crashes or
+lost Redis hints are repaired by a full reconciliation on the first tick and hourly per
+active scheduler, under the same distributed lock. Maintenance still suspends both paths.
 
 Ordinary and read-token requests call `GET /inner/blog/{blogId}/detail` once. Base reads the
 online revision, access mode, read count and author display fields in one MariaDB statement.
@@ -467,12 +533,24 @@ prepares the current identity,
 working draft, published revision, and next revision number before a short persistence transaction;
 conditional revision checks reject competing saves without querying inside the write transaction.
 
-Collaboration and draft storage run in the browser. Each new editor creates an independent server draft in the browser and records its ID in the URL.
+SSR renders only the editor shell. On mount, the browser opens the editor through the ticket
+endpoint. Base reads one `REPEATABLE_READ` editor snapshot, ends the transaction, then initializes
+the room with that same content and signs the lease. Neither ticket nor draft is serialized into
+SSR HTML. A ticket failure falls back to the authorized editor GET for local recovery; retries
+still use the ticket endpoint. Each new editor creates an independent server draft and records
+its ID in the URL.
 Rooms and local draft keys include an article's `collaborationEpoch`. Publishing (including restoring a
 historical publication), deleting a working draft, or recovering a deleted article starts a new epoch;
 ordinary draft saves and status changes keep it. The blog service initializes each room through the
 sync service before signing a ticket. Redis atomically installs one YRS seed, including empty documents;
-browsers never independently seed the same room.
+browsers never independently seed the same room. On `renew=true`, Base reads current ownership,
+visibility, render mode and epoch before checking `HEAD /inner/rooms/{roomId}/initialize` on
+Sync. Only an initialized room (204) skips loading the seed. A missing room or old Sync
+(404/405) uses the fully authorized initialization path. Upgrade Base and Sync before the
+frontend starts requesting renewals. Older callers keep the original paths.
+
+Browser autosave waits for 5 seconds of inactivity or 20 seconds of continuous changes while
+saving is enabled and online. Pending saves are serialized; manual saves still flush immediately.
 
 Collaboration tickets use authoritative user/role reads at the existing single route-authorization
 boundary. Their authorization expires within 60 seconds of that check, and the gateway terminates

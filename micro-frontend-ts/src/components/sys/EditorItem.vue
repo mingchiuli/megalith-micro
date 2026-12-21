@@ -90,7 +90,8 @@ const emit = defineEmits<{
   persistenceFailed: []
 }>()
 
-const { formStatus, manageAssets, blogId, collaborationEpoch } = defineProps<{
+const { formStatus, manageAssets, blogId, collaborationEpoch, takeInitialTicket } = defineProps<{
+  takeInitialTicket?: () => CollaborationTicket | undefined
   blogId: number
   collaborationEpoch: string
   formStatus: number
@@ -203,8 +204,17 @@ const pauseAuthorization = () => {
   emit('authorizationPaused')
 }
 
-const issueCollaborationTicket = () =>
-  POST<CollaborationTicket>(buildQueryUrl(API_ENDPOINTS.COLLABORATION.TICKET, { blogId }), {})
+const issueCollaborationTicket = async () => {
+  const initial = takeInitialTicket?.()
+  if (initial) return initial
+  return POST<CollaborationTicket>(
+    buildQueryUrl(API_ENDPOINTS.COLLABORATION.TICKET, {
+      blogId,
+      renew: activeTicket ? true : undefined
+    }),
+    {}
+  )
+}
 
 const acquireCollaborationTicket = (
   maxAge = COLLABORATION_TICKET_RECONNECT_MAX_AGE_MS

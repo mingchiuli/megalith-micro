@@ -14,6 +14,7 @@ import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.port.out.BlogSearchGateway;
 import wiki.chiu.micro.blog.application.port.out.BlogStatisticsGateway;
+import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.common.rpc.RemoteResult;
 
 @Component
@@ -35,7 +36,7 @@ public class SearchHttpServiceWrapper implements BlogSearchGateway, BlogStatisti
 
     @Override
     public Page<BlogVersionSummary> searchVersions(
-        Long blogId,
+        BlogIdentity article,
         int page,
         int pageSize,
         String keywords,
@@ -46,7 +47,7 @@ public class SearchHttpServiceWrapper implements BlogSearchGateway, BlogStatisti
                 () ->
                     searchHttpService.searchRevisions(
                         SearchRpcConvertor.toRevisionSearchReq(
-                            blogId, page, pageSize, keywords, userId, allData)));
+                            article, page, pageSize, keywords, userId, allData)));
         return SearchRpcConvertor.toVersionPage(result);
     }
 

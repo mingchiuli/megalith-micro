@@ -234,6 +234,17 @@ pub fn admin_document(change: &AdminChange, current: &Value) -> Result<Value> {
             doc[draft_name] = draft[field].clone();
         }
     }
+    // Meilisearch crops by words, so a single long URL or code token can still be megabytes.
+    // One extra scalar distinguishes a complete short body from a truncated preview.
+    for (body, preview) in [
+        ("publishedContent", "publishedPreview"),
+        ("draftContent", "draftPreview"),
+    ] {
+        if let Some(text) = doc[body].as_str() {
+            let prefix: String = text.chars().take(121).collect();
+            doc[preview] = prefix.into();
+        }
+    }
     doc["hasDraft"] = change.draft.is_some().into();
     doc["draftNewer"] = false.into();
     if let Some(draft) = &change.draft {
@@ -291,7 +302,7 @@ pub fn rank_recommendations(rows: Vec<Value>, now: i64) -> Result<Vec<Value>> {
     Ok(ranked.into_iter().map(|(_, _, row)| row).collect())
 }
 
-pub fn admin_read(doc: &Value, draft: bool) -> Value {
+pub fn admin_read(doc: &Value, draft: bool, compact: bool) -> Value {
     let mut result = select(
         doc,
         &[
@@ -315,7 +326,7 @@ pub fn admin_read(doc: &Value, draft: bool) -> Value {
     for (to, suffix) in [
         ("title", "Title"),
         ("description", "Description"),
-        ("content", "Content"),
+        ("content", if compact { "Preview" } else { "Content" }),
         ("link", "Link"),
     ] {
         let key = format!("{}{suffix}", if draft { "draft" } else { "published" });
@@ -470,8 +481,8 @@ mod tests {
         assert_eq!(doc["ownerKey"], "u7");
         assert_eq!(doc["createdMillis"], 0);
         assert_eq!(doc["draftNewer"], true);
-        assert_eq!(admin_read(&doc, false)["content"], "published");
-        assert_eq!(admin_read(&doc, true)["title"], "work");
+        assert_eq!(admin_read(&doc, false, false)["content"], "published");
+        assert_eq!(admin_read(&doc, true, false)["title"], "work");
     }
 
     #[test]

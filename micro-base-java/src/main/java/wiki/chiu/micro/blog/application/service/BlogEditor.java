@@ -6,6 +6,7 @@ import java.util.List;
 
 import wiki.chiu.micro.blog.application.model.BlogEdit;
 import wiki.chiu.micro.blog.application.model.BlogEditorState;
+import wiki.chiu.micro.blog.application.model.CollaborationAccess;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
@@ -25,7 +26,15 @@ public final class BlogEditor {
         this.accessPolicy = accessPolicy;
     }
 
-    public BlogEdit loadEdit(Long id, Long userId, List<DataPermissionEnum> dataPermissions, boolean collaboration) {
+    public CollaborationAccess renewal(Long id, Long userId, List<DataPermissionEnum> permissions) {
+        var access = authoring.findCollaborationAccess(id).orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        if (!accessPolicy.canCollaborate(access.owner(), access.status(), userId, permissions)) {
+            throw new MissException(ExceptionMessage.EDIT_NO_AUTH.getMsg());
+        }
+        return access;
+    }
+
+    public BlogEdit loadEdit(Long id, Long userId, List<DataPermissionEnum> dataPermissions, boolean collaborationOnly) {
         if (id == null) {
             Blog blank = Blog.blankFor(userId);
             return BlogModelConvertor.edit(blank, null, null, null, List.of(), accessPolicy.permissions(
@@ -38,12 +47,9 @@ public final class BlogEditor {
         BlogWorkingDraft draft = state.draft();
         Blog permissionBlog =
             published == null ? BlogModelConvertor.draftBlog(identity, draft) : published;
-        if (!(collaboration ? accessPolicy.canCollaborate(permissionBlog, userId, dataPermissions)
-            : accessPolicy.canEdit(permissionBlog, userId, dataPermissions))) {
+        var permissions = accessPolicy.permissions(permissionBlog, userId, dataPermissions);
+        if (!permissions.collaborate() || (!collaborationOnly && !permissions.commit())) {
             throw new MissException(ExceptionMessage.EDIT_NO_AUTH.getMsg());
-        }
-        if (published != null) {
-            accessPolicy.requireCollaboration(published, userId, dataPermissions);
         }
         boolean draftNewer = draft != null && draft.newerThan(identity);
         if (draftNewer) {
@@ -53,19 +59,18 @@ public final class BlogEditor {
                 identity,
                 null,
                 draft.sensitiveContent(),
-                accessPolicy.permissions(permissionBlog, userId, dataPermissions));
+                permissions);
         }
-        Blog selected = published == null ? BlogModelConvertor.draftBlog(identity, draft) : published;
         List<BlogSensitiveSpan> spans =
             draft != null && published == null
                 ? draft.sensitiveContent()
                 : published == null ? List.of() : published.sensitiveContent();
         return BlogModelConvertor.edit(
-            selected,
+            permissionBlog,
             draft,
             identity,
             published == null ? null : identity.publishedRevisionId(),
             spans,
-            accessPolicy.permissions(permissionBlog, userId, dataPermissions));
+            permissions);
     }
 }

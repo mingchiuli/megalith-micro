@@ -60,8 +60,8 @@ public class BlogApplicationConfig {
     }
 
     @Bean
-    BlogQueryService blogQueryService(BlogWriter writer, BlogDetailReader details) {
-        return new BlogQueryServiceImpl(writer, details);
+    BlogQueryService blogQueryService(BlogWriter writer, BlogDetailReader details, BlogRuntimeStore runtime) {
+        return new BlogQueryServiceImpl(writer, details, runtime);
     }
 
     @Bean
@@ -98,8 +98,8 @@ public class BlogApplicationConfig {
 
     @Bean
     BlogStatisticsSync blogStatisticsSync(
-        BlogQueryStore blogs, BlogStatisticsGateway statistics) {
-        return new BlogStatisticsSyncService(blogs, statistics);
+        BlogQueryStore blogs, BlogStatisticsGateway statistics, BlogRuntimeStore runtime) {
+        return new BlogStatisticsSyncService(blogs, statistics, runtime);
     }
 
     @Bean

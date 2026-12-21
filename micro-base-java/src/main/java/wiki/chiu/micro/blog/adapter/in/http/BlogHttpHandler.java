@@ -1,6 +1,7 @@
 package wiki.chiu.micro.blog.adapter.in.http;
 
 import static wiki.chiu.micro.common.auth.web.AuthWeb.authPrincipal;
+import static wiki.chiu.micro.common.auth.web.AuthWeb.includes;
 import static wiki.chiu.micro.common.web.FunctionalWeb.*;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ import wiki.chiu.micro.blog.application.port.in.BlogAssetService;
 import wiki.chiu.micro.blog.application.port.in.BlogCollaborationService;
 import wiki.chiu.micro.blog.application.port.in.BlogExportService;
 import wiki.chiu.micro.blog.application.port.in.BlogService;
+import wiki.chiu.micro.common.enums.BlogStatusEnum;
 import wiki.chiu.micro.common.exception.ValidationException;
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.common.security.AuthPrincipal;
@@ -132,15 +134,13 @@ public class BlogHttpHandler {
             v.range(body.accessMode(), 0, 1, "accessMode");
         }
         AuthPrincipal authInfo = authPrincipal(request);
-        return ok(
-            Result.success(
-                () ->
-                    blogService.publish(
-                        blogId,
-                        body.revisionId(),
-                        body.accessMode(),
-                        authInfo.userId(),
-                        authInfo.dataPermissions())));
+        var published = blogService.publish(
+            blogId, body.revisionId(), body.accessMode(), authInfo.userId(), authInfo.dataPermissions());
+        // Match the authorized GET against the committed command, not the query hint.
+        if (includes(request, authInfo, "/sys/blog/" + blogId + "/versions/" + body.revisionId())) {
+            return ok(Result.success(BlogViewConvertor.toVo(published)));
+        }
+        return ok(Result.success());
     }
 
     public ServerResponse offline(ServerRequest request) {
@@ -225,16 +225,17 @@ public class BlogHttpHandler {
     }
 
     public ServerResponse getAllBlogs(ServerRequest request) {
-        BlogQueryReq query = BlogRequestConvertor.toBlogQueryReq(request);
         AuthPrincipal authInfo = authPrincipal(request);
-        return ok(
-            Result.success(
-                () ->
-                    BlogViewConvertor.toVo(
-                        blogService.findAllBlogs(
-                            BlogRequestConvertor.toQuery(query),
-                            authInfo.userId(),
-                            authInfo.dataPermissions()))));
+        if (request.param("previewId").isPresent()) {
+            Long id = v.positive(requiredParam(request, "previewId", Long::valueOf), "previewId");
+            Long revision = v.range(requiredParam(request, "adminRevision", Long::valueOf), 0, Long.MAX_VALUE, "adminRevision");
+            boolean draft = request.param("draft").map(Boolean::parseBoolean).orElse(false);
+            return ok(Result.success(blogService.previewBody(id, revision, draft, authInfo.userId(), authInfo.dataPermissions())));
+        }
+        var query = BlogRequestConvertor.toQuery(request);
+        var page = blogService.findAllBlogs(query, authInfo.userId(), authInfo.dataPermissions());
+        return ok(Result.success(BlogViewConvertor.toVo(
+            page, query.compact(), BlogStatusEnum.DRAFT.getCode().equals(query.status()))));
     }
 
     public ServerResponse getDeletedBlogs(ServerRequest request) {
@@ -296,12 +297,17 @@ public class BlogHttpHandler {
         long expiresAt = Long.parseLong(requiredHeader(request,
             InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT));
         AuthPrincipal authInfo = authPrincipal(request);
+        boolean renewal = request.param("renew").map(Boolean::parseBoolean).orElse(false);
+        if (!renewal && includes(request, authInfo, "/sys/blog/edit/pull/echo")) {
+            var opened = collaborationService.openEditor(blogId, authInfo.userId(), authInfo.dataPermissions(), expiresAt);
+            return ok(Result.success(BlogViewConvertor.toVo(opened)));
+        }
         return ok(Result.success(() -> collaborationService.issueWebSocketTicket(
-            blogId, authInfo.userId(), authInfo.dataPermissions(), expiresAt)));
+            blogId, authInfo.userId(), authInfo.dataPermissions(), expiresAt, renewal)));
     }
 
     public ServerResponse download(ServerRequest request) {
-        BlogDownloadReq downloadReq = BlogRequestConvertor.toBlogDownloadReq(request);
+        var query = BlogRequestConvertor.toDownloadQuery(request);
         AuthPrincipal authInfo = authPrincipal(request);
         return ServerResponse.ok()
             .contentType(MediaType.APPLICATION_OCTET_STREAM)
@@ -309,10 +315,7 @@ public class BlogHttpHandler {
             .build(
                 (_, response) -> {
                     try (Stream<BlogExportPage> pages =
-                        exportService.pages(
-                            BlogRequestConvertor.toDownloadQuery(downloadReq),
-                            authInfo.userId(),
-                            authInfo.dataPermissions())) {
+                        exportService.pages(query, authInfo.userId(), authInfo.dataPermissions())) {
                         OutputStreamWriter writer =
                             new OutputStreamWriter(
                                 response.getOutputStream(), StandardCharsets.UTF_8);

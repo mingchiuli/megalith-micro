@@ -5,7 +5,11 @@ import java.util.List;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 
 public record AuthPrincipal(
-    Long userId, List<String> roles, List<DataPermissionEnum> dataPermissions) {
+    Long userId, List<String> roles, List<DataPermissionEnum> dataPermissions, String includedRead) {
+
+    public AuthPrincipal(Long userId, List<String> roles, List<DataPermissionEnum> dataPermissions) {
+        this(userId, roles, dataPermissions, null);
+    }
 
     public AuthPrincipal {
         dataPermissions = dataPermissions == null ? List.of() : List.copyOf(dataPermissions);

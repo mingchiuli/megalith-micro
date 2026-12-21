@@ -18,6 +18,7 @@ pub(crate) struct Search<I, S, Q> {
     pub store: S,
     pub source: Arc<dyn SnapshotSource>,
     pub broker: Q,
+    pub warm_feed: tokio::sync::mpsc::Sender<(uuid::Uuid, uuid::Uuid)>,
 }
 impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     pub async fn ready(&self) -> bool {
@@ -106,8 +107,31 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         self.store
             .locked(format!("megalith:search:{admin}:{id}:lock"), false, async {
                 self.engine.drain(admin).await?;
-                self.engine.drain(rev).await?;
-                let old = self.engine.doc(admin, id, &[]).await?;
+                if event.operation == "DELETE"
+                    || event.revision.is_some()
+                    || event.published_revision.is_some()
+                {
+                    self.engine.drain(rev).await?;
+                }
+                // Draft fields are replaced from the event, not merged from the old document.
+                let old = self
+                    .engine
+                    .doc(
+                        admin,
+                        id,
+                        &[
+                            "historyGeneration",
+                            "adminRevision",
+                            "deleted",
+                            "publishedRevisionId",
+                            "renderMode",
+                            "publishedTitle",
+                            "publishedDescription",
+                            "publishedContent",
+                            "publishedLink",
+                        ],
+                    )
+                    .await?;
                 let generation = domain::history_generation(&event.blog)?;
                 let update =
                     domain::admin_update(&old, generation, number(&event.blog, "adminRevision")?)?;
@@ -183,9 +207,20 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                     }
                 }
                 if !updates.is_empty() {
+                    let previous = self.store.public_epoch(index).await?;
                     self.store.invalidate_public(index).await?;
                     self.engine.update_read_counts(index, updates).await?;
-                    self.store.start_public_epoch(index).await?;
+                    let current = self.store.start_public_epoch(index).await?;
+                    // Counts never change visibility. Keep the current ranking until its original
+                    // expiry, but let admin count lookups use the new epoch immediately.
+                    if let Some(previous) = previous {
+                        self.store
+                            .retain_ranking(
+                                &super::feed::cards_key(index, previous),
+                                &super::feed::cards_key(index, current),
+                            )
+                            .await?;
+                    }
                 }
                 Ok(())
             })

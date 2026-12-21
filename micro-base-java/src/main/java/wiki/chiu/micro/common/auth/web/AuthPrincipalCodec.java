@@ -67,6 +67,9 @@ public final class AuthPrincipalCodec {
         if (principal.userId() == 0L && !dataPermissions.isEmpty()) {
             throw new ValidationException("anonymous internal principal cannot have data permissions");
         }
-        return new AuthPrincipal(principal.userId(), List.copyOf(roles), List.copyOf(dataPermissions));
+        if (principal.userId() == 0L && principal.includedRead() != null) {
+            throw new ValidationException("anonymous internal principal cannot include another read");
+        }
+        return new AuthPrincipal(principal.userId(), List.copyOf(roles), dataPermissions, principal.includedRead());
     }
 }

@@ -27,6 +27,7 @@ import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
 import wiki.chiu.micro.common.model.BlogRevisionSnapshot;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
 import wiki.chiu.micro.common.model.BlogSnapshot;
+import wiki.chiu.micro.common.observability.SqlRead;
 
 @Component
 public class JpaBlogQueryAdapter implements BlogQueryStore {
@@ -51,6 +52,11 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
         this.drafts = drafts;
         this.draftSensitive = draftSensitive;
         this.revisionSensitive = revisionSensitive;
+    }
+
+    @Override
+    public Optional<String> previewBody(Long id, long adminRevision, boolean draft, Long userId, boolean allData) {
+        return SqlRead.ADMIN_PREVIEW.measure(() -> snapshots.previewBody(id, adminRevision, draft, userId, allData));
     }
 
     @Override

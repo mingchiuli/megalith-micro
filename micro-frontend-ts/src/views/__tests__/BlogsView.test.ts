@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BlogDesc, BlogRecommendation, RecommendationFeed, SearchPage } from '@/type/entity'
 import { Status } from '@/type/entity'
-import { ssrDataStore } from '@/stores'
+import { blogsStore, ssrDataStore } from '@/stores'
 
 const mocks = vi.hoisted(() => ({
   GET: vi.fn(),
@@ -288,6 +288,23 @@ describe('BlogsView feed', () => {
     await flushPromises()
     expect(cards(current).map((x) => x.text())).toEqual(['Blog 2'])
     current.unmount()
+  })
+
+  it('renders the submitted suggestion page without another request', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    mocks.routeQuery = { q: 'vue' }
+    blogsStore(pinia).submitSearch({
+      term: 'vue',
+      controller: new AbortController(),
+      result: Promise.resolve(searchPage([blog(7)])),
+      expires: Date.now() + 5000
+    })
+    const wrapper = mountBlogs(pinia)
+    await flushPromises()
+    expect(cards(wrapper).map((card) => card.text())).toEqual(['Blog 7'])
+    expect(mocks.GET).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('uses hydrated SSR data without requesting the first recommendation page again', async () => {

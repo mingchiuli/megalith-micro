@@ -6,7 +6,7 @@ import { Status, type BlogSys, type BlogVersion, type PageAdapter, ButtonAuth } 
 import { downloadSQLData } from '@/utils/download'
 import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissions'
 import { displayState } from '@/utils/position'
-import { API_ENDPOINTS, buildCommonUrls } from '@/config/apiConfig'
+import { API_ENDPOINTS, buildCommonUrls, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
 import { useLatestRequest, useUniversalData } from '@/composables'
 import BlogVersionPanel from '@/components/sys/BlogVersionPanel.vue'
@@ -108,6 +108,7 @@ const handleVersionRestored = (version: BlogVersion) => {
   row.title = version.title
   row.description = version.description
   row.content = version.content
+  row.bodyRef = undefined
   row.link = version.link
   row.hasDraft = false
   row.draftNewer = false
@@ -176,10 +177,16 @@ const fetchAdminBlogs = async () => {
     keywords: input.value,
     createStart: dateTimeScope.value?.[0],
     createEnd: dateTimeScope.value?.[1],
-    status: status.value
+    status: status.value,
+    compact: true
   })
   return GET<PageAdapter<BlogSys>>(url)
 }
+
+const previewUrl = (row: BlogSys) =>
+  row.bodyRef
+    ? buildQueryUrl(API_ENDPOINTS.BLOG_ADMIN.GET_BLOGS, { previewId: row.id, ...row.bodyRef })
+    : undefined
 
 const applyAdminBlogs = (data: PageAdapter<BlogSys>) => {
   content.value = data.content
@@ -309,7 +316,13 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
 
     <el-table-column :label="t('common.content')" align="center" min-width="200">
       <template #default="scope">
-        <BlogTextPreview :text="scope.row.content" :max-length="30" markdown />
+        <BlogTextPreview
+          :key="previewUrl(scope.row as BlogSys) ?? scope.row.id"
+          :text="scope.row.content ?? ''"
+          :max-length="30"
+          markdown
+          :body-url="previewUrl(scope.row as BlogSys)"
+        />
       </template>
     </el-table-column>
 

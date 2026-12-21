@@ -120,7 +120,7 @@ class BlogSearchReadbackTest {
                             0L,
                             date,
                             date,
-                            0, false, false))
+                            0, false, false, 8L))
                 .toList(),
             (long) ids.length,
             1,

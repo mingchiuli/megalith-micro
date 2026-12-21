@@ -23,7 +23,8 @@ const dialogVisible = ref(false)
 const loading = ref(true)
 const { runLatest } = useLatestRequest(loading)
 const delBtlStatus = ref(true)
-const roleList = ref<RoleSys[]>([])
+type RoleOption = Pick<RoleSys, 'code' | 'name'>
+const roleList = ref<RoleOption[]>([])
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
 const content = ref<UserSys[]>([])
@@ -144,15 +145,17 @@ const getRegisterLink = async (username: string) => {
   })
 }
 
-type UsersInitialData = { users: PageAdapter<UserSys>; roles: RoleSys[] }
+type UsersInitialData = { users: PageAdapter<UserSys>; roles: RoleOption[] }
 useUniversalData<UsersInitialData>(
   'admin:users',
   async () => {
-    const [users, roles] = await Promise.all([
-      fetchUsers(),
-      GET<RoleSys[]>(API_ENDPOINTS.ROLE_ADMIN.GET_VALID_ROLES)
-    ])
-    return { users, roles }
+    const url = buildCommonUrls.userQuery(pageNumber.value, {
+      size: pageSize.value,
+      bootstrap: true
+    })
+    const data = await GET<UsersInitialData | PageAdapter<UserSys>>(url)
+    if ('users' in data) return data
+    return { users: data, roles: await GET<RoleOption[]>(API_ENDPOINTS.ROLE_ADMIN.GET_VALID_ROLES) }
   },
   ({ users, roles }) => {
     applyUsers(users)
@@ -235,7 +238,7 @@ useUniversalData<UsersInitialData>(
 
     <el-table-column :label="t('auth.role')" min-width="200" align="center">
       <template #default="scope">
-        <el-tag size="small" v-for="item in scope.row.roles" v-bind:key="item.code" type="info">{{
+        <el-tag size="small" v-for="item in scope.row.roles" :key="item" type="info">{{
           getRoleName(item)
         }}</el-tag>
       </template>

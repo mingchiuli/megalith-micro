@@ -17,6 +17,7 @@ export interface BlogDesc {
 }
 
 export interface BlogSys {
+  bodyRef?: { adminRevision: number; draft: boolean }
   id: number
   title: string
   description: string

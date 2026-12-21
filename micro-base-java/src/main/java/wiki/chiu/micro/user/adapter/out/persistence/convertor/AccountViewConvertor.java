@@ -13,6 +13,7 @@ import java.util.TreeSet;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
+import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.domain.Role;
 import wiki.chiu.micro.user.domain.User;
@@ -21,8 +22,9 @@ public final class AccountViewConvertor {
     private AccountViewConvertor() {
     }
 
-    public static Page<UserView> users(ResultSet rows, int page, int size, boolean list) throws SQLException {
+    public static UserListing users(ResultSet rows, int page, int size, boolean list) throws SQLException {
         List<User> users = new ArrayList<>();
+        List<UserListing.RoleOption> options = new ArrayList<>();
         Map<Long, Set<String>> codes = new HashMap<>();
         Map<Long, LocalDateTime> updates = new HashMap<>();
         long total = 0;
@@ -31,6 +33,8 @@ public final class AccountViewConvertor {
             recordUpdate(rows, id, updates);
             switch (rows.getString("kind")) {
                 case "total" -> total = id;
+                case "option" -> options.add(new UserListing.RoleOption(
+                    rows.getString("role_code"), rows.getString("role_name")));
                 case "user" -> users.add(new User(id, rows.getString("username"), rows.getString("nickname"),
                     rows.getString("avatar"), rows.getString("email"), rows.getString("phone"), null,
                     rows.getObject("status", Integer.class), null, rows.getObject("created", LocalDateTime.class),
@@ -46,7 +50,7 @@ public final class AccountViewConvertor {
         }
         var views = users.stream().map(user -> new UserView(list ? user.withUpdated(updates.get(user.id())) : user,
             List.copyOf(codes.getOrDefault(user.id(), Set.of())))).toList();
-        return page(views, list ? total : views.size(), page, size);
+        return new UserListing(page(views, list ? total : views.size(), page, size), List.copyOf(options));
     }
 
     public static Page<RoleView> roles(ResultSet rows, int page, int size, boolean list) throws SQLException {

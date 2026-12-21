@@ -288,6 +288,17 @@ impl RedisSessionStore {
 impl RoomEventStore for RedisSessionStore {
     type Reader = RedisEventReader;
 
+    async fn room_initialized(&self, room_id: &str) -> StoreResult<bool> {
+        // Match the atomic seed guard, including rooms containing only an empty document.
+        let result = redis::cmd("EXISTS")
+            .arg(self.snapshot_key(room_id))
+            .arg(self.room_stream(room_id))
+            .query_async::<usize>(&mut self.connection.clone())
+            .await;
+        self.record_health(&result);
+        result.map(|count| count > 0).map_err(store_error)
+    }
+
     async fn initialize_room(&self, room_id: &str, update: &[u8]) -> StoreResult<()> {
         let mut connection = self.connection.clone();
         let result = Script::new(scripts::INITIALIZE_ROOM)
@@ -677,10 +688,12 @@ mod tests {
         two.unwrap();
         let seeded = first.load_room("seeded").await.unwrap();
         assert!(seeded.document.as_ref() == seed || seeded.document.as_ref() == other_seed);
+        assert!(!second.room_initialized("empty").await.unwrap());
         let empty = crate::domain::protocol::initial_document("");
         RoomEventStore::initialize_room(&first, "empty", &empty)
             .await
             .unwrap();
+        assert!(second.room_initialized("empty").await.unwrap());
         RoomEventStore::initialize_room(&second, "empty", &seed)
             .await
             .unwrap();

@@ -9,6 +9,10 @@ pub struct AuthRouteRequest {
     pub route_mapping: String,
     #[serde(default, deserialize_with = "crate::null_default")]
     pub ip_addr: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bootstrap: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_id: Option<i64>,
 }
 
 impl AuthRouteRequest {
@@ -17,6 +21,8 @@ impl AuthRouteRequest {
             method: method.to_string(),
             route_mapping,
             ip_addr,
+            bootstrap: false,
+            revision_id: None,
         }
     }
 }
@@ -28,6 +34,9 @@ pub struct AuthPrincipal {
     pub roles: Vec<String>,
     #[serde(default, deserialize_with = "crate::null_default")]
     pub data_permissions: Vec<String>,
+    /// Extra GET independently authorized for this request, never supplied by the browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub included_read: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, Debug)]

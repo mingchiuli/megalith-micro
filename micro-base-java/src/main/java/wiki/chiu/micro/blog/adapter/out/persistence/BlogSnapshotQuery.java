@@ -8,8 +8,10 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor.Snapshot;
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor;
+import wiki.chiu.micro.blog.application.model.CollaborationAccess;
+import wiki.chiu.micro.blog.application.model.VersionListing;
 
 /** One statement per projection. Never repeat a body per span or aggregate text into a size-limited string. */
 @Component
@@ -84,6 +86,53 @@ final class BlogSnapshotQuery {
         return jdbc.sql(AUTHORING + ROWS).param("id", id).param("revision", revision)
             .param("draft", draft).param("previous", previous).param("fallbackOnly", false)
             .query(BlogSnapshotConvertor::read).stream().findFirst();
+    }
+
+    Optional<String> previewBody(Long id, long adminRevision, boolean draft, Long userId, boolean allData) {
+        return jdbc.sql("""
+            SELECT CASE WHEN :draft THEN
+                (SELECT content FROM m_blog_draft WHERE blog_id = b.id)
+            ELSE
+                (SELECT content FROM m_blog_revision WHERE blog_id = b.id AND id = b.published_revision_id)
+            END AS content
+            FROM m_blog b WHERE b.id = :id AND COALESCE(b.admin_revision, 0) = :revision
+              AND (b.user_id = :user OR :allData)
+            """).param("id", id).param("revision", adminRevision).param("draft", draft)
+            .param("user", userId).param("allData", allData).query(String.class).optional();
+    }
+
+    Optional<CollaborationAccess> collaborationAccess(Long id) {
+        return jdbc.sql("""
+            SELECT b.user_id, b.collaboration_epoch, b.offline_at, b.access_mode,
+                   r.render_mode AS publication_mode, d.render_mode AS draft_mode
+            FROM m_blog b
+            LEFT JOIN m_blog_revision r ON r.blog_id = b.id AND r.id = b.published_revision_id
+            LEFT JOIN m_blog_draft d ON d.blog_id = b.id
+            WHERE b.id = :id
+            """).param("id", id).query((row, index) -> BlogSnapshotConvertor.collaborationAccess(row)).optional();
+    }
+
+    Optional<VersionListing> listVersions(Long id, Long userId, boolean allData, int page, int size) {
+        // Deletion removes revisions transactionally. Only the live article's history is present.
+        return jdbc.sql("""
+            WITH article AS (
+                SELECT id, user_id, published_revision_id FROM m_blog WHERE id = :id
+            ), visible AS (
+                SELECT id FROM article WHERE user_id = :user OR :allData
+            ), summaries AS (
+                SELECT id, version_no, origin, base_revision_id, title, first_published_at, created_by, created_at
+                FROM m_blog_revision WHERE blog_id IN (SELECT id FROM visible)
+                ORDER BY version_no DESC LIMIT :size OFFSET :offset
+            )
+            SELECT a.user_id, a.published_revision_id, s.*,
+                   (SELECT COUNT(*) FROM m_blog_revision WHERE blog_id IN (SELECT id FROM visible)) AS total
+            FROM article a LEFT JOIN summaries s ON TRUE ORDER BY s.version_no DESC
+            """)
+            .param("id", id).param("user", userId).param("allData", allData)
+            .param("size", size).param("offset", (long) (page - 1) * size)
+            .query(rows -> {
+                return BlogSnapshotConvertor.versions(rows, id, page, size);
+            });
     }
 
     List<Snapshot> export(List<Long> ids, Long owner, boolean allData) {

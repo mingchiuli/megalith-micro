@@ -13,8 +13,11 @@ import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.BlogExportRow;
 import wiki.chiu.micro.blog.application.model.BlogVersionState;
 import wiki.chiu.micro.blog.application.model.BlogWriteState;
+import wiki.chiu.micro.blog.application.model.CollaborationAccess;
+import wiki.chiu.micro.blog.application.model.VersionListing;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
+import wiki.chiu.micro.common.observability.SqlRead;
 
 @Component
 public class JpaBlogAuthoringReader implements BlogAuthoringReader {
@@ -30,12 +33,23 @@ public class JpaBlogAuthoringReader implements BlogAuthoringReader {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<BlogEditorState> findEditorState(Long blogId) {
-        return snapshots.article(blogId, null, true, false).map(row -> row.editorState());
+        return SqlRead.EDITOR.measure(() -> snapshots.article(blogId, null, true, false).map(row -> row.editorState()));
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<CollaborationAccess> findCollaborationAccess(Long blogId) {
+        return SqlRead.RENEWAL.measure(() -> snapshots.collaborationAccess(blogId));
     }
 
     @Override
     public Optional<BlogIdentity> findIdentity(Long blogId) {
         return blogs.findById(blogId).map(BlogPersistenceConvertor::toIdentity);
+    }
+
+    @Override
+    public Optional<VersionListing> listVersions(Long blogId, Long userId, boolean allData, int page, int size) {
+        return SqlRead.VERSIONS.measure(() -> snapshots.listVersions(blogId, userId, allData, page, size));
     }
 
     @Override
@@ -49,11 +63,11 @@ public class JpaBlogAuthoringReader implements BlogAuthoringReader {
 
     @Override
     public Optional<BlogVersionState> findVersionState(Long blogId, Long revisionId, boolean includePrevious) {
-        return snapshots.article(blogId, revisionId, false, includePrevious).map(row -> row.versionState());
+        return SqlRead.VERSION_DETAIL.measure(() -> snapshots.article(blogId, revisionId, false, includePrevious).map(row -> row.versionState()));
     }
 
     @Override
     public Optional<BlogWriteState> findWriteState(Long blogId, Long revisionToPublish) {
-        return snapshots.article(blogId, revisionToPublish, true, false).map(row -> row.writeState());
+        return SqlRead.WRITE_SNAPSHOT.measure(() -> snapshots.article(blogId, revisionToPublish, true, false).map(row -> row.writeState()));
     }
 }

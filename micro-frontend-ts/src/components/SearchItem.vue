@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { blogsStore, type FirstPageSearch } from '@/stores'
 import { useHttp } from '@/http/http'
 import type { BlogDesc, SearchPage } from '@/type/entity'
 import { Document, Loading, Search } from '@element-plus/icons-vue'
@@ -19,6 +20,8 @@ const query = ref('')
 const active = ref(-1)
 const pending = ref(false)
 const listId = useId()
+const feed = blogsStore()
+let firstPage: FirstPageSearch | undefined
 
 // Editing or dismissing the palette must not replace the feed behind it.
 watch(
@@ -41,20 +44,28 @@ watch([query, searchDialogVisible], ([value, visible], _, onCleanup) => {
   const timer = setTimeout(async () => {
     pending.value = true
     try {
-      const url = buildCommonUrls.searchQuery({ keywords: term, currentPage: 1, allInfo: false })
-      const page = await GET<SearchPage<BlogDesc>>(url, { signal: controller.signal })
-      if (controller.signal.aborted) return
+      const url = buildCommonUrls.searchQuery(term, 1)
+      const result = GET<SearchPage<BlogDesc>>(url, { signal: controller.signal })
+      firstPage = { term, result, controller, expires: Date.now() + 5000 }
+      const page = await result
+      if (firstPage?.controller !== controller) return
       suggestionList.value = page.content
       if (!page.content.length) hint.value = 'noSearchResults'
     } catch {
-      if (!controller.signal.aborted) hint.value = 'suggestionsUnavailable'
+      if (firstPage?.controller !== controller) return
+      hint.value = 'suggestionsUnavailable'
+      firstPage = undefined
+      pending.value = false
     } finally {
-      if (!controller.signal.aborted) pending.value = false
+      if (firstPage?.controller === controller) pending.value = false
     }
   }, 300)
   onCleanup(() => {
     clearTimeout(timer)
-    controller.abort()
+    if (firstPage?.controller === controller) {
+      firstPage = undefined
+      controller.abort()
+    }
   })
 })
 
@@ -87,6 +98,10 @@ const submit = () => {
   if (selected) return handleSelect(selected)
   const term = query.value.trim()
   if (!term) return
+  if (firstPage?.term === term && firstPage.expires > Date.now()) {
+    feed.submitSearch(firstPage)
+    firstPage = undefined
+  }
   searchDialogVisible.value = false
   emit('search', term)
 }

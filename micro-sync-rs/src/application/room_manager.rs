@@ -184,6 +184,10 @@ where
         self.store.register_connection(room_id, connection_id).await
     }
 
+    pub(crate) async fn room_initialized(&self, room_id: &str) -> StoreResult<bool> {
+        self.store.room_initialized(room_id).await
+    }
+
     pub(crate) async fn initialize_room(&self, room_id: &str, content: &str) -> StoreResult<()> {
         let update = crate::domain::protocol::initial_document(content);
         self.store.initialize_room(room_id, &update).await
@@ -441,6 +445,9 @@ mod tests {
     }
 
     impl RoomEventStore for FakeStore {
+        async fn room_initialized(&self, _room_id: &str) -> StoreResult<bool> {
+            Ok(false)
+        }
         async fn initialize_room(&self, _room_id: &str, _update: &[u8]) -> StoreResult<()> {
             Ok(())
         }

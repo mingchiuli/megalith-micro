@@ -35,7 +35,7 @@ const setup = () => {
 }
 const tick = async () => {
   await nextTick()
-  await vi.advanceTimersByTimeAsync(1300)
+  await vi.advanceTimersByTimeAsync(5000)
 }
 describe('draft autosave', () => {
   beforeEach(() => {
@@ -45,6 +45,17 @@ describe('draft autosave', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+  it('coalesces short pauses but flushes continuous typing after 20 seconds', async () => {
+    const { form, save, host } = setup()
+    for (let i = 0; i < 5; i++) {
+      form.content += 'typing'
+      await nextTick()
+      expect(save).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(4000)
+    }
+    expect(save).toHaveBeenCalledOnce()
+    host.unmount()
   })
   it('serializes edits and only acknowledges the snapshot actually sent', async () => {
     const { form, state, save, host } = setup()

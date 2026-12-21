@@ -7,6 +7,7 @@ import java.util.List;
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.UserDraft;
+import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.application.port.in.UserService;
 import wiki.chiu.micro.user.application.port.out.AccountViewReader;
@@ -31,6 +32,11 @@ public class UserServiceImpl implements UserService {
     @Override
     public void saveOrUpdate(UserDraft userDraft) {
         userDrafts.save(userDraft);
+    }
+
+    @Override
+    public UserListing listWithRoles(int page, int size) {
+        return views.usersWithRoles(page, size);
     }
 
     @Override

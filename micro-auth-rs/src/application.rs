@@ -73,6 +73,45 @@ fn can_bootstrap(routes: &[authorization::Authority], grants: &[String]) -> bool
         })
 }
 
+// A combined response must not grant access unavailable via the separate GET.
+fn included_read(
+    routes: &[authorization::Authority],
+    primary: &authorization::Authority,
+    method: &str,
+    path: &str,
+    revision_id: Option<i64>,
+    granted: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let version;
+    let read: &str = match (method, path) {
+        ("POST", publish) if publish.ends_with("/publish") => {
+            let blog_id = publish
+                .strip_prefix("/sys/blog/")?
+                .strip_suffix("/publish")?
+                .parse::<i64>()
+                .ok()?;
+            let revision_id = revision_id.filter(|id| *id > 0)?;
+            version = format!("/sys/blog/{blog_id}/versions/{revision_id}");
+            &version
+        }
+        ("POST", "/sys/blog/edit/ticket") => "/sys/blog/edit/pull/echo",
+        ("GET", "/sys/authority/list") => "/sys/service/list",
+        ("GET", page)
+            if page
+                .strip_prefix("/sys/user/page/")
+                .is_some_and(|n| n.parse::<u32>().is_ok()) =>
+        {
+            "/sys/role/valid/all"
+        }
+        _ => return None,
+    };
+    let extra = authorization::route(routes, "GET", read)?;
+    (extra.service_host == primary.service_host
+        && extra.service_port == primary.service_port
+        && extra.allows(granted))
+    .then(|| read.to_owned())
+}
+
 impl Auth {
     pub async fn login(&self, request: LoginRequest) -> Result<LoginResult> {
         let LoginRequest {
@@ -194,6 +233,7 @@ impl Auth {
             user_id: 0,
             roles: vec![],
             data_permissions: vec![],
+            included_read: None,
         };
         if let Some(access) = snapshot.access {
             if !access.exists || access.status != Some(0) {
@@ -229,14 +269,23 @@ impl Auth {
                     principal.data_permissions.push(permission.to_owned());
                 }
             }
-            if !query.route_mapping.starts_with("/rooms/")
-                && !route.allows(|code| {
-                    roles
-                        .iter()
-                        .any(|role| role.authority_codes.iter().any(|c| c == code))
-                })
-            {
+            let granted = |code: &str| {
+                roles
+                    .iter()
+                    .any(|role| role.authority_codes.iter().any(|c| c == code))
+            };
+            if !query.route_mapping.starts_with("/rooms/") && !route.allows(granted) {
                 return Err(WebError::denied());
+            }
+            if query.bootstrap {
+                principal.included_read = included_read(
+                    &snapshot.routes,
+                    route,
+                    &query.method,
+                    &query.route_mapping,
+                    query.revision_id,
+                    granted,
+                );
             }
         } else if route.r#type != Some(0) {
             return Err(WebError::token());
@@ -269,6 +318,40 @@ impl Auth {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn bundled_reads_require_a_matching_get_grant_on_the_same_service() {
+        for (method, path, extra) in [
+            ("POST", "/sys/blog/edit/ticket", "/sys/blog/edit/pull/echo"),
+            ("GET", "/sys/authority/list", "/sys/service/list"),
+            ("GET", "/sys/user/page/17", "/sys/role/valid/all"),
+            ("POST", "/sys/blog/7/publish", "/sys/blog/7/versions/11"),
+        ] {
+            let mut routes: Vec<authorization::Authority> = serde_json::from_value(json!([
+                {"methodType":method, "routePattern":path, "serviceHost":"base.test", "servicePort":80},
+                {"methodType":"GET", "routePattern":extra, "serviceHost":"base.test", "servicePort":80, "code":"read", "type":1}
+            ])).unwrap();
+            assert_eq!(
+                included_read(&routes, &routes[0], method, path, Some(11), |c| c == "read")
+                    .as_deref(),
+                Some(extra)
+            );
+            assert!(
+                included_read(&routes, &routes[0], method, path, Some(11), |_| false).is_none()
+            );
+            assert!(
+                included_read(&routes[..1], &routes[0], method, path, Some(11), |_| true).is_none()
+            );
+            if path.ends_with("/publish") {
+                assert!(
+                    included_read(&routes, &routes[0], method, path, Some(12), |_| true).is_none()
+                );
+                assert!(included_read(&routes, &routes[0], method, path, None, |_| true).is_none());
+            }
+            routes[1].service_port = Some(81);
+            assert!(included_read(&routes, &routes[0], method, path, Some(11), |_| true).is_none());
+        }
+    }
 
     #[test]
     fn bootstrap_requires_both_get_routes_and_their_grants() {

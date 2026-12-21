@@ -94,7 +94,11 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                 "publishedAt",
                 fields[0],
                 fields[1],
-                fields[2],
+                if q.compact {
+                    format!("{prefix}Preview")
+                } else {
+                    fields[2].to_owned()
+                },
                 format!("{prefix}Link")
             ])
         };
@@ -109,7 +113,7 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         }
         let mut content = hits
             .iter()
-            .map(|doc| domain::admin_read(doc, draft))
+            .map(|doc| domain::admin_read(doc, draft, q.compact))
             .collect::<Vec<_>>();
         // Visit synchronization updates the public index, not the admin content snapshot.
         let ids: Vec<_> = content
@@ -175,23 +179,39 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     }
 
     pub async fn revisions(&self, q: RevisionQuery) -> Result<SearchPage> {
-        let article = self
-            .engine
-            .doc(
-                self.cfg.index_uid(IndexKind::Admin),
-                q.blog_id,
-                &[
-                    "publishedRevisionId",
-                    "historyGeneration",
-                    "deleted",
-                    "userId",
-                ],
-            )
-            .await?;
-        if article.is_null()
-            || article["deleted"] == true
-            || (q.all_data != Some(true) && article["userId"].as_i64() != Some(q.user_id))
-        {
+        let (owner, published, generation) = match (q.owner_id, q.history_generation) {
+            (Some(owner), Some(generation)) if owner > 0 && generation >= 0 => {
+                (Some(owner), q.published_revision_id, generation)
+            }
+            (None, None) => {
+                // Rolling upgrades: older Base instances do not send the live projection.
+                let article = self
+                    .engine
+                    .doc(
+                        self.cfg.index_uid(IndexKind::Admin),
+                        q.blog_id,
+                        &[
+                            "publishedRevisionId",
+                            "historyGeneration",
+                            "deleted",
+                            "userId",
+                        ],
+                    )
+                    .await?;
+                let owner = if article["deleted"] == true {
+                    None
+                } else {
+                    article["userId"].as_i64()
+                };
+                (
+                    owner,
+                    article["publishedRevisionId"].as_i64(),
+                    domain::history_generation(&article)?,
+                )
+            }
+            _ => anyhow::bail!("invalid revision scope"),
+        };
+        if owner.is_none() || (q.all_data != Some(true) && owner != Some(q.user_id)) {
             return Ok(SearchPage {
                 total: 0,
                 current_page: q.page,
@@ -199,8 +219,6 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                 content: Vec::new(),
             });
         }
-        let published = article["publishedRevisionId"].as_i64();
-        let generation = domain::history_generation(&article)?;
         let filters = [
             format!("articleKey = b{}", q.blog_id),
             format!("historyKey = g{generation}"),

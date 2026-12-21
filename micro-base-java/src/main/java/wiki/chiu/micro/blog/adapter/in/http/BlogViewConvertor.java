@@ -12,6 +12,7 @@ import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
+import wiki.chiu.micro.blog.application.model.EditorBootstrap;
 import wiki.chiu.micro.blog.application.model.IndexSourceStatus;
 import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
@@ -27,11 +28,18 @@ public final class BlogViewConvertor {
     private BlogViewConvertor() {
     }
 
-    public static PageAdapter<BlogEntityVo> toVo(Page<BlogListItem> page) {
-        return PageConvertor.of(page, page.content().stream().map(BlogViewConvertor::toVo).toList());
+    public static PageAdapter<BlogEntityVo> toVo(Page<BlogListItem> page, boolean compact, boolean draft) {
+        return PageConvertor.of(page, page.content().stream().map(blog -> toVo(blog, compact, draft)).toList());
     }
 
-    public static BlogEntityVo toVo(BlogListItem blog) {
+    private static BlogEntityVo toVo(BlogListItem blog, boolean compact, boolean draft) {
+        String text = blog.content();
+        BlogEntityVo.BodyRef ref = null;
+        // Missing previews belong to pre-upgrade documents. Never fetch their bodies in a loop.
+        if (compact && blog.adminRevision() != null && (text == null || text.codePointCount(0, text.length()) > 120)) {
+            ref = new BlogEntityVo.BodyRef(blog.adminRevision(), draft);
+            text = text == null ? "…" : text.substring(0, text.offsetByCodePoints(0, 120));
+        }
         return BlogEntityVo.builder()
             .id(blog.id())
             .title(blog.title())
@@ -41,7 +49,8 @@ public final class BlogViewConvertor {
             .link(blog.link())
             .created(blog.created())
             .updated(blog.updated())
-            .content(blog.content())
+            .content(text)
+            .bodyRef(ref)
             .hasDraft(blog.hasDraft())
             .draftNewer(blog.draftNewer())
             .build();
@@ -66,6 +75,10 @@ public final class BlogViewConvertor {
             .userId(blog.userId())
             .description(blog.description())
             .build();
+    }
+
+    public static EditorBootstrapVo toVo(EditorBootstrap opened) {
+        return new EditorBootstrapVo(toVo(opened.editor()), opened.collaboration());
     }
 
     public static BlogEditVo toVo(BlogEdit blog) {

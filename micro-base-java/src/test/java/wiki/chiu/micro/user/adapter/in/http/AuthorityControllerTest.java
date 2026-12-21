@@ -18,7 +18,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 
+import wiki.chiu.micro.common.auth.web.AuthPrincipalCodec;
 import wiki.chiu.micro.common.exception.MissException;
+import wiki.chiu.micro.common.security.AuthPrincipal;
 import wiki.chiu.micro.user.application.model.AuthorityDraft;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
@@ -26,6 +28,19 @@ import wiki.chiu.micro.user.domain.Authority;
 import wiki.chiu.micro.user.domain.RouteService;
 
 class AuthorityControllerTest extends UserRouteFixture {
+
+    @Test
+    void serviceDirectoryRequiresItsOwnGrant() throws Exception {
+        when(authorityService.findAll()).thenReturn(List.of());
+        when(authorityService.listWithServices()).thenReturn(new AuthorityExport(
+            List.of(new RouteService(1L, "Base", "base.test", 8080)), List.of(), List.of()));
+        String principal = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of(), List.of(), "/sys/service/list"));
+        mockMvc.perform(get("/sys/authority/list").param("bootstrap", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data").isArray());
+        mockMvc.perform(get("/sys/authority/list").header(AuthPrincipalCodec.HEADER_NAME, principal).param("bootstrap", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.authorities").isArray())
+            .andExpect(jsonPath("$.data.services[0].host").value("base.test"));
+    }
 
     @Test
     void listReturnsList() throws Exception {

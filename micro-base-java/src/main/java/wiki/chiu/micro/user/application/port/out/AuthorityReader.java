@@ -12,6 +12,8 @@ public interface AuthorityReader {
 
     List<Authority> findAll();
 
+    AuthorityExport listWithServices();
+
     Optional<Authority> findById(Long id);
 
     List<ResolvedAuthority> findRoutesByStatus(Integer status);

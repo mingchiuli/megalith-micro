@@ -28,7 +28,7 @@ public interface BlogService {
     SavedBlogVersion saveDraftVersion(
         Long blogId, BlogDraft blog, Long userId, List<DataPermissionEnum> dataPermissions);
 
-    void publish(
+    BlogVersion publish(
         Long blogId,
         Long revisionId,
         Integer accessMode,
@@ -52,6 +52,8 @@ public interface BlogService {
         String keywords,
         Long userId,
         List<DataPermissionEnum> dataPermissions);
+
+    String previewBody(Long id, long adminRevision, boolean draft, Long userId, List<DataPermissionEnum> dataPermissions);
 
     Page<BlogListItem> findAllBlogs(
         BlogQuery query, Long userId, List<DataPermissionEnum> dataPermissions);

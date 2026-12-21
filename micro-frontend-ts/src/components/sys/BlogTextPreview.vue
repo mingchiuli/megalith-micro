@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { useHttp } from '@/http/http'
 import { render } from '@/utils/markdown'
 
 const props = withDefaults(
@@ -6,28 +7,52 @@ const props = withDefaults(
     text: string
     maxLength: number
     markdown?: boolean
+    bodyUrl?: string
   }>(),
   { markdown: false }
 )
 
-const preview = computed(() =>
-  props.text.length > props.maxLength
-    ? `${props.text.substring(0, props.maxLength)}...`
+const { GET } = useHttp()
+const preview = computed(() => {
+  const chars = Array.from(props.text)
+  return chars.length > props.maxLength
+    ? `${chars.slice(0, props.maxLength).join('')}...`
     : props.text
-)
+})
+// The row key includes the article, projection revision and draft/publication selection.
+const body = shallowRef<string>()
+const pending = ref(false)
+const failed = ref(false)
+const controller = new AbortController()
+const load = async () => {
+  if (!props.bodyUrl || pending.value || body.value !== undefined) return
+  pending.value = true
+  failed.value = false
+  try {
+    body.value = await GET<string>(props.bodyUrl, { signal: controller.signal })
+  } catch {
+    failed.value = true
+  } finally {
+    pending.value = false
+  }
+}
+onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
   <el-popover
     effect="light"
     trigger="hover"
+    @show="load"
     :placement="markdown ? 'bottom' : 'top'"
     :width="markdown ? 'min(500px, calc(100vw - 32px))' : 200"
     :show-after="markdown ? 1000 : 0"
     :popper-style="markdown ? 'max-height: min(300px, 60dvh); overflow: auto' : undefined"
   >
     <template #default>
-      <span v-if="markdown" v-html="render(text)" />
+      <span v-if="failed">{{ $t('admin.previewUnavailable') }}</span>
+      <span v-else-if="pending">{{ preview }} …</span>
+      <span v-else-if="markdown" v-html="render(body ?? text)" />
       <span v-else>{{ text }}</span>
     </template>
     <template #reference

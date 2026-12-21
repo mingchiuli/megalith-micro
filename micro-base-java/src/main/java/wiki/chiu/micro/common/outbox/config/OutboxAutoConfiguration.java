@@ -6,6 +6,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -30,8 +31,8 @@ import wiki.chiu.micro.common.scheduling.RedisTaskLock;
 public class OutboxAutoConfiguration {
 
     @Bean
-    OutboxStore outboxStore(OutboxEventRepository repository) {
-        return new OutboxStoreAdapter(repository);
+    OutboxStore outboxStore(OutboxEventRepository repository, ApplicationEventPublisher events) {
+        return new OutboxStoreAdapter(repository, events::publishEvent);
     }
 
     @Bean

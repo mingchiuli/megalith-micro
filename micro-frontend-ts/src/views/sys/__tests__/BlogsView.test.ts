@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElTable, ElTableColumn } from 'element-plus'
+import ElementPlus, { ElPopover, ElTable, ElTableColumn } from 'element-plus'
 import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ButtonAuth, Status, type BlogSys, type BlogVersion, type PageAdapter } from '@/type/entity'
@@ -95,6 +95,27 @@ describe('admin BlogsView row actions', () => {
   })
 
   afterEach(() => vi.clearAllMocks())
+
+  it('requests a long body only once when its preview is opened', async () => {
+    mocks.GET.mockResolvedValueOnce({
+      ...blogPage(Status.NORMAL),
+      content: [{ ...blog(Status.NORMAL), bodyRef: { adminRevision: 8, draft: true } }]
+    }).mockResolvedValueOnce('full draft body')
+    const wrapper = await mountView()
+    expect(mocks.GET).toHaveBeenCalledOnce()
+    const popover = wrapper
+      .findAllComponents(ElPopover)
+      .find((pop) => pop.props('showAfter') === 1000)!
+    popover.vm.$emit('show')
+    popover.vm.$emit('show')
+    await flushPromises()
+    popover.vm.$emit('show')
+    expect(mocks.GET).toHaveBeenCalledTimes(2)
+    expect(mocks.GET.mock.calls[1]![0]).toBe(
+      '/sys/blog/blogs?previewId=7&adminRevision=8&draft=true'
+    )
+    wrapper.unmount()
+  })
 
   it('opens the version history for the selected article', async () => {
     mocks.GET.mockResolvedValue(blogPage(Status.NORMAL))

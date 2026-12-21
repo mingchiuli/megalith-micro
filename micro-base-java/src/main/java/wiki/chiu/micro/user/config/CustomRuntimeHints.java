@@ -10,6 +10,7 @@ import wiki.chiu.micro.common.message.UserDeletedMessage;
 import wiki.chiu.micro.common.message.UserLoggedInMessage;
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityEntityReq;
+import wiki.chiu.micro.user.adapter.in.http.AuthorityListingVo;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityVo;
 import wiki.chiu.micro.user.adapter.in.http.MenuAuthorityVo;
 import wiki.chiu.micro.user.adapter.in.http.MenuDisplayVo;
@@ -24,6 +25,7 @@ import wiki.chiu.micro.user.adapter.in.http.RouteServiceVo;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityRegisterReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityVo;
+import wiki.chiu.micro.user.adapter.in.http.UserListingVo;
 
 public class CustomRuntimeHints implements RuntimeHintsRegistrar {
 
@@ -44,6 +46,8 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
                 RouteServiceReq.class,
                 RouteServiceVo.class,
                 UserEntityVo.class,
+                UserListingVo.class,
+                AuthorityListingVo.class,
                 RoleEntityVo.class,
                 RoleMenuVo.class,
                 MenuEntityVo.class,

@@ -26,9 +26,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 
+import wiki.chiu.micro.common.auth.web.AuthPrincipalCodec;
 import wiki.chiu.micro.common.exception.MissException;
+import wiki.chiu.micro.common.security.AuthPrincipal;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.UserExport;
+import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.domain.User;
 
 class UserControllerTest extends UserRouteFixture {
@@ -177,6 +180,22 @@ class UserControllerTest extends UserRouteFixture {
         mockMvc.perform(get("/sys/user/page/0").param("size", "5")).andExpect(status().isBadRequest());
 
         verify(userService, never()).listPage(anyInt(), anyInt());
+    }
+
+    @Test
+    void onlyBundledPagesWithTheRoleGrantIncludeRoleOptions() throws Exception {
+        when(userService.listPage(1, 5)).thenReturn(Page.emptyPage());
+        when(userService.listWithRoles(1, 5)).thenReturn(new UserListing(Page.emptyPage(),
+            List.of(new UserListing.RoleOption("editor", "Editor"))));
+        String principal = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of(), List.of(), "/sys/role/valid/all"));
+        mockMvc.perform(get("/sys/user/page/1").param("bootstrap", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.roles").doesNotExist());
+        mockMvc.perform(get("/sys/user/page/1").header(AuthPrincipalCodec.HEADER_NAME, principal))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.empty").value(true));
+        mockMvc.perform(get("/sys/user/page/1").header(AuthPrincipalCodec.HEADER_NAME, principal).param("bootstrap", "true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.users.empty").value(true))
+            .andExpect(jsonPath("$.data.roles[0].code").value("editor"))
+            .andExpect(jsonPath("$.data.roles[0].name").value("Editor"));
     }
 
     @Test

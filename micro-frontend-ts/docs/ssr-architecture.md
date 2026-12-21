@@ -4,7 +4,7 @@
 
 1. The Bun server receives the browser request and creates a request-scoped application.
 2. The incoming `Cookie`, `Accept-Language`, and origin are passed to that application only.
-3. Vue Router resolves the route. Protected routes load the menu and current user before rendering.
+3. Vue Router resolves the route. Protected routes load the menu and current user before rendering. On `/`, `/blogs` and `/blog/:id` a cookie is only a hint for showing the admin link; it does not trigger session restoration or grant access.
 4. Route components run `onServerPrefetch`, call `micro-gateway-rs` using `SSR_API_BASE_URL` (the shared Docker network in production, loopback by default locally), and place results in `ssrDataStore`.
 5. Vue renders HTML; Unhead renders metadata; Pinia state is serialized with `devalue`.
 6. The browser restores that state and hydrates the existing HTML without repeating initial API calls.
@@ -15,7 +15,9 @@ Request-scoped Router, Pinia, i18n, HTTP interceptors, cookies, and refresh prom
 
 Public blog lists, blog detail, statistics, registration checks, and initial administration tables are prefetched. Subsequent searches, pagination, dialogs, writes, downloads, and uploads remain client interactions.
 
-The editor shell can be rendered by the server, but CodeMirror, Yjs, WebSocket tickets, AI model discovery, and third-party comments are client-only. These integrations depend on browser APIs and do not contribute useful indexable HTML.
+User and authority lists request `bootstrap=true` to include their independently authorized directory in the same SSR response. Hydration consumes the combined result once. Legacy responses still use the separate directory GET.
+
+The server renders the editor shell only. After mount, the browser requests the editor snapshot and initial WebSocket ticket together. The ticket stays in the editor instance until first use; it never enters Pinia, SSR HTML or local drafts. A legacy ticket-only response still requires the editor GET. CodeMirror, Yjs, AI model discovery and third-party comments remain client-only.
 
 ## Authentication
 

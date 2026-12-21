@@ -1,19 +1,5 @@
 import { RoutesEnum, type Menu, type MenuNode, type Tab } from '@/type/entity'
 
-export const debounce = <T extends (...args: unknown[]) => unknown>(
-  fn: T,
-  interval = 100
-): ((...args: Parameters<T>) => void) => {
-  let timeout: ReturnType<typeof setTimeout> | undefined
-
-  return function (this: ThisParameterType<T>, ...args: Parameters<T>): void {
-    clearTimeout(timeout)
-    timeout = setTimeout(() => {
-      fn.apply(this, args)
-    }, interval)
-  }
-}
-
 export const diff = <T extends object>(oldArr: T[], newArr: T[]): boolean => {
   if (oldArr.length !== newArr.length) {
     return true

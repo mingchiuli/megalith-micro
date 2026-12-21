@@ -9,18 +9,24 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.BlogVersionState;
+import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.BlogWriteState;
+import wiki.chiu.micro.blog.application.model.CollaborationAccess;
+import wiki.chiu.micro.blog.application.model.Page;
+import wiki.chiu.micro.blog.application.model.VersionListing;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 import wiki.chiu.micro.common.enums.BlogAccessMode;
 import wiki.chiu.micro.common.enums.BlogRenderMode;
 import wiki.chiu.micro.common.enums.BlogRevisionOrigin;
+import wiki.chiu.micro.common.enums.BlogStatusEnum;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
 
 public final class BlogSnapshotConvertor {
@@ -77,6 +83,39 @@ public final class BlogSnapshotConvertor {
             return new Snapshot(article, draft == null ? null :
                 BlogPersistenceConvertor.toDraft(draft, draftSpans.getOrDefault(id, List.of())), versions, latest.get(id));
         }).toList();
+    }
+
+    public static CollaborationAccess collaborationAccess(ResultSet row) throws SQLException {
+        String published = row.getString("publication_mode");
+        int status = published == null
+            ? (BlogRenderMode.SENSITIVE_FILTER.name().equals(row.getString("draft_mode"))
+                ? BlogStatusEnum.SENSITIVE_FILTER : BlogStatusEnum.DRAFT).getCode()
+            : BlogPersistenceConvertor.publicationStatus(row.getObject("offline_at") != null,
+                BlogAccessMode.of(row.getInt("access_mode")), BlogRenderMode.valueOf(published));
+        return new CollaborationAccess(row.getLong("user_id"), status, row.getString("collaboration_epoch"));
+    }
+
+    public static Optional<VersionListing> versions(ResultSet rows, Long blogId, int page, int size)
+        throws SQLException {
+        if (!rows.next()) {
+            return Optional.empty();
+        }
+        long owner = rows.getLong("user_id");
+        long total = rows.getLong("total");
+        int pages = Math.toIntExact(Math.ceilDiv(total, size));
+        Long published = rows.getObject("published_revision_id", Long.class);
+        List<BlogVersionSummary> summaries = new ArrayList<>();
+        do {
+            Long id = rows.getObject("id", Long.class);
+            if (id != null) {
+                summaries.add(new BlogVersionSummary(id, blogId, rows.getLong("version_no"),
+                    BlogRevisionOrigin.valueOf(rows.getString("origin")), rows.getObject("base_revision_id", Long.class),
+                    rows.getString("title"), rows.getObject("first_published_at", LocalDateTime.class),
+                    rows.getLong("created_by"), rows.getObject("created_at", LocalDateTime.class), id.equals(published)));
+            }
+        } while (rows.next());
+        return Optional.of(new VersionListing(owner,
+            new Page<>(summaries, total, page, size, page == 1, page >= pages, total == 0, pages)));
     }
 
     private static BlogIdentity identity(ResultSet row) throws SQLException {

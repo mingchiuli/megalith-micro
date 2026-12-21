@@ -119,7 +119,7 @@ public final class BlogModelConvertor {
             item.updated(),
             item.status(),
             item.hasDraft(),
-            item.draftNewer());
+            item.draftNewer(), item.adminRevision());
     }
 
     public static Page<DeletedBlogItem> toDeletedPage(DeletedBlogPage deleted, int currentPage, int size) {

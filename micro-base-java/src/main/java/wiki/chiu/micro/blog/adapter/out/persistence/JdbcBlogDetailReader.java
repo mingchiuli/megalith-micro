@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogDetailConvertor;
 import wiki.chiu.micro.blog.application.model.BlogDetail;
 import wiki.chiu.micro.blog.application.port.out.BlogDetailReader;
+import wiki.chiu.micro.common.observability.SqlRead;
 
 @Component
 public class JdbcBlogDetailReader implements BlogDetailReader {
@@ -50,11 +51,11 @@ public class JdbcBlogDetailReader implements BlogDetailReader {
 
     @Override
     public Optional<BlogDetail> findOnlineDetail(Long blogId, Long knownRevisionId) {
-        return jdbc.sql(DETAIL)
+        return SqlRead.ARTICLE.measure(() -> jdbc.sql(DETAIL)
             .param("blogId", blogId)
             .param("knownRevisionId", knownRevisionId)
             .query(rows -> {
                 return BlogDetailConvertor.toDetail(rows, knownRevisionId);
-            });
+            }));
     }
 }

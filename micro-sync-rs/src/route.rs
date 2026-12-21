@@ -5,7 +5,9 @@ use axum::routing::{get, post};
 use std::time::Duration;
 
 use crate::adapter::inbound::health::health;
-use crate::adapter::inbound::initialize::{INITIALIZE_ROUTE, initialize, observe_initialize};
+use crate::adapter::inbound::initialize::{
+    INITIALIZE_ROUTE, initialize, initialized, observe_initialize,
+};
 use crate::adapter::inbound::websocket::ws_handler;
 use crate::adapter::outbound::redis::RedisSessionStore;
 use crate::application::{RoomManager, RoomManagerOptions};
@@ -32,6 +34,7 @@ pub async fn set_route() -> redis::RedisResult<Router> {
         .route(
             INITIALIZE_ROUTE,
             post(initialize::<RedisSessionStore>)
+                .head(initialized::<RedisSessionStore>)
                 .layer(DefaultBodyLimit::disable())
                 .route_layer(middleware::from_fn(observe_initialize)),
         )

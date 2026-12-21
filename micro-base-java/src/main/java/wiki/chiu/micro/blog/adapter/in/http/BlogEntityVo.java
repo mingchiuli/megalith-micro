@@ -19,7 +19,11 @@ public record BlogEntityVo(
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime updated,
     Integer status,
     boolean hasDraft,
-    boolean draftNewer) {
+    boolean draftNewer,
+    BodyRef bodyRef) {
+
+    public record BodyRef(long adminRevision, boolean draft) {
+    }
 
     public static BlogEntityVoBuilder builder() {
         return new BlogEntityVoBuilder();
@@ -37,6 +41,7 @@ public record BlogEntityVo(
         private Integer status;
         private boolean hasDraft;
         private boolean draftNewer;
+        private BodyRef bodyRef;
 
         public BlogEntityVoBuilder id(Long id) {
             this.id = id;
@@ -93,6 +98,11 @@ public record BlogEntityVo(
             return this;
         }
 
+        public BlogEntityVoBuilder bodyRef(BodyRef bodyRef) {
+            this.bodyRef = bodyRef;
+            return this;
+        }
+
         public BlogEntityVo build() {
             return new BlogEntityVo(
                 id,
@@ -105,7 +115,7 @@ public record BlogEntityVo(
                 updated,
                 status,
                 hasDraft,
-                draftNewer);
+                draftNewer, bodyRef);
         }
     }
 }

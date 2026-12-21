@@ -14,11 +14,11 @@ import {
 } from '@/type/entity'
 import EditorLoadingItem from '@/components/sys/EditorLoadingItem.vue'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
-import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
+import { API_ENDPOINTS } from '@/config/apiConfig'
 import { AI_MODELS } from '@/config/aiConfig'
 import { useAiGenerate } from '@/composables'
 import { useI18n } from 'vue-i18n'
-import { useUniversalData } from '@/composables'
+import { useEditorBootstrap } from '@/composables/useEditorBootstrap'
 import {
   clearEditorMetadataDraft,
   createEditorMetadataDraftKey,
@@ -38,7 +38,7 @@ import { draftPayload, useDraftAutosave } from '@/composables/useDraftAutosave'
 import { saveBlogVersion } from '@/utils/blogVersion'
 
 const { t } = useI18n()
-const { GET, POST } = useHttp()
+const { POST } = useHttp()
 const router = useRouter()
 const imageModel = AI_MODELS.IMAGE_MODEL
 const submitLoading = ref(false)
@@ -313,17 +313,13 @@ const CustomEditorItem = defineAsyncComponent({
   timeout: 15000
 })
 
-const loadContent = ref(true)
 const editorReady = ref(false)
 let metadataDraftReady = false
-let metadataDraftRestored = false
 let metadataDraftSaveTask: ReturnType<typeof setTimeout> | undefined
 let editorDisposed = false
 let metadataWrite = 0
 
 const restoreMetadataDraft = async () => {
-  if (import.meta.env.SSR || metadataDraftRestored) return
-  metadataDraftRestored = true
   try {
     const draft = await loadEditorMetadataDraft(metadataDraftKey.value)
     if (draft) {
@@ -372,14 +368,6 @@ watch(
   { deep: true }
 )
 
-const fetchEditContent = async (blogId: string | undefined) => {
-  let url = API_ENDPOINTS.BLOG_ADMIN.EDIT_PULL_ECHO
-  if (blogId) {
-    url = buildQueryUrl(url, { blogId })
-  }
-  return GET<BlogEdit>(url)
-}
-
 const applyEditContent = (data: BlogEdit) => {
   form.title = data.title
   form.description = data.description
@@ -397,22 +385,15 @@ const applyEditContent = (data: BlogEdit) => {
   form.sensitiveContentList = data.sensitiveContentList
   permissions.value = data.permissions
   autosave.reset()
+  if (form.collaborationEpoch) void restoreMetadataDraft()
 }
 
-const { refresh: refreshEditor } = useUniversalData(
-  `admin:edit:${blogId ?? 'new'}`,
-  () => fetchEditContent(blogId),
-  applyEditContent,
-  { loading: loadContent }
-)
-
-watch(
-  loadContent,
-  (loading) => {
-    if (!loading && blogId && form.collaborationEpoch) void restoreMetadataDraft()
-  },
-  { immediate: true }
-)
+const {
+  loading: loadContent,
+  failed: editorFailed,
+  load: retryEditor,
+  takeTicket
+} = useEditorBootstrap(blogId, applyEditContent)
 
 const loadRecoveryDrafts = async () => {
   if (!blogId) return
@@ -447,6 +428,7 @@ const loadRecoveryDrafts = async () => {
 const handleEpochChanged = async () => {
   collaborationReady.value = false
   metadataDraftReady = false
+  editorReady.value = false
   loadContent.value = true
   autosave.reset()
   metadataWrite++
@@ -464,14 +446,7 @@ const handleEpochChanged = async () => {
     metadataStatus.value = 'failed'
     logger.warn('Failed to retain recovery copy:', error)
   })
-  try {
-    await refreshEditor()
-    metadataDraftRestored = false
-    await restoreMetadataDraft()
-    await loadRecoveryDrafts()
-  } catch {
-    loadContent.value = true
-  }
+  await retryEditor()
 }
 
 const saveShortcut = (event: KeyboardEvent) => {
@@ -517,6 +492,14 @@ onBeforeUnmount(() => {
       :title="t('admin.draftCreationFailed')"
     >
       <el-button @click="createDraft">{{ t('collaboration.retry') }}</el-button>
+    </el-alert>
+    <el-alert
+      v-if="editorFailed"
+      type="error"
+      :closable="false"
+      :title="t('admin.editorLoadFailed')"
+    >
+      <el-button @click="retryEditor">{{ t('blog.retry') }}</el-button>
     </el-alert>
     <el-collapse v-if="recoveryDrafts.length">
       <el-collapse-item :title="t('admin.recoveryCopies')">
@@ -591,6 +574,7 @@ onBeforeUnmount(() => {
             v-if="!loadContent && editorReady && form.id && form.collaborationEpoch"
             :key="`${form.id}:${form.collaborationEpoch}`"
             :blog-id="form.id"
+            :take-initial-ticket="takeTicket"
             :collaboration-epoch="form.collaborationEpoch"
             @epoch-changed="handleEpochChanged"
             @authorization-paused="collaborationReady = false"

@@ -1,4 +1,4 @@
-import type { BlogDesc } from '@/type/entity'
+import type { BlogDesc, SearchPage } from '@/type/entity'
 
 export interface FeedSnapshot {
   cards: BlogDesc[]
@@ -7,8 +7,27 @@ export interface FeedSnapshot {
   hasMore: boolean
 }
 
+export interface FirstPageSearch {
+  term: string
+  controller: AbortController
+  result: Promise<SearchPage<BlogDesc>>
+  expires: number
+}
+
 // One short-lived list and one reading offset per tab, never article bodies.
 export const blogsStore = defineStore('blogsPageStore', () => {
+  // Hand the submitted request to the next route only. Never serialize it into SSR state.
+  let submitted: FirstPageSearch | undefined
+  const submitSearch = (request: FirstPageSearch) => {
+    submitted?.controller.abort()
+    submitted = request
+  }
+  const takeSearch = (term: string) => {
+    const request = submitted
+    submitted = undefined
+    if (request?.term === term && request.expires > Date.now()) return request
+    request?.controller.abort()
+  }
   let lastRead: { id: string; top: number } | undefined
   const rememberReading = (id: string, top: number) => {
     lastRead = { id, top }
@@ -25,8 +44,10 @@ export const blogsStore = defineStore('blogsPageStore', () => {
       return entry.feed
   }
   const clear = () => {
+    submitted?.controller.abort()
+    submitted = undefined
     lastRead = undefined
     previous = undefined
   }
-  return { remember, take, clear, rememberReading, readingPosition }
+  return { submitSearch, takeSearch, remember, take, clear, rememberReading, readingPosition }
 })

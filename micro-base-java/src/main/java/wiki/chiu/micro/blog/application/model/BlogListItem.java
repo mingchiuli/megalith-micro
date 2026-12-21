@@ -16,4 +16,5 @@ public record BlogListItem(
     LocalDateTime updated,
     Integer status,
     boolean hasDraft,
-    boolean draftNewer) {}
+    boolean draftNewer,
+    Long adminRevision) {}

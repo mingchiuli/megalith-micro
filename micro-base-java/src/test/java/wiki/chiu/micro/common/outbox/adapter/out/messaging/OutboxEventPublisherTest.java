@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,6 +54,19 @@ class OutboxEventPublisherTest {
     @AfterEach
     void tearDown() {
         publisher.close();
+    }
+
+    @Test
+    void idleTicksSkipTheDatabaseButCommitAndRecoveryScansStillDrainWork() {
+        publisher.poll(0);
+        publisher.wake(OutboxProducer.USER);
+        publisher.poll(200_000_000L);
+        verify(store).findReady(OutboxProducer.BLOG, 50);
+        publisher.wake(OutboxProducer.BLOG);
+        publisher.poll(210_000_000L);
+        verify(store, times(2)).findReady(OutboxProducer.BLOG, 50);
+        publisher.poll(6_000_000_000L);
+        verify(store, times(3)).findReady(OutboxProducer.BLOG, 50);
     }
 
     @Test

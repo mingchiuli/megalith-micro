@@ -18,6 +18,8 @@ pub(crate) trait RoomEventReader: Send {
 pub(crate) trait RoomEventStore: Send + Sync + 'static {
     type Reader: RoomEventReader;
 
+    fn room_initialized(&self, room_id: &str) -> impl Future<Output = StoreResult<bool>> + Send;
+
     fn initialize_room(
         &self,
         room_id: &str,

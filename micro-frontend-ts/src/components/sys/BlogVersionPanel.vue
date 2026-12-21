@@ -3,7 +3,7 @@ import { diffLines } from 'diff'
 import { getCurrentInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHttp } from '@/http/http'
-import { API_ENDPOINTS } from '@/config/apiConfig'
+import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import {
   ButtonAuth,
   type BlogVersion,
@@ -110,20 +110,32 @@ const restoreVersion = async (version: BlogVersionSummary) => {
     { type: 'warning' },
     appContext
   ).catch(() => false)
-  if (!confirmed) return
+  if (!confirmed || version.blogId !== props.blogId || restoringVersionId.value !== undefined)
+    return
   restoringVersionId.value = version.id
   try {
-    const restored = await GET<BlogVersion>(
-      API_ENDPOINTS.BLOG_ADMIN.GET_VERSION(props.blogId, version.id)
-    )
-    await POST<null>(API_ENDPOINTS.BLOG_ADMIN.PUBLISH(props.blogId), {
-      revisionId: version.id
-    })
-    versions.value = versions.value.map((item) => ({
-      ...item,
-      currentPublished: item.id === version.id
-    }))
-    emit('restored', restored)
+    const preview = selectedVersion.value
+    const cached =
+      preview?.blogId === version.blogId && preview.id === version.id ? preview : undefined
+    const publish = API_ENDPOINTS.BLOG_ADMIN.PUBLISH(version.blogId)
+    const url = cached
+      ? publish
+      : buildQueryUrl(publish, { bootstrap: true, revisionId: version.id })
+    const committed = await POST<BlogVersion | null>(url, { revisionId: version.id })
+    if (version.blogId === props.blogId) {
+      versions.value = versions.value.map((item) => ({
+        ...item,
+        currentPublished: item.id === version.id
+      }))
+    }
+    // Older servers return no data. A failed readback must never prompt a second publish.
+    const restored =
+      committed ??
+      cached ??
+      (await GET<BlogVersion>(
+        API_ENDPOINTS.BLOG_ADMIN.GET_VERSION(version.blogId, version.id)
+      ).catch(() => undefined))
+    if (restored) emit('restored', restored)
     ElNotification({
       title: t('common.operationSuccess'),
       message: t('admin.restoreVersion'),
@@ -136,7 +148,7 @@ const restoreVersion = async (version: BlogVersionSummary) => {
       type: 'error'
     })
   } finally {
-    restoringVersionId.value = undefined
+    if (restoringVersionId.value === version.id) restoringVersionId.value = undefined
   }
 }
 

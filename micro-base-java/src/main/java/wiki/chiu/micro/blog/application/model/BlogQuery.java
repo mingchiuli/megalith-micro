@@ -11,5 +11,11 @@ public record BlogQuery(
     String keywords,
     Integer status,
     LocalDateTime createStart,
-    LocalDateTime createEnd) {
+    LocalDateTime createEnd,
+    boolean compact) {
+
+    public BlogQuery(Integer currentPage, Integer size, String keywords, Integer status,
+        LocalDateTime createStart, LocalDateTime createEnd) {
+        this(currentPage, size, keywords, status, createStart, createEnd, false);
+    }
 }

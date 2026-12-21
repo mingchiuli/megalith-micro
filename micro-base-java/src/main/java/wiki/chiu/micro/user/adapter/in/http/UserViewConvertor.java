@@ -1,5 +1,6 @@
 package wiki.chiu.micro.user.adapter.in.http;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -12,6 +13,7 @@ import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
+import wiki.chiu.micro.user.application.model.AuthorityExport;
 import wiki.chiu.micro.user.application.model.AuthorizationSnapshot;
 import wiki.chiu.micro.user.application.model.LoginSnapshot;
 import wiki.chiu.micro.user.application.model.MenuAuthorityView;
@@ -22,6 +24,7 @@ import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleAuthorization;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserAccess;
+import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.domain.Authority;
 import wiki.chiu.micro.user.domain.Menu;
@@ -35,6 +38,15 @@ import wiki.chiu.micro.user.domain.User;
 public final class UserViewConvertor {
 
     private UserViewConvertor() {
+    }
+
+    public static UserListingVo toVo(UserListing listing) {
+        return new UserListingVo(toUserVos(listing.users()), listing.roles());
+    }
+
+    public static AuthorityListingVo toVo(AuthorityExport listing) {
+        var services = listing.services().stream().sorted(Comparator.comparing(RouteService::name)).toList();
+        return new AuthorityListingVo(toAuthorityVos(listing.authorities()), toServiceVos(services));
     }
 
     public static List<RouteServiceVo> toServiceVos(List<RouteService> services) {

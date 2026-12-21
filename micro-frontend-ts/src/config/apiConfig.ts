@@ -212,6 +212,7 @@ export const buildQueryUrl = (baseUrl: string, params: Record<string, QueryParam
 export const buildCommonUrls = {
   // 构建博客查询URL
   blogQuery: (params: {
+    compact?: boolean
     currentPage?: number
     size?: number
     keywords?: string
@@ -223,7 +224,7 @@ export const buildCommonUrls = {
   },
 
   // 构建用户查询URL
-  userQuery: (pageNumber: number, params: { size?: number } = {}) => {
+  userQuery: (pageNumber: number, params: { size?: number; bootstrap?: boolean } = {}) => {
     return buildQueryUrl(USER_ADMIN_API.GET_USERS_PAGE(pageNumber), params)
   },
 
@@ -232,10 +233,9 @@ export const buildCommonUrls = {
     return buildQueryUrl(ROLE_ADMIN_API.GET_ROLES, params)
   },
 
-  // 构建搜索URL
-  searchQuery: (params: { keywords?: string; currentPage?: number; allInfo?: boolean }) => {
-    return buildQueryUrl(SEARCH_API.SEARCH_BLOGS, params)
-  },
+  // 搜索建议和列表使用相同的返回字段，首屏结果才能直接复用。
+  searchQuery: (keywords: string, currentPage: number) =>
+    buildQueryUrl(SEARCH_API.SEARCH_BLOGS, { keywords, currentPage, allInfo: true }),
 
   recommendationFeed: (cursor?: string) => {
     return buildQueryUrl(BLOG_PUBLIC_API.GET_RECOMMENDATIONS, { cursor })

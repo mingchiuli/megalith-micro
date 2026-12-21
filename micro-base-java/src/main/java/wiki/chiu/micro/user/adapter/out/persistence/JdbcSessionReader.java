@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import wiki.chiu.micro.common.enums.StatusEnum;
+import wiki.chiu.micro.common.observability.SqlRead;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.SessionConvertor;
 import wiki.chiu.micro.user.application.model.AuthorizationSnapshot;
 import wiki.chiu.micro.user.application.model.LoginSnapshot;
@@ -30,7 +31,7 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
 
     @Override
     public Optional<LoginSnapshot> login(String login) {
-        return jdbc.sql("""
+        return SqlRead.LOGIN.measure(() -> jdbc.sql("""
             WITH accounts AS (
                 SELECT id, password, status, nickname, avatar FROM m_user
                 WHERE username = :login OR email = :login OR phone = :login
@@ -53,17 +54,17 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
             )
             """)
             .param("enabled", StatusEnum.NORMAL.getCode()).param("login", login)
-            .query(SessionConvertor::login);
+            .query(SessionConvertor::login));
     }
 
     @Override
     public UserAccess findUserAccess(Long userId) {
-        return jdbc.sql("""
+        return SqlRead.USER_ACCESS.measure(() -> jdbc.sql("""
             SELECT status, NULL AS role_id FROM m_user WHERE id = :id
             UNION ALL SELECT NULL, role_id FROM m_user_role WHERE user_id = :id AND role_id IS NOT NULL
             """).param("id", userId).query(rows -> {
                 return SessionConvertor.access(rows, userId);
-            });
+            }));
     }
 
     // Both cached roles and live ticket grants use exactly the same membership traversal.
@@ -89,13 +90,13 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
 
     @Override
     public List<RoleAuthorization> findAllRoleAuthorizations() {
-        return jdbc.sql("WITH membership AS (SELECT id AS role_id FROM m_role)" + GRANTS + CODES)
-            .param("enabled", StatusEnum.NORMAL.getCode()).query(SessionConvertor::roles);
+        return SqlRead.ROLE_GRANTS.measure(() -> jdbc.sql("WITH membership AS (SELECT id AS role_id FROM m_role)" + GRANTS + CODES)
+            .param("enabled", StatusEnum.NORMAL.getCode()).query(SessionConvertor::roles));
     }
 
     @Override
     public AuthorizationSnapshot authorization(Long userId) {
-        return jdbc.sql("WITH membership AS (SELECT role_id FROM m_user_role WHERE user_id = :id)" + GRANTS + """
+        return SqlRead.AUTHORIZATION.measure(() -> jdbc.sql("WITH membership AS (SELECT role_id FROM m_user_role WHERE user_id = :id)" + GRANTS + """
             UNION ALL SELECT 'user', id, status, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM m_user WHERE id = :id
             UNION ALL SELECT 'route', id, status, service_id, code, method_type, route_pattern, prototype,
                 (SELECT host FROM m_service WHERE id = a.service_id),
@@ -105,6 +106,6 @@ public class JdbcSessionReader implements SessionReader, AuthorizationReader {
             .param("id", userId).param("enabled", StatusEnum.NORMAL.getCode())
             .query(rows -> {
                 return SessionConvertor.authorization(rows, userId);
-            });
+            }));
     }
 }

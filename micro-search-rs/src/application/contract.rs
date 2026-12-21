@@ -15,11 +15,17 @@ pub struct AdminQuery {
     pub draft_only: Option<bool>,
     #[serde(default)]
     pub ids_only: bool,
+    #[serde(default)]
+    pub compact: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisionQuery {
+    // Present together on requests from Base after the live ownership check.
+    pub owner_id: Option<i64>,
+    pub history_generation: Option<i64>,
+    pub published_revision_id: Option<i64>,
     pub blog_id: i64,
     pub user_id: i64,
     pub all_data: Option<bool>,

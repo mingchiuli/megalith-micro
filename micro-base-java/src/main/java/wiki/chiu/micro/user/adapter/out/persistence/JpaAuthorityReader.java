@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import wiki.chiu.micro.common.observability.SqlRead;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.DirectoryConvertor;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.UserPersistenceConvertor;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.AuthorityRepository;
@@ -43,16 +44,21 @@ public class JpaAuthorityReader implements AuthorityReader {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ResolvedAuthority> findRoutesByStatus(Integer status) {
-        return DirectoryConvertor.routes(snapshot(status));
+        return DirectoryConvertor.routes(snapshot(status, false));
     }
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AuthorityExport export() {
-        return snapshot(null);
+        return snapshot(null, true);
     }
 
-    private AuthorityExport snapshot(Integer status) {
+    @Override
+    public AuthorityExport listWithServices() {
+        return SqlRead.AUTHORITIES.measure(() -> snapshot(null, false));
+    }
+
+    private AuthorityExport snapshot(Integer status, boolean assignments) {
         return jdbc.sql("""
             SELECT 'authority' AS kind, id, code, remark, prototype, method_type, route_pattern, service_id,
                    created, updated, type, status, NULL AS name, NULL AS host, NULL AS port,
@@ -61,8 +67,8 @@ public class JpaAuthorityReader implements AuthorityReader {
             UNION ALL SELECT 'service', id, NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
                    name, host, port, NULL,NULL FROM m_service
             UNION ALL SELECT 'assignment', id, NULL,NULL,NULL,NULL,NULL,NULL, created, updated,
-                   NULL,NULL,NULL,NULL,NULL, menu_id, authority_id FROM m_menu_authority WHERE :status IS NULL
-            """).param("status", status).query(DirectoryConvertor::authorities);
+                   NULL,NULL,NULL,NULL,NULL, menu_id, authority_id FROM m_menu_authority WHERE :assignments
+            """).param("status", status).param("assignments", assignments).query(DirectoryConvertor::authorities);
     }
 
     @Override

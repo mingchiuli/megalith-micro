@@ -46,7 +46,14 @@ const controller = new AbortController()
 const fetchPage = async (page: number, cursor?: string): Promise<FeedPayload> => {
   const config = { signal: controller.signal }
   if (keywords) {
-    const url = buildCommonUrls.searchQuery({ keywords, currentPage: page, allInfo: true })
+    const submitted = page === 1 ? historyFeed.takeSearch(keywords) : undefined
+    if (submitted) {
+      controller.signal.addEventListener('abort', () => submitted.controller.abort(), {
+        once: true
+      })
+      return { kind: 'search', page: await submitted.result }
+    }
+    const url = buildCommonUrls.searchQuery(keywords, page)
     return { kind: 'search', page: await GET<SearchPage<BlogDesc>>(url, config) }
   }
   return {
@@ -169,9 +176,8 @@ onBeforeUnmount(() => {
 const highlighted = (label: string, html: string) => sanitizeHighlight(label + html)
 
 const goToBack = () => {
-  void router.push({
-    name: tabStore().editableTabsValue ? tabStore().editableTabsValue : menuStore().menuTree!.name
-  })
+  const name = tabStore().editableTabsValue || menuStore().menuTree?.name
+  void router.push(name ? { name } : '/backend')
 }
 </script>
 
@@ -179,14 +185,9 @@ const goToBack = () => {
   <div class="front">
     <ReadTokenItem v-model:read-token-dialog-visible="readTokenDialogVisible" :blog-id="blogId" />
     <div class="feed-toolbar">
-      <el-link
-        type="success"
-        size="large"
-        class="door"
-        v-if="login && menuStore().menuTree"
-        @click="goToBack"
-        >{{ $t('blog.enterAdmin') }}</el-link
-      >
+      <el-link type="success" size="large" class="door" v-if="login" @click="goToBack">{{
+        $t('blog.enterAdmin')
+      }}</el-link>
       <el-link class="door" type="warning" v-if="keywords" link @click="setQuery('')">{{
         $t('common.back')
       }}</el-link>

@@ -6,7 +6,7 @@ import { ButtonAuth, AuthStatus } from '@/type/entity'
 import { downloadSQLData } from '@/utils/download'
 import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissions'
 import { displayState } from '@/utils/position'
-import { API_ENDPOINTS } from '@/config/apiConfig'
+import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
 import { useLatestRequest, useUniversalData } from '@/composables'
 
@@ -157,18 +157,29 @@ const handleSelectionChange = (val: AuthoritySys[]) => {
   delBtlStatus.value = val.length === 0
 }
 
-const fetchAuthorities = () =>
-  Promise.all([
-    GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES),
-    GET<RouteService[]>(API_ENDPOINTS.SERVICE_ADMIN.LIST)
-  ])
-const applyAuthorities = ([rows, directory]: [AuthoritySys[], RouteService[]]) => {
-  content.value = rows
-  services.value = directory
+type AuthorityListing = { authorities: AuthoritySys[]; services: RouteService[] }
+const fetchAuthorities = async (): Promise<AuthorityListing> => {
+  const url = buildQueryUrl(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES, { bootstrap: true })
+  const data = await GET<AuthorityListing | AuthoritySys[]>(url)
+  if (!Array.isArray(data)) return data
+  return {
+    authorities: data,
+    services: await GET<RouteService[]>(API_ENDPOINTS.SERVICE_ADMIN.LIST)
+  }
+}
+const applyAuthorities = (data: AuthorityListing) => {
+  content.value = data.authorities
+  services.value = data.services
 }
 
 const queryAuthorities = async () => {
-  await runLatest(fetchAuthorities, applyAuthorities)
+  // Mutating an authority does not change the service directory.
+  await runLatest(
+    () => GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES),
+    (rows) => {
+      content.value = rows
+    }
+  )
 }
 
 const handleClose = () => {

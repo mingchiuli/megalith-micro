@@ -24,28 +24,31 @@ public final class BlogRequestConvertor {
     private BlogRequestConvertor() {
     }
 
-    public static BlogQueryReq toBlogQueryReq(ServerRequest request) {
-        BlogQueryReq query =
-            new BlogQueryReq(
-                v.positive(requiredParam(request, "currentPage", Integer::valueOf), "currentPage"),
-                v.positive(requiredParam(request, "size", Integer::valueOf), "size"),
-                v.maxLength(nullableParam(request, "keywords", Function.identity()), 20, "keywords"),
-                v.range(nullableParam(request, "status", Integer::valueOf), 0, 3, "status"),
-                nullableParam(request, "createStart", LocalDateTime::parse),
-                nullableParam(request, "createEnd", LocalDateTime::parse));
-        v.dateRange(query.createStart(), query.createEnd(), "createStart", "createEnd");
-        return query;
+    public static BlogQuery toQuery(ServerRequest request) {
+        int page = v.positive(requiredParam(request, "currentPage", Integer::valueOf), "currentPage");
+        int size = v.positive(requiredParam(request, "size", Integer::valueOf), "size");
+        var filters = filters(request);
+        boolean compact = request.param("compact").map(Boolean::parseBoolean).orElse(false);
+        return new BlogQuery(page, size, filters.keywords(), filters.status(),
+            filters.createStart(), filters.createEnd(), compact);
     }
 
-    public static BlogDownloadReq toBlogDownloadReq(ServerRequest request) {
-        BlogDownloadReq download =
-            new BlogDownloadReq(
-                v.maxLength(nullableParam(request, "keywords", Function.identity()), 20, "keywords"),
-                v.range(nullableParam(request, "status", Integer::valueOf), 0, 3, "status"),
-                nullableParam(request, "createStart", LocalDateTime::parse),
-                nullableParam(request, "createEnd", LocalDateTime::parse));
-        v.dateRange(download.createStart(), download.createEnd(), "createStart", "createEnd");
-        return download;
+    public static BlogDownloadQuery toDownloadQuery(ServerRequest request) {
+        var filters = filters(request);
+        return new BlogDownloadQuery(filters.keywords(), filters.status(), filters.createStart(), filters.createEnd());
+    }
+
+    private record Filters(String keywords, Integer status, LocalDateTime createStart, LocalDateTime createEnd) {
+    }
+
+    private static Filters filters(ServerRequest request) {
+        var filters = new Filters(
+            v.maxLength(nullableParam(request, "keywords", Function.identity()), 20, "keywords"),
+            v.range(nullableParam(request, "status", Integer::valueOf), 0, 3, "status"),
+            nullableParam(request, "createStart", LocalDateTime::parse),
+            nullableParam(request, "createEnd", LocalDateTime::parse));
+        v.dateRange(filters.createStart(), filters.createEnd(), "createStart", "createEnd");
+        return filters;
     }
 
     public static BlogEntityReq toBlogEntityReq(ServerRequest request) throws Exception {
@@ -110,6 +113,7 @@ public final class BlogRequestConvertor {
         }
         return req.content();
     }
+
     public static BlogDraft toDraft(BlogEntityReq req) {
         return new BlogDraft(
             req.id().orElse(null),
@@ -122,19 +126,5 @@ public final class BlogRequestConvertor {
             req.sensitiveContentList().stream()
                 .map(item -> new SensitiveContentDraft(item.type(), item.startIndex(), item.endIndex()))
                 .toList(), req.collaborationEpoch());
-    }
-
-    public static BlogQuery toQuery(BlogQueryReq req) {
-        return new BlogQuery(
-            req.currentPage(),
-            req.size(),
-            req.keywords(),
-            req.status(),
-            req.createStart(),
-            req.createEnd());
-    }
-
-    public static BlogDownloadQuery toDownloadQuery(BlogDownloadReq req) {
-        return new BlogDownloadQuery(req.keywords(), req.status(), req.createStart(), req.createEnd());
     }
 }

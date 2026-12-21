@@ -64,8 +64,8 @@ class BlogWrapperTest {
                 List.of(new BlogDeletionTarget(blog(), identity())), event));
         verifyNoInteractions(blogs, revisions, drafts, draftSensitive, revisionSensitive, outbox);
 
-        readOnly.incrementViews(7L);
-        verify(blogs).setReadCount(7L);
+        readOnly.incrementViews(7L, 3L);
+        verify(blogs).incrementViews(7L, 3L);
     }
 
     @Test

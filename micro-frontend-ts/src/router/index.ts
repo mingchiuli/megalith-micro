@@ -108,6 +108,8 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
     const isRouteRematch = rematchingPath === to.fullPath
     rematchingPath = undefined
 
+    // Public data requests carry their own cookies. A cookie hint is not a restored session.
+    if (to.name === 'intro' || to.name === 'blogs' || to.name === 'blog') return
     if (!loginState.login && !privateRoute) return
 
     try {

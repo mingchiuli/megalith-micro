@@ -73,7 +73,11 @@ public final class BlogPersistenceConvertor {
     }
 
     private static Integer status(BlogIdentity blog, BlogRenderMode mode) {
-        if (blog.offlineAt() != null || blog.accessMode() == BlogAccessMode.RESTRICTED) {
+        return publicationStatus(blog.offlineAt() != null, blog.accessMode(), mode);
+    }
+
+    static int publicationStatus(boolean offline, BlogAccessMode access, BlogRenderMode mode) {
+        if (offline || access == BlogAccessMode.RESTRICTED) {
             return BlogStatusEnum.HIDE.getCode();
         }
         return mode.getCode() == BlogStatusEnum.SENSITIVE_FILTER.getCode()

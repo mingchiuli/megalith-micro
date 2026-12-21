@@ -21,7 +21,7 @@ const props = defineProps<{
   visible: boolean
   form: UserForm
   rules: FormRules<UserForm>
-  roles: RoleSys[]
+  roles: Pick<RoleSys, 'code' | 'name'>[]
 }>()
 const emit = defineEmits<{
   'update:visible': [visible: boolean]

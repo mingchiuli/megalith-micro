@@ -100,6 +100,12 @@ class BlogApplicationStartupIntegrationTest {
                 assertThat(context.getBean(RedisTaskLock.class).run("startup-test", () -> true)).isTrue();
                 int port = ((WebServerApplicationContext) context).getWebServer().getPort();
                 verifyEndpoints(port, downstream);
+                var metrics = context.getBean(io.micrometer.core.instrument.MeterRegistry.class);
+                for (var projection : List.of("article", "editor", "renewal", "write_snapshot")) {
+                    var timer = metrics.get("megalith.sql.read.duration").tag("projection", projection).timer();
+                    assertThat(timer.count()).isPositive();
+                    assertThat(timer.totalTime(TimeUnit.NANOSECONDS)).isPositive();
+                }
             }
         }
     }
@@ -226,6 +232,40 @@ class BlogApplicationStartupIntegrationTest {
         assertThat(json.readTree(downstream.content.get()).get("content").asString()).isEmpty();
         assertThat(downstream.traceparent.get()).isNotBlank();
         assertThat(json.readTree(downstream.ticket.get()).get("roomId").asString()).isEqualTo(ticket.get("roomId").asString());
+        for (String extra : List.of("/sys/service/list", "/sys/blog/edit/pull/echo")) {
+            var granted = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of("user"), List.of(), extra));
+            var bootstrap = client.send(HttpRequest.newBuilder(URI.create(
+                base + "/sys/blog/edit/ticket?blogId=" + blogId + "&bootstrap=true"))
+                .header(InternalHttpHeaders.PRINCIPAL, granted)
+                .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(deadline))
+                .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(10)).build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertThat(bootstrap.statusCode()).as(bootstrap.body()).isEqualTo(200);
+            var opened = json.readTree(bootstrap.body()).get("data");
+            if (extra.equals("/sys/blog/edit/pull/echo")) {
+                assertThat(opened.get("editor").get("id").asLong()).isEqualTo(blogId);
+                assertThat(opened.get("editor").get("collaborationEpoch").asString()).isEqualTo(epoch);
+                assertThat(opened.get("collaboration")).isEqualTo(ticket);
+            } else {
+                assertThat(opened).isEqualTo(ticket);
+            }
+        }
+        for (int roomStatus : List.of(204, 404, 405)) {
+            downstream.roomStatus = roomStatus;
+            downstream.content.set(null);
+            var renewed = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/edit/ticket?blogId=" + blogId + "&renew=true"))
+                .header(InternalHttpHeaders.PRINCIPAL, principal)
+                .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(deadline))
+                .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(renewed.statusCode()).as(renewed.body()).isEqualTo(200);
+            assertThat(json.readTree(renewed.body()).get("data").get("expiresAt").asLong()).isEqualTo(ticket.get("expiresAt").asLong());
+            assertThat(downstream.probe.getAndSet(null)).isEqualTo(downstream.room.get());
+            if (roomStatus == 204) {
+                assertThat(downstream.content.get()).isNull();
+            } else {
+                assertThat(json.readTree(downstream.content.get()).get("content").asString()).isEmpty();
+            }
+        }
         assertThat(get(base + "/inner/blog/" + blogId + "/detail").statusCode()).isEqualTo(404);
         verifyDraftRoundTrip(base, principal, blogId, epoch);
         verifySearchAndDownload(base, principal, downstream);
@@ -263,13 +303,14 @@ class BlogApplicationStartupIntegrationTest {
 
     private void verifySearchAndDownload(String base, String principal, Downstream downstream) throws Exception {
         var list = client.send(HttpRequest.newBuilder(
-                URI.create(base + "/sys/blog/blogs?currentPage=2&size=10&keywords=reading&status=1"))
+                URI.create(base + "/sys/blog/blogs?currentPage=2&size=10&keywords=reading&status=1&compact=true"))
             .header(InternalHttpHeaders.PRINCIPAL, principal)
             .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
         assertThat(json.readTree(list.body()).get("data").get("pageNumber").asInt()).isEqualTo(2);
         var search = json.readTree(downstream.search.get());
         assertThat(search.get("pageSize").asInt()).isEqualTo(10);
+        assertThat(search.get("compact").asBoolean()).isTrue();
         assertThat(search.get("keywords").asString()).isEqualTo("reading");
         assertThat(search.get("status").asInt()).isEqualTo(1);
 
@@ -336,8 +377,15 @@ class BlogApplicationStartupIntegrationTest {
         assertThat(unfinished.statusCode()).as(unfinished.body()).isEqualTo(200);
         assertEditorText(base, principal, blogId, "", " \t\n", markdown);
 
-        var published = postJson(article + "/publish", principal, Map.of("revisionId", versionId));
+        var granted = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of("user"), List.of(),
+            "/sys/blog/" + blogId + "/versions/" + versionId));
+        var published = postJson(article + "/publish?bootstrap=true&revisionId=" + versionId,
+            granted, Map.of("revisionId", versionId));
         assertThat(published.statusCode()).as(published.body()).isEqualTo(200);
+        var committed = json.readTree(published.body()).get("data");
+        assertThat(committed.get("id").asLong()).isEqualTo(versionId);
+        assertThat(committed.get("content").asString()).isEqualTo(markdown);
+        assertThat(committed.get("firstPublishedAt").isNull()).isFalse();
         var token = postJson(base + "/sys/blog/lock/" + blogId, principal, Map.of());
         assertThat(token.statusCode()).as(token.body()).isEqualTo(200);
         String detail = base + "/inner/blog/" + blogId + "/detail";
@@ -443,6 +491,8 @@ class BlogApplicationStartupIntegrationTest {
 
     private static final class Downstream implements AutoCloseable {
         private final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        private volatile int roomStatus = 204;
+        private final AtomicReference<String> probe = new AtomicReference<>();
         private final AtomicReference<String> room = new AtomicReference<>();
         private final AtomicReference<String> content = new AtomicReference<>();
         private final AtomicReference<String> traceparent = new AtomicReference<>();
@@ -451,6 +501,12 @@ class BlogApplicationStartupIntegrationTest {
 
         private Downstream() throws IOException {
             server.createContext("/inner/rooms/", exchange -> {
+                if (exchange.getRequestMethod().equals("HEAD")) {
+                    probe.set(exchange.getRequestURI().getPath());
+                    exchange.sendResponseHeaders(roomStatus, -1);
+                    exchange.close();
+                    return;
+                }
                 room.set(exchange.getRequestURI().getPath());
                 traceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
                 content.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));

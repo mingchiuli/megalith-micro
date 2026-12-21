@@ -13,6 +13,7 @@ import wiki.chiu.micro.blog.application.model.BlogReadCount;
 import wiki.chiu.micro.blog.application.model.BlogSearchQuery;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.Page;
+import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.common.enums.BlogStatusEnum;
 
 /**
@@ -34,6 +35,7 @@ public final class SearchRpcConvertor {
             .userId(query.selection().userId())
             .allData(query.selection().allData())
             .idsOnly(query.idsOnly())
+            .compact(query.compact())
             .draftOnly(
                 Objects.equals(
                     query.selection().status(),
@@ -57,7 +59,7 @@ public final class SearchRpcConvertor {
                             blog.updated(),
                             blog.status(),
                             blog.hasDraft(),
-                            blog.draftNewer()))
+                            blog.draftNewer(), blog.adminRevision()))
                 .toList();
         long total = result.total();
         int size = result.size();
@@ -107,7 +109,8 @@ public final class SearchRpcConvertor {
     }
 
     public static BlogRevisionSearchReq toRevisionSearchReq(
-        Long blogId, int page, int pageSize, String keywords, long userId, boolean allData) {
-        return new BlogRevisionSearchReq(blogId, page, pageSize, keywords, userId, allData);
+        BlogIdentity article, int page, int pageSize, String keywords, long userId, boolean allData) {
+        return new BlogRevisionSearchReq(article.id(), page, pageSize, keywords, userId, allData,
+            article.userId(), article.historyGeneration(), article.publishedRevisionId());
     }
 }

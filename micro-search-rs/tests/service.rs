@@ -237,9 +237,11 @@ fn revision() -> Value {
 }
 fn admin_row(id: i64) -> Value {
     let mut data = json!({"blog":{"id":id,"userId":42,"adminRevision":8,"createdAt":"2026-01-01T00:00:00"},"draft":{"title":"草稿","draftRevision":2}});
+    data["draft"]["content"] = format!("{} endpointneedle", "蓝".repeat(2000)).into();
     if id == 1 {
         data["blog"]["publishedRevisionId"] = 11.into();
         data["publishedRevision"] = revision();
+        data["publishedRevision"]["content"] = "a".repeat(25000).into();
         data["publishedRevision"]["firstPublishedAt"] = "2026-01-15T08:00:00".into();
     }
     data
@@ -273,7 +275,9 @@ async fn publish(ch: &lapin::Channel, admin: bool, body: Value) -> Result<()> {
 #[ignore = "requires isolated RabbitMQ, Redis and Meilisearch"]
 async fn contracts_events_cursors_and_rebuild() -> Result<()> {
     let f = Fixture::new().await?;
-    let normal = f.launch(false).await?;
+    let faults = EngineFaults::default();
+    let (proxy_url, proxy) = engine_proxy(&f, faults.clone()).await?;
+    let normal = f.launch_with_engine(false, &proxy_url).await?;
     let rabbit = Connection::connect(
         &format!(
             "amqp://integration:integration@127.0.0.1:{}/search-test",
@@ -284,7 +288,7 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
     .await?;
     let ch = rabbit.create_channel().await?;
     ch.confirm_select(Default::default()).await?;
-    verify_public_search_and_cursor(&f, &ch).await?;
+    verify_public_search_and_cursor(&f, &ch, &faults).await?;
     verify_admin_and_versions(&f, &ch).await?;
     verify_retry_delivery(&ch).await?;
     assert_eq!(
@@ -295,7 +299,8 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
             .status(),
         409
     );
-    drop(normal);
+    stop_search(normal).await?;
+    proxy.abort();
     let _maintenance = f.launch(true).await?;
     let indexes_before = f.index_uids().await?;
     f.advertised.store(3, std::sync::atomic::Ordering::Relaxed);
@@ -361,23 +366,110 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
     Ok(())
 }
 
-// Forward the swap to the engine, then lose its response at the HTTP boundary.
-async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
+async fn stop_search(mut process: Process) -> Result<()> {
+    let status = Command::new("kill")
+        .args(["-TERM", &process.0.id().to_string()])
+        .status()?;
+    ensure!(status.success(), "could not stop search");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = process.0.try_wait()? {
+                ensure!(
+                    status.success(),
+                    "search failed to shut down cleanly: {status}"
+                );
+                return Ok(());
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await?
+}
+
+// Force just the pointer into its refresh window, not the backing list. No wall-clock
+// wait for the production TTL, and promotion must select the exact staged snapshot.
+async fn verify_warmup(f: &Fixture, cursor: &str, faults: &EngineFaults) -> Result<()> {
+    use redis::AsyncCommands;
+    let mut redis = redis::Client::open(format!("redis://127.0.0.1:{}/", f.redis))?
+        .get_multiplexed_async_connection()
+        .await?;
+    let prefix = format!("megalith:search:{}", f.public);
+    let epoch: String = redis.get(format!("{prefix}:public-epoch")).await?;
+    let active = format!("{prefix}:cards:{epoch}");
+    let next = format!("{active}:next");
+    let first = || async {
+        f.http
+            .get(f.url("/inner/blog/public/recommendations/feed?size=2"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await
+    };
+    assert!(!redis.exists::<_, bool>(&next).await?);
+    faults
+        .fail_fetch
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(redis.pexpire::<_, bool>(&active, 14000).await?);
+    assert_eq!(first().await?["data"]["nextCursor"], cursor);
+    tokio::time::timeout(Duration::from_secs(3), faults.failed.notified()).await?;
+    assert!(!redis.exists::<_, bool>(&next).await?);
+    // An untouched current pointer still serves requests after a failed speculative scan.
+    assert!(redis.pttl::<_, i64>(&active).await? <= 14000);
+    assert_eq!(first().await?["data"]["nextCursor"], cursor);
+    let staged = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(id) = redis.get::<_, Option<String>>(&next).await? {
+                return Ok::<_, redis::RedisError>(id);
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await??;
+    assert_eq!(first().await?["data"]["nextCursor"], cursor);
+    redis.del::<_, ()>(&active).await?;
+    let promoted = first().await?;
+    assert_eq!(promoted["data"]["content"][0]["id"], 1);
+    assert_eq!(redis.get::<_, String>(&active).await?, staged);
+    assert!(!redis.exists::<_, bool>(&next).await?);
+    Ok(())
+}
+
+#[derive(Clone, Default)]
+struct EngineFaults {
+    fail_fetch: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    failed: std::sync::Arc<tokio::sync::Notify>,
+    swaps: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+async fn engine_proxy(
+    f: &Fixture,
+    faults: EngineFaults,
+) -> Result<(String, tokio::task::JoinHandle<()>)> {
     use axum::{
         body::Bytes,
         http::{Method, StatusCode, Uri},
         response::IntoResponse,
     };
-    use std::sync::{Arc, Mutex};
-    let observed = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let swaps = observed.clone();
     let engine = f.meili.clone();
     let key = f.key.clone();
     let client = f.http.clone();
     let proxy = Router::new().fallback(move |method: Method, uri: Uri, body: Bytes| {
-        let (client, engine, key, swaps) =
-            (client.clone(), engine.clone(), key.clone(), swaps.clone());
+        let (client, engine, key, faults) =
+            (client.clone(), engine.clone(), key.clone(), faults.clone());
         async move {
+            if uri.path().ends_with("/documents/fetch")
+                && faults
+                    .fail_fetch
+                    .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                faults.failed.notify_one();
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({"code":"fetch_failed"})),
+                )
+                    .into_response();
+            }
             let response = client
                 .request(method, format!("{engine}{uri}"))
                 .bearer_auth(key)
@@ -388,7 +480,8 @@ async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
                 .unwrap();
             if uri.path() == "/swap-indexes" {
                 assert!(response.status().is_success());
-                swaps
+                faults
+                    .swaps
                     .lock()
                     .unwrap()
                     .push(serde_json::from_slice(&body).unwrap());
@@ -404,6 +497,13 @@ async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
     let socket = TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}", socket.local_addr()?);
     let listener = tokio::spawn(async move { axum::serve(socket, proxy).await.unwrap() });
+    Ok((url, listener))
+}
+
+// Forward the swap to the engine, then lose its response at the HTTP boundary.
+async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
+    let faults = EngineFaults::default();
+    let (url, listener) = engine_proxy(f, faults.clone()).await?;
     let _process = f.launch_with_engine(true, &url).await?;
     assert_eq!(
         f.http
@@ -413,7 +513,7 @@ async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
             .status(),
         500
     );
-    let swaps = observed.lock().unwrap().clone();
+    let swaps = faults.swaps.lock().unwrap().clone();
     assert_eq!(swaps.len(), 1);
     let existing = f.index_uids().await?;
     for pair in swaps[0].as_array().unwrap() {
@@ -423,7 +523,11 @@ async fn verify_lost_swap_response(f: &Fixture) -> Result<()> {
     Ok(())
 }
 
-async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Result<()> {
+async fn verify_public_search_and_cursor(
+    f: &Fixture,
+    ch: &lapin::Channel,
+    faults: &EngineFaults,
+) -> Result<()> {
     for id in 1..=5 {
         let mut blog = blog_row(id, 1, "缓存失效");
         blog["content"] =
@@ -546,7 +650,8 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
         .json()
         .await?;
     assert_eq!(restarted["data"]["restart"], true);
-    assert_eq!(restarted["data"]["content"][0]["id"], 1);
+    assert_eq!(restarted["data"]["nextCursor"], cursor);
+    verify_warmup(f, cursor, faults).await?;
     let mut row = blog_row(1, 2, "new");
     publish(
         ch,
@@ -556,6 +661,17 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     .await?;
     let projected = f.await_doc(&f.public, 1, "revision", 2.into()).await?;
     assert_eq!(projected["readCount"], 150);
+    let refreshed: Value = f
+        .http
+        .get(f.url(feed))
+        .query(&[("size", "2"), ("cursor", cursor)])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_eq!(refreshed["data"]["restart"], true);
+    assert_eq!(refreshed["data"]["content"][0]["id"], 1);
     publish(ch, true, admin_row(1)).await?;
     f.await_doc(&f.admin, 1, "adminRevision", 8.into()).await?;
     let query = json!({"userId":42,"allData":false,"page":1,"pageSize":5,"draftOnly":true,"keywords":"草稿"});
@@ -576,6 +692,26 @@ async fn verify_public_search_and_cursor(f: &Fixture, ch: &lapin::Channel) -> Re
     )
     .await?;
     f.await_doc(&f.public, 1, "deleted", true.into()).await?;
+    let after_remove: Value = f
+        .http
+        .get(f.url(feed))
+        .query(&[
+            ("size", "2"),
+            ("cursor", refreshed["data"]["nextCursor"].as_str().unwrap()),
+        ])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_eq!(after_remove["data"]["restart"], true);
+    assert!(
+        after_remove["data"]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["id"] != 1)
+    );
     row["title"] = "stale".into();
     publish(
         ch,
@@ -604,6 +740,19 @@ async fn verify_admin_and_versions(f: &Fixture, ch: &lapin::Channel) -> Result<(
         f.post("/inner/blog/admin/search", query.clone()).await?["content"][0]["title"],
         "草稿"
     );
+    let mut compact = query.clone();
+    compact["compact"] = true.into();
+    compact["keywords"] = "endpointneedle".into();
+    let draft = f.post("/inner/blog/admin/search", compact.clone()).await?;
+    assert_eq!(draft["content"][0]["content"], "蓝".repeat(121));
+    assert_eq!(draft["content"][0]["adminRevision"], 8);
+    compact["draftOnly"] = false.into();
+    compact["keywords"] = "".into();
+    let published = f.post("/inner/blog/admin/search", compact.clone()).await?;
+    assert_eq!(published["content"][0]["content"], "a".repeat(121));
+    compact["compact"] = false.into();
+    let legacy = f.post("/inner/blog/admin/search", compact).await?;
+    assert_eq!(legacy["content"][0]["content"], "a".repeat(25000));
     let mut denied = query;
     denied["userId"] = 9.into();
     assert_eq!(
@@ -624,6 +773,25 @@ async fn verify_admin_and_versions(f: &Fixture, ch: &lapin::Channel) -> Result<(
         )
         .await?;
     assert_eq!(restricted["total"], 0);
+    // Live scope wins over a lagging admin document, without losing owner or generation filters.
+    let mut scope = json!({"blogId":1,"ownerId":42,"userId":42,"page":1,"pageSize":10,
+        "historyGeneration":0,"publishedRevisionId":999});
+    let live = f
+        .post("/inner/blog/revisions/search", scope.clone())
+        .await?;
+    assert_eq!(live["content"][0]["currentPublished"], false);
+    scope["userId"] = 41.into();
+    assert_eq!(
+        f.post("/inner/blog/revisions/search", scope.clone())
+            .await?["total"],
+        0
+    );
+    scope["allData"] = true.into();
+    scope["historyGeneration"] = 999.into();
+    assert_eq!(
+        f.post("/inner/blog/revisions/search", scope).await?["total"],
+        0
+    );
     // The admin contract exposes exact page totals above Meilisearch's default cap.
     let documents = (1001..=2005)
         .map(|id| {

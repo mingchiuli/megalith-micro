@@ -186,7 +186,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
 
     @Transactional
     @Override
-    public void publish(BlogPublishCommand command) {
+    public BlogVersion publish(BlogPublishCommand command) {
         maintenance.requireWritable();
         BlogIdentity original = command.identity();
         BlogVersion selected = command.revision();
@@ -254,6 +254,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 published,
                 "REVISION_CREATE");
         }
+        return published;
     }
 
     @Transactional

@@ -17,7 +17,10 @@ pub async fn serve(cfg: Settings) -> Result<()> {
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(60))
         .build()?;
+    let (warm_feed, hints) = tokio::sync::mpsc::channel(1);
+    let (stop, shutdown) = tokio::sync::oneshot::channel();
     let app = Search {
+        warm_feed,
         cfg: cfg.clone(),
         engine: Meili::new(client.clone(), &cfg),
         source: Arc::new(BlogSource(megalith_api::client::BaseClient::new(
@@ -29,10 +32,20 @@ pub async fn serve(cfg: Settings) -> Result<()> {
     app.initialize().await?;
     let listener = TcpListener::bind(cfg.bind).await?;
     let messaging = tokio::spawn(rabbit::supervise(app.clone()));
+    let warmer = app.clone();
+    let mut warmup = tokio::spawn(async move { warmer.warm_feeds(hints, shutdown).await });
     tracing::info!(address = %listener.local_addr()?, maintenance = cfg.maintenance, "search server listening");
     let result = axum::serve(listener, http::router(app))
         .with_graceful_shutdown(shutdown_signal())
         .await;
+    let _ = stop.send(());
+    if tokio::time::timeout(Duration::from_secs(5), &mut warmup)
+        .await
+        .is_err()
+    {
+        warmup.abort();
+        let _ = warmup.await;
+    }
     messaging.abort();
     let _ = messaging.await;
     Ok(result?)

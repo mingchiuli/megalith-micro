@@ -29,6 +29,22 @@ impl Meili {
         body: Option<&Value>,
         missing: Option<&str>,
     ) -> Result<Option<Value>> {
+        static DURATION: std::sync::LazyLock<opentelemetry::metrics::Histogram<f64>> =
+            std::sync::LazyLock::new(|| {
+                opentelemetry::global::meter("micro-search")
+                    .f64_histogram("megalith.meili.request.duration")
+                    .with_unit("s")
+                    .build()
+            });
+        // No URLs, IDs, query text or document data in metric dimensions.
+        let operation = match path {
+            "/health" => "health",
+            p if p.starts_with("/tasks") => "task",
+            p if p.ends_with("/search") => "search",
+            p if p.ends_with("/documents/fetch") => "fetch",
+            _ if method == Method::GET => "read",
+            _ => "write",
+        };
         let mut req = self
             .http
             .request(method, format!("{}{path}", self.base))
@@ -39,9 +55,23 @@ impl Meili {
         if let Some(b) = body {
             req = req.json(b);
         }
-        let res = req.send().await?;
-        let status = res.status();
-        let value: Value = res.json().await?;
+        let started = std::time::Instant::now();
+        let response = async {
+            let res = req.send().await?;
+            Ok::<_, reqwest::Error>((res.status(), res.json::<Value>().await?))
+        }
+        .await;
+        DURATION.record(
+            started.elapsed().as_secs_f64(),
+            &[
+                opentelemetry::KeyValue::new("operation", operation),
+                opentelemetry::KeyValue::new(
+                    "http.response.status_code",
+                    response.as_ref().map_or(0, |(s, _)| i64::from(s.as_u16())),
+                ),
+            ],
+        );
+        let (status, value) = response?;
         if !status.is_success() {
             if status == StatusCode::NOT_FOUND
                 && missing.is_some()

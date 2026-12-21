@@ -83,9 +83,9 @@ public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonN
     List<BlogEntity> findByIdGreaterThanOrderByIdAsc(Long afterId, Pageable pageable);
 
     @Query(
-        value = "UPDATE BlogEntity blog SET blog.readCount = blog.readCount + 1 WHERE blog.id = ?1")
+        value = "UPDATE BlogEntity blog SET blog.readCount = COALESCE(blog.readCount, 0L) + ?2 WHERE blog.id = ?1")
     @Modifying
-    void setReadCount(Long id);
+    void incrementViews(Long id, long delta);
 
     @Modifying
     @Query(

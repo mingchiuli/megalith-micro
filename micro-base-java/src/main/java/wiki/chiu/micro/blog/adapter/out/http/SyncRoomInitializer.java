@@ -23,6 +23,15 @@ public class SyncRoomInitializer implements CollaborationRoomInitializer {
     }
 
     @Override
+    public boolean initialized(String roomId) {
+        return client.head().uri("/inner/rooms/{roomId}/initialize", roomId)
+            .retrieve()
+            // A pre-upgrade Sync only accepts POST. Fall back to the existing seed operation.
+            .onStatus(status -> status.value() == 404 || status.value() == 405, (request, response) -> {})
+            .toBodilessEntity().getStatusCode().value() == 204;
+    }
+
+    @Override
     public void initialize(String roomId, String content) {
         client.post().uri("/inner/rooms/{roomId}/initialize", roomId)
             .body(Map.of("content", content)).retrieve().toBodilessEntity();

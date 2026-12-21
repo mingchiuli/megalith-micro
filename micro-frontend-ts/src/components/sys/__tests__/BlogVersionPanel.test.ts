@@ -111,47 +111,62 @@ describe('BlogVersionPanel', () => {
     wrapper.unmount()
   })
 
-  it('restores a version and emits the complete published content', async () => {
-    const page = versionPage(11)
-    const summary = {
-      ...page.content[0]!,
-      firstPublishedAt: '2026-10-28 12:00:00',
-      currentPublished: false
-    }
-    const restored: BlogVersion = {
-      ...summary,
-      description: 'restored description',
-      content: 'restored content',
-      link: '',
-      renderMode: 'NORMAL',
-      sensitiveContent: []
-    }
-    mocks.GET.mockResolvedValueOnce({ ...page, content: [summary] }).mockResolvedValueOnce(restored)
-    mocks.POST.mockResolvedValue(null)
-    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
-    const wrapper = mount(BlogVersionPanel, {
-      props: {
-        blogId: 11,
-        visible: true
-      },
-      global: { plugins: [ElementPlus] }
-    })
-    await flushPromises()
+  it.each(['combined', 'legacy', 'readback failed'])(
+    'restores without prefetch or replay: %s',
+    async (mode) => {
+      const page = versionPage(11)
+      const summary = {
+        ...page.content[0]!,
+        firstPublishedAt: '2026-10-28 12:00:00',
+        currentPublished: false
+      }
+      const restored: BlogVersion = {
+        ...summary,
+        description: 'restored description',
+        content: 'restored content',
+        link: '',
+        renderMode: 'NORMAL',
+        sensitiveContent: []
+      }
+      mocks.GET.mockResolvedValueOnce({ ...page, content: [summary] })
+      if (mode === 'legacy') mocks.GET.mockResolvedValueOnce(restored)
+      if (mode === 'readback failed') mocks.GET.mockRejectedValueOnce(new Error('failed'))
+      mocks.POST.mockResolvedValue(mode === 'combined' ? restored : null)
+      vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+      const wrapper = mount(BlogVersionPanel, {
+        props: {
+          blogId: 11,
+          visible: true
+        },
+        global: { plugins: [ElementPlus] }
+      })
+      await flushPromises()
 
-    const setupState = (
-      wrapper.vm as unknown as {
-        $: {
-          setupState: {
-            restoreVersion: (version: BlogVersionSummary) => Promise<void>
+      const setupState = (
+        wrapper.vm as unknown as {
+          $: {
+            setupState: {
+              restoreVersion: (version: BlogVersionSummary) => Promise<void>
+            }
           }
         }
-      }
-    ).$.setupState
-    await setupState.restoreVersion(summary)
-    await flushPromises()
+      ).$.setupState
+      await setupState.restoreVersion(summary)
+      await flushPromises()
 
-    expect(mocks.POST).toHaveBeenCalledWith('/sys/blog/11/publish', { revisionId: 110 })
-    expect(wrapper.emitted('restored')?.[0]?.[0]).toEqual(restored)
-    wrapper.unmount()
-  })
+      expect(mocks.POST).toHaveBeenCalledExactlyOnceWith(
+        '/sys/blog/11/publish?bootstrap=true&revisionId=110',
+        { revisionId: 110 }
+      )
+      expect(mocks.GET).toHaveBeenCalledTimes(mode === 'combined' ? 1 : 2)
+      if (mode !== 'combined')
+        expect(mocks.POST.mock.invocationCallOrder[0]).toBeLessThan(
+          mocks.GET.mock.invocationCallOrder[1]!
+        )
+      expect(wrapper.emitted('restored')?.[0]?.[0]).toEqual(
+        mode === 'readback failed' ? undefined : restored
+      )
+      wrapper.unmount()
+    }
+  )
 })
