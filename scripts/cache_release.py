@@ -84,7 +84,6 @@ def verify_artifact_release_order(
 def finalize_release() -> None:
     credentials = f"{os.environ['CENTRAL_USERNAME']}:{os.environ['CENTRAL_PASSWORD']}"
     token = base64.b64encode(credentials.encode()).decode("ascii")
-    print(f"::add-mask::{token}", flush=True)
     namespace = urllib.parse.quote(os.environ["CENTRAL_NAMESPACE"], safe="")
     request = urllib.request.Request(
         f"https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/{namespace}?publishing_type=automatic",
