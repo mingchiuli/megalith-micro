@@ -43,7 +43,7 @@
     "highlight.js": "^11.13.0",
     "lib0": "^0.2.121",
     "markdown-it": "^15.1.1",
-    "md-editor-v3": "^7.1.2",
+    "md-editor-v3": "^7.2.0",
     "ollama": "^0.6.4",
     "pinia": "^4.1.1",
     "sanitize-html": "^2.19.0",
@@ -71,6 +71,6 @@
     "unplugin-vue-components": "^32.1.0",
     "vite": "^8.4.4",
     "vitest": "^5.1.2",
-    "vize": "0.919.0"
+    "vize": "0.920.0"
   }
 }
