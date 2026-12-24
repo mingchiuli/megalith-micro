@@ -14,12 +14,36 @@ import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserListing;
+import wiki.chiu.micro.user.application.model.UserPreparation;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.domain.Role;
 import wiki.chiu.micro.user.domain.User;
 
 public final class AccountViewConvertor {
     private AccountViewConvertor() {
+    }
+
+    public static UserPreparation preparation(ResultSet rows) throws SQLException {
+        Long id = null;
+        Integer status = null;
+        LocalDateTime lockedUntil = null;
+        LocalDateTime updated = null;
+        List<Long> roles = new ArrayList<>();
+        while (rows.next()) {
+            Long role = rows.getObject("role_id", Long.class);
+            if (role != null) {
+                roles.add(role);
+            } else {
+                if (id != null) {
+                    throw new SQLException("Ambiguous account");
+                }
+                id = rows.getLong("id");
+                status = rows.getObject("status", Integer.class);
+                lockedUntil = rows.getObject("password_locked_until", LocalDateTime.class);
+                updated = rows.getObject("updated", LocalDateTime.class);
+            }
+        }
+        return new UserPreparation(id, status, lockedUntil, updated, List.copyOf(roles));
     }
 
     public static UserListing users(ResultSet rows, int page, int size, boolean list) throws SQLException {

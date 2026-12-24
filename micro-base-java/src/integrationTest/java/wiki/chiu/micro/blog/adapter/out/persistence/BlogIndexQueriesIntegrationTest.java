@@ -37,8 +37,10 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.json.JsonMapper;
 
 import wiki.chiu.micro.SqlCapture;
+import wiki.chiu.micro.blog.adapter.in.messaging.BlogMessageConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftSensitiveContentEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
@@ -56,6 +58,7 @@ import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
+import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
@@ -63,9 +66,11 @@ import wiki.chiu.micro.common.enums.BlogOperateEnum;
 import wiki.chiu.micro.common.enums.BlogRenderMode;
 import wiki.chiu.micro.common.enums.BlogRevisionOrigin;
 import wiki.chiu.micro.common.exception.BaseException;
+import wiki.chiu.micro.common.message.BlogChangedMessage;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.OutboxStoreAdapter;
 import wiki.chiu.micro.common.outbox.adapter.out.persistence.repository.OutboxEventRepository;
+import wiki.chiu.micro.common.outbox.adapter.out.serialization.JacksonOutboxEventSerializer;
 import wiki.chiu.micro.common.outbox.application.model.OutboxStatus;
 import wiki.chiu.micro.common.outbox.application.port.in.OutboxAdministration;
 import wiki.chiu.micro.common.outbox.application.service.OutboxServiceImpl;
@@ -84,6 +89,97 @@ class BlogIndexQueriesIntegrationTest {
         result.addEnv("MARIADB_ROOT_PASSWORD", "test-password");
         result.addExposedPort(3306);
         return result;
+    }
+
+    @Test
+    void longDraftSurvivesVersionSaveDeletionAndRecoveryWithoutPublication() {
+        try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            var blogs = context.getBean(BlogRepository.class);
+            var revisions = context.getBean(BlogRevisionRepository.class);
+            var drafts = context.getBean(BlogDraftRepository.class);
+            var draftSpans = context.getBean(BlogDraftSensitiveContentRepository.class);
+            var revisionSpans = context.getBean(BlogRevisionSensitiveContentRepository.class);
+            var outbox = context.getBean(OutboxEventRepository.class);
+            var json = JsonMapper.builder().build();
+            var events = new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}),
+                new JacksonOutboxEventSerializer(json));
+            var mode = new BlogMaintenanceMode(false);
+            var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, revisionSpans, draftSpans, events, mode);
+            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans, revisionSpans, events, mode);
+            var reader = context.getBean(BlogAuthoringReader.class);
+            var queries = queryAdapter(context);
+            var id = blogs.save(blog(0, 0)).getId();
+            assertThat(oneSelect(context, () -> queries.assetOwner(id)).orElseThrow().userId()).isEqualTo(42L);
+            assertThat(queries.publishedOwner(id)).isEmpty();
+            var state = reader.findIdentity(id).orElseThrow();
+            var spans = List.of(new BlogSensitiveSpan(0, 3, 3));
+            var content = new BlogContentCommand("test", "long", "文".repeat(12000), "",
+                BlogRenderMode.SENSITIVE_FILTER, spans);
+            tx.executeWithoutResult(t -> authoring.saveDraftVersion(new BlogVersionWriteCommand(
+                state, null, content, null, 1, 42L, LocalDateTime.now().minusDays(10))));
+            var targets = oneSelect(context, () -> queries.findDeletionTargetsByIds(List.of(id)));
+            tx.executeWithoutResult(t -> writer.deleteByIds(targets, new BlogEventContext(BlogOperateEnum.REMOVE, 42L)));
+            var payload = outbox.findAll().stream().filter(e -> e.getEventType().equals("BlogChangedMessage"))
+                .findFirst().orElseThrow().getPayload();
+            var deleted = BlogMessageConvertor.toCommand(json.readValue(payload, BlogChangedMessage.class)).blog();
+            assertThat(deleted.recovery().deletedAt()).isAfter(deleted.updated());
+            var receipt = json.readValue(json.writeValueAsString(deleted), Blog.class);
+            tx.executeWithoutResult(t -> writer.recoverDeletedBlog(receipt.withEventRevision(2L),
+                new BlogEventContext(BlogOperateEnum.CREATE, 42L)));
+            var restored = reader.findEditorState(id).orElseThrow();
+            assertThat(restored.identity().historyGeneration()).isPositive();
+            assertThat(restored.identity().collaborationEpoch()).isNotEqualTo(state.collaborationEpoch());
+            assertThat(restored.published()).isNull();
+            assertThat(restored.draft().content()).isEqualTo(content.content());
+            assertThat(restored.draft().renderMode()).isEqualTo(BlogRenderMode.SENSITIVE_FILTER);
+            assertThat(restored.draft().sensitiveContent()).isEqualTo(spans);
+            assertThat(queries.publishedOwner(id)).isEmpty();
+            assertThat(outbox.findAll().stream().filter(e -> e.getEventType().equals("BlogChangedMessage")))
+                .hasSize(1);
+        }
+    }
+
+    @Test
+    void recoveryPreservesOfflinePublicationAndIndependentWorkingDraft() {
+        try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            var blogs = context.getBean(BlogRepository.class);
+            var revisions = context.getBean(BlogRevisionRepository.class);
+            var drafts = context.getBean(BlogDraftRepository.class);
+            var draftSpans = context.getBean(BlogDraftSensitiveContentRepository.class);
+            var outbox = context.getBean(OutboxEventRepository.class);
+            var json = JsonMapper.builder().build();
+            var events = new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}),
+                new JacksonOutboxEventSerializer(json));
+            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans,
+                context.getBean(BlogRevisionSensitiveContentRepository.class), events, new BlogMaintenanceMode(false));
+            var publishedAt = LocalDateTime.of(2026, 9, 1, 12, 0);
+            var offlineAt = publishedAt.plusDays(1);
+            var id = tx.execute(t -> {
+                var article = blogs.save(new BlogEntity(null, 42L, publishedAt, 0L, null, publishedAt,
+                    offlineAt, 0, 1L, 1L));
+                article.setPublishedRevisionId(revisions.save(revision(article, 1)).getId());
+                drafts.save(BlogDraftEntity.create(article.getId(), article.getPublishedRevisionId(),
+                    "draft", "summary", "private", "", BlogRenderMode.SENSITIVE_FILTER, 42L, offlineAt));
+                draftSpans.save(new BlogDraftSensitiveContentEntity(null, article.getId(), 0, 3, 3));
+                return article.getId();
+            });
+            var targets = queryAdapter(context).findDeletionTargetsByIds(List.of(id));
+            tx.executeWithoutResult(t -> writer.deleteByIds(targets, new BlogEventContext(BlogOperateEnum.REMOVE, 42L)));
+            var payload = outbox.findAll().stream().filter(e -> e.getEventType().equals("BlogChangedMessage"))
+                .findFirst().orElseThrow().getPayload();
+            var receipt = BlogMessageConvertor.toCommand(json.readValue(payload, BlogChangedMessage.class)).blog();
+            tx.executeWithoutResult(t -> writer.recoverDeletedBlog(receipt.withEventRevision(3L),
+                new BlogEventContext(BlogOperateEnum.CREATE, 42L)));
+            var restored = context.getBean(BlogAuthoringReader.class).findEditorState(id).orElseThrow();
+            assertThat(restored.published().content()).isEqualTo("content");
+            assertThat(restored.identity().offlineAt()).isEqualTo(offlineAt);
+            assertThat(restored.identity().publishedAt()).isEqualTo(publishedAt);
+            assertThat(restored.draft().newerThan(restored.identity())).isTrue();
+            assertThat(restored.draft().content()).isEqualTo("private");
+            assertThat(restored.draft().sensitiveContent()).containsExactly(new BlogSensitiveSpan(0, 3, 3));
+        }
     }
 
     @Test
@@ -427,6 +523,31 @@ class BlogIndexQueriesIntegrationTest {
             assertThat(queries.findDeletionTargetsByUserIds(List.of())).isEmpty();
             assertThat(reader.exportRows(List.of(), 42L, false)).isEmpty();
             assertThat(SQL.statements()).isEmpty();
+        }
+    }
+
+    @Test
+    void fiveArticleDeletionKeepsPerArticleGuardsAndEventsButOnlyFourChildDeletes() {
+        try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            var blogs = context.getBean(BlogRepository.class);
+            var outbox = context.getBean(OutboxEventRepository.class);
+            var writer = new BlogWrapper(blogs, context.getBean(BlogRevisionRepository.class),
+                context.getBean(BlogDraftRepository.class), context.getBean(BlogDraftSensitiveContentRepository.class),
+                context.getBean(BlogRevisionSensitiveContentRepository.class),
+                new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}), event -> "{}"),
+                new BlogMaintenanceMode(false));
+            List<Long> ids = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                ids.add(blogs.save(blog(0, 0)).getId());
+            }
+            var queries = queryAdapter(context);
+            var targets = oneSelect(context, () -> queries.findDeletionTargetsByIds(ids));
+            SQL.clear();
+            tx.executeWithoutResult(t -> writer.deleteByIds(targets, new BlogEventContext(BlogOperateEnum.REMOVE, 42L)));
+            assertThat(SQL.statements()).hasSize(24).noneMatch(sql -> sql.startsWith("select"));
+            assertThat(blogs.count()).isZero();
+            assertThat(outbox.count()).isEqualTo(10);
         }
     }
 

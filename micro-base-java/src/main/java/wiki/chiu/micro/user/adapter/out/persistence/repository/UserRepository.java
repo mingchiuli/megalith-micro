@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import wiki.chiu.micro.user.adapter.out.persistence.entity.UserEntity;
+import wiki.chiu.micro.user.application.model.UserPreparation;
 
 /**
  * @author mingchiuli
@@ -28,11 +29,14 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             entity.avatar = :avatar,
             entity.email = :email,
             entity.phone = :phone,
-            entity.password = :password,
+            entity.password = COALESCE(:password, entity.password),
+            entity.passwordLockedUntil = CASE WHEN :status = :oldStatus THEN entity.passwordLockedUntil ELSE NULL END,
             entity.status = :status,
-            entity.passwordLockedUntil = :passwordLockedUntil,
             entity.updated = :updated
         WHERE entity.id = :id
+          AND entity.status IS NOT DISTINCT FROM :oldStatus
+          AND entity.passwordLockedUntil IS NOT DISTINCT FROM :oldLockedUntil
+          AND entity.updated IS NOT DISTINCT FROM :oldUpdated
         """)
     int updateDetails(
         @Param("id") Long id,
@@ -43,10 +47,12 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
         @Param("phone") String phone,
         @Param("password") String password,
         @Param("status") Integer status,
-        @Param("passwordLockedUntil") LocalDateTime passwordLockedUntil,
+        @Param("oldStatus") Integer oldStatus,
+        @Param("oldLockedUntil") LocalDateTime oldLockedUntil,
+        @Param("oldUpdated") LocalDateTime oldUpdated,
         @Param("updated") LocalDateTime updated);
 
-    default int updateDetails(UserEntity entity, LocalDateTime updated) {
+    default int updateDetails(UserEntity entity, UserPreparation expected, LocalDateTime updated) {
         return updateDetails(
             entity.getId(),
             entity.getUsername(),
@@ -56,13 +62,13 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             entity.getPhone(),
             entity.getPassword(),
             entity.getStatus(),
-            entity.getPasswordLockedUntil(),
+            expected.status(),
+            expected.lockedUntil(),
+            expected.updated(),
             updated);
     }
 
     Optional<UserEntity> findByEmail(String email);
-
-    Optional<UserEntity> findByUsername(String username);
 
     @Modifying
     @Query("""

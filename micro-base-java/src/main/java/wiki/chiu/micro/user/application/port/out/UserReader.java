@@ -13,8 +13,6 @@ public interface UserReader {
 
     Optional<User> findByPhone(String phone);
 
-    Optional<User> findByUsername(String username);
-
     List<User> findAll();
 
     List<Long> findExpiredPasswordLockIds(Integer lockedStatus, int batchSize);

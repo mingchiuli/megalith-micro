@@ -26,6 +26,8 @@ public interface BlogQueryStore {
 
     Optional<BlogOwnership> publishedOwner(Long blogId);
 
+    Optional<BlogOwnership> assetOwner(Long blogId);
+
     List<BlogDeletionTarget> findDeletionTargetsByIds(List<Long> blogIds);
 
     List<BlogDeletionTarget> findDeletionTargetsByUserIds(List<Long> userIds);

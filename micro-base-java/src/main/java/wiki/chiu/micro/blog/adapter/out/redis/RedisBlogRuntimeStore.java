@@ -85,7 +85,9 @@ public class RedisBlogRuntimeStore implements BlogRuntimeStore {
         List<String> expired = new ArrayList<>();
         for (String receipt : Optional.ofNullable(stored).orElseGet(List::of)) {
             Blog blog = deserialize(receipt);
-            if (cutoff.isAfter(blog.updated())) {
+            // Existing receipts predate deletedAt. Keep their original expiry and recovery ID.
+            var deletedAt = blog.recovery() == null ? null : blog.recovery().deletedAt();
+            if (cutoff.isAfter(deletedAt == null ? blog.updated() : deletedAt)) {
                 expired.add(receipt);
             } else {
                 live.add(new DeletedBlogEntry(blog, receipt, recoveryId(receipt)));

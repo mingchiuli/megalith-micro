@@ -10,11 +10,9 @@ public interface RoleReader {
 
     Optional<Role> findById(Long id);
 
-    List<Role> findAll();
+    List<Long> findAllIds();
 
     List<Role> findAllById(Iterable<Long> ids);
-
-    List<Role> findByCodeIn(List<String> codes);
 
     List<Role> findByStatus(Integer status);
 

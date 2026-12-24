@@ -16,5 +16,6 @@ public interface RegistrationTokenStore {
         }
     }
 
-    void consumeForUsername(String token, String username);
+    /** Restore only after a confirmed rollback, never on an ambiguous commit. */
+    Runnable consumeForUsername(String token, String username);
 }

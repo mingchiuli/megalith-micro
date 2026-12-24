@@ -204,6 +204,11 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
     }
 
     @Override
+    public Optional<BlogOwnership> assetOwner(Long blogId) {
+        return blogs.assetOwner(blogId);
+    }
+
+    @Override
     public List<BlogDeletionTarget> findDeletionTargetsByIds(List<Long> blogIds) {
         return deletionTargets(blogIds, false);
     }
@@ -223,7 +228,7 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
             return List.of();
         }
         return snapshots.deletion(ids, byOwner).stream()
-            .map(row -> BlogPersistenceConvertor.toDeletionTarget(row.editorState()))
+            .map(BlogPersistenceConvertor::toDeletionTarget)
             .toList();
     }
 }

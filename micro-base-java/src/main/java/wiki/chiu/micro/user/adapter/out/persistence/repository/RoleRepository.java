@@ -47,7 +47,5 @@ public interface RoleRepository extends JpaRepository<RoleEntity, Long> {
             updated);
     }
 
-    List<RoleEntity> findByCodeIn(List<String> roles);
-
     List<RoleEntity> findByStatus(Integer status);
 }

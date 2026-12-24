@@ -8,7 +8,6 @@ import static wiki.chiu.micro.common.error.ExceptionMessage.MENU_INVALID_OPERATE
 import static wiki.chiu.micro.common.error.ExceptionMessage.MENU_NOT_EXIST;
 import static wiki.chiu.micro.common.error.ExceptionMessage.NO_FOUND;
 
-import java.time.LocalDateTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -22,12 +21,11 @@ import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.user.application.model.MenuDraft;
 import wiki.chiu.micro.user.application.model.MenuExport;
 import wiki.chiu.micro.user.application.model.MenuNode;
+import wiki.chiu.micro.user.application.model.MenuPreparation;
 import wiki.chiu.micro.user.application.port.in.MenuService;
 import wiki.chiu.micro.user.application.port.out.MenuReader;
 import wiki.chiu.micro.user.application.port.out.MenuWriter;
-import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Menu;
-import wiki.chiu.micro.user.domain.Role;
 
 /**
  * @author mingchiuli
@@ -40,15 +38,10 @@ public class MenuServiceImpl implements MenuService {
     private final MenuReader menuRepository;
 
     private final MenuWriter roleMenuAuthorityWrapper;
-    private final RoleReader roleRepository;
 
-    public MenuServiceImpl(
-        MenuReader menuRepository,
-        MenuWriter roleMenuAuthorityWrapper,
-        RoleReader roleRepository) {
+    public MenuServiceImpl(MenuReader menuRepository, MenuWriter roleMenuAuthorityWrapper) {
         this.menuRepository = menuRepository;
         this.roleMenuAuthorityWrapper = roleMenuAuthorityWrapper;
-        this.roleRepository = roleRepository;
     }
 
     @Override
@@ -68,22 +61,14 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public void saveOrUpdate(MenuDraft menu) {
-        validateMenuHierarchy(menu);
-        Menu dealMenu =
-            menu.id() == null
-                ? Menu.blank()
-                : menuRepository.findById(menu.id()).orElseGet(Menu::blank);
-        Menu menuEntity = UserModelConvertor.mergeInto(menu, dealMenu);
-        List<Role> roles = roleRepository.findAll();
-
-        if (HIDE_STATUS.equals(menu.status()) && menu.id() != null) {
-            List<Menu> menuEntities = new ArrayList<>();
-            menuEntities.add(menuEntity);
-            findTargetChildrenMenuId(menu.id(), menuEntities);
-            roleMenuAuthorityWrapper.saveMenus(menuEntities, roleIds(roles), roleCodes(roles));
-        } else {
-            roleMenuAuthorityWrapper.saveMenus(List.of(menuEntity), roleIds(roles), roleCodes(roles));
+        var snapshot = menuRepository.prepare();
+        validateMenuHierarchy(menu, snapshot);
+        List<Long> children = menu.id() == null ? List.of() : descendants(menu.id(), snapshot);
+        if (menu.parentId().equals(menu.id()) || children.contains(menu.parentId())) {
+            throw new BaseException(MENU_INVALID_OPERATE);
         }
+        roleMenuAuthorityWrapper.saveMenu(UserModelConvertor.toMenu(menu),
+            HIDE_STATUS.equals(menu.status()) ? children : List.of(), snapshot.roleIds(), snapshot.roleCodes());
     }
 
     @Override
@@ -93,40 +78,37 @@ public class MenuServiceImpl implements MenuService {
 
     @Override
     public void delete(Long id) {
-        if (menuRepository.existsByParentId(id)) {
+        var snapshot = menuRepository.prepare();
+        if (snapshot.nodes().stream().anyMatch(node -> node.parentId() == id)) {
             throw new BaseException(MENU_INVALID_OPERATE);
         }
-        List<Role> roles = roleRepository.findAll();
-        roleMenuAuthorityWrapper.deleteMenu(id, roleIds(roles), roleCodes(roles));
+        roleMenuAuthorityWrapper.deleteMenu(id, snapshot.roleIds(), snapshot.roleCodes());
     }
 
-    private List<Long> roleIds(List<Role> roles) {
-        return roles.stream().map(Role::id).toList();
-    }
-
-    private List<String> roleCodes(List<Role> roles) {
-        return roles.stream().map(Role::code).toList();
-    }
-
-    private void findTargetChildrenMenuId(Long menuId, List<Menu> menuEntities) {
-        var children = menuRepository.findAll().stream().collect(Collectors.groupingBy(Menu::parentId));
+    private List<Long> descendants(Long menuId, MenuPreparation snapshot) {
+        var children = snapshot.nodes().stream().collect(Collectors.groupingBy(MenuPreparation.Node::parentId));
+        List<Long> ids = new ArrayList<>();
         var pending = new ArrayDeque<Long>();
         var visited = new HashSet<Long>();
         pending.add(menuId);
         visited.add(menuId);
         while (!pending.isEmpty()) {
-            for (Menu child : children.getOrDefault(pending.remove(), List.of())) {
+            for (var child : children.getOrDefault(pending.remove(), List.of())) {
                 if (visited.add(child.id())) {
-                    menuEntities.add(child.withUpdated(LocalDateTime.now()).withStatus(HIDE_STATUS));
+                    ids.add(child.id());
                     pending.add(child.id());
                 }
             }
         }
+        return ids;
     }
 
-    private void validateMenuHierarchy(MenuDraft menu) {
+    private void validateMenuHierarchy(MenuDraft menu, MenuPreparation snapshot) {
         TypeEnum type = TypeEnum.getInstance(menu.type());
-        TypeEnum parentType = getParentType(menu.parentId());
+        TypeEnum parentType = menu.parentId() == 0L ? TypeEnum.CATALOGUE : snapshot.nodes().stream()
+            .filter(node -> node.id() == menu.parentId())
+            .map(node -> TypeEnum.getInstance(node.type()))
+            .findFirst().orElseThrow(() -> new MissException(NO_FOUND));
 
         if (TypeEnum.BUTTON.equals(parentType)) {
             throw new BaseException(BUTTON_MUST_NOT_PARENT);
@@ -140,14 +122,5 @@ public class MenuServiceImpl implements MenuService {
         if (TypeEnum.CATALOGUE.equals(type) && !TypeEnum.CATALOGUE.equals(parentType)) {
             throw new BaseException(CATALOGUE_PARENT_MUST_PARENT);
         }
-    }
-
-    private TypeEnum getParentType(Long parentId) {
-        if (Long.valueOf(0).equals(parentId)) {
-            return TypeEnum.CATALOGUE;
-        }
-        Menu parent =
-            menuRepository.findById(parentId).orElseThrow(() -> new MissException(NO_FOUND));
-        return TypeEnum.getInstance(parent.type());
     }
 }

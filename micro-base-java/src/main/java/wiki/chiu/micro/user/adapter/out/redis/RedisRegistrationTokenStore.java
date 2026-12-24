@@ -59,17 +59,19 @@ public class RedisRegistrationTokenStore implements RegistrationTokenStore {
     }
 
     @Override
-    public void consumeForUsername(String token, String username) {
+    public Runnable consumeForUsername(String token, String username) {
         if (token == null || token.isBlank() || username == null || username.isBlank()) {
             throw new MissException(NO_AUTH);
         }
-        Long consumed =
+        Long deadline =
             redis.execute(
                 RedisScript.of(consumeForUsernameScript, Long.class),
                 List.of(REGISTER_PREFIX + token),
                 username);
-        if (!Long.valueOf(1L).equals(consumed)) {
+        if (deadline == null || deadline <= 0) {
             throw new MissException(NO_AUTH);
         }
+        return () -> redis.opsForValue().setIfAbsent(
+            REGISTER_PREFIX + token, username, Expiration.unixTimestamp(deadline, TimeUnit.MILLISECONDS));
     }
 }

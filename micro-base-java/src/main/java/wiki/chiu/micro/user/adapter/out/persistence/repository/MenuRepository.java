@@ -62,5 +62,7 @@ public interface MenuRepository extends JpaRepository<MenuEntity, Long> {
 
     List<MenuEntity> findAllByOrderByOrderNumDesc();
 
-    boolean existsByParentId(Long id);
+    @Modifying
+    @Query("UPDATE MenuEntity m SET m.status = :status, m.updated = :updated WHERE m.id IN :ids")
+    int updateStatus(List<Long> ids, Integer status, LocalDateTime updated);
 }

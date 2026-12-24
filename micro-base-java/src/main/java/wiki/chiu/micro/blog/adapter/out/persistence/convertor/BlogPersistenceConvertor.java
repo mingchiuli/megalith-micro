@@ -10,7 +10,6 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionSensitiveContentEntity;
 import wiki.chiu.micro.blog.application.model.BlogContentCommand;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
-import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
@@ -408,13 +407,16 @@ public final class BlogPersistenceConvertor {
         BlogWorkingDraft draft,
         BlogVersion revision,
         BlogVersion publishedRevision) {
+        // The indexer resolves the publication by ID from either revision field.
+        boolean sameRevision = revision != null && publishedRevision != null
+            && revision.id().equals(publishedRevision.id());
         return new BlogAdminIndexMessage(
             eventId,
             operation,
             adminSnapshot(identity),
             draftSnapshot(draft),
             revisionSnapshot(revision, identity.historyGeneration()),
-            revisionSnapshot(publishedRevision, identity.historyGeneration()));
+            sameRevision ? null : revisionSnapshot(publishedRevision, identity.historyGeneration()));
     }
 
     public static BlogChangedMessage toPublicMessage(
@@ -470,10 +472,21 @@ public final class BlogPersistenceConvertor {
             safeRevision(original.adminRevision()) + 1, original.collaborationEpoch(), original.historyGeneration());
     }
 
-    public static BlogEntity toRecoveredEntity(Blog blog, int accessMode, long recoveredAdminRevision) {
+    public static BlogEntity toRecoveredEntity(Blog blog, long recoveredAdminRevision) {
         return new BlogEntity(
-            blog.id(), blog.userId(), blog.created(), blog.readCount(), null, null, null,
-            accessMode, safeRevision(blog.eventRevision()), recoveredAdminRevision);
+            blog.id(), blog.userId(), blog.created(), blog.readCount(), null, null,
+            blog.recovery() == null ? null : blog.recovery().offlineAt(),
+            blog.restoredAccess().getCode(), safeRevision(blog.eventRevision()), recoveredAdminRevision);
+    }
+
+    public static BlogDraftEntity recoveredDraft(Blog blog, Long publication, LocalDateTime now) {
+        if (blog.draftOnly()) {
+            return BlogDraftEntity.create(blog.id(), null, blog.title(), blog.description(), blog.content(),
+                blog.link(), blog.restoredMode(), blog.userId(), now);
+        }
+        var draft = blog.recovery().workingDraft();
+        return BlogDraftEntity.create(blog.id(), publication, draft.title(), draft.description(), draft.content(),
+            draft.link(), draft.renderMode(), draft.updatedBy(), draft.updatedAt());
     }
 
     public static BlogRevisionEntity toRecoveredRevisionEntity(
@@ -484,20 +497,24 @@ public final class BlogPersistenceConvertor {
             null,
             blog.id(),
             1L,
-            BlogRevisionOrigin.PUBLICATION,
+            blog.draftOnly() ? BlogRevisionOrigin.DRAFT : BlogRevisionOrigin.PUBLICATION,
             null,
             blog.title(),
             blog.description(),
             blog.content(),
             blog.link(),
-            BlogRenderMode.of(blog.status()),
-            now,
+            blog.restoredMode(),
+            blog.draftOnly() ? null : blog.restoredPublicationTime(now),
             event.operatorUserId() == null ? blog.userId() : event.operatorUserId(),
             now);
     }
 
-    public static BlogSnapshot toDeletedSnapshot(Blog blog, BlogIdentity expected, long publicationRevision) {
-        return new BlogSnapshot(
+    public static BlogChangedMessage deletionEvent(
+        String eventId, BlogEventContext event, BlogDeletionTarget target, long publicationRevision,
+        long adminRevision, LocalDateTime deletedAt) {
+        var blog = target.blog();
+        var expected = target.identity();
+        var snapshot = new BlogSnapshot(
             blog.id(),
             blog.userId(),
             blog.title(),
@@ -513,8 +530,10 @@ public final class BlogPersistenceConvertor {
             expected.publishedAt(),
             expected.offlineAt(),
             expected.accessMode().getCode(),
-            null,
+            target.renderMode().getCode(),
             blog.sensitiveContent());
+        return new BlogChangedMessage(eventId, event.operation().getCode(), publicationRevision,
+            event.operatorUserId(), snapshot, adminRevision, null, deletedAt, draftSnapshot(target.workingDraft()));
     }
 
     public static BlogChangedMessage toChangedMessage(
@@ -559,25 +578,32 @@ public final class BlogPersistenceConvertor {
         String eventId,
         Blog blog,
         BlogRevisionEntity revision,
-        BlogIdentity identity) {
+        BlogIdentity identity,
+        BlogWorkingDraft draft) {
+        var restored = revisionSnapshot(revision, blog.sensitiveContent(), identity.historyGeneration());
         return new BlogAdminIndexMessage(
             eventId,
             "RECOVER",
             adminSnapshot(identity),
-            null,
-            revisionSnapshot(revision, blog.sensitiveContent(), identity.historyGeneration()),
-            revisionSnapshot(revision, blog.sensitiveContent(), identity.historyGeneration()));
+            draftSnapshot(draft),
+            restored,
+            null);
     }
 
-    public static BlogDeletionTarget toDeletionTarget(BlogEditorState state) {
+    public static BlogDeletionTarget toDeletionTarget(BlogSnapshotConvertor.Snapshot snapshot) {
+        var state = snapshot.editorState();
         var identity = state.identity();
         var blog = state.published();
+        var draft = state.draft();
+        var mode = blog == null
+            ? (draft == null ? BlogRenderMode.NORMAL : draft.renderMode())
+            : snapshot.versions().getFirst().renderMode();
         if (blog == null) {
-            var draft = state.draft();
             blog = new Blog(identity.id(), identity.userId(), draft == null ? "" : draft.title(),
                 draft == null ? "" : draft.description(), draft == null ? "" : draft.content(), identity.created(),
                 draft == null ? identity.created() : draft.updatedAt(), BlogStatusEnum.DRAFT.getCode(),
-                draft == null ? "" : draft.link(), identity.readCount(), identity.adminRevision());
+                draft == null ? "" : draft.link(), identity.readCount(), identity.adminRevision(),
+                draft == null ? List.of() : draft.sensitiveContent());
         }
         return new BlogDeletionTarget(
             blog,
@@ -585,7 +611,8 @@ public final class BlogPersistenceConvertor {
                 identity.id(), identity.userId(), identity.created(), identity.readCount(),
                 identity.publishedRevisionId(), identity.publishedAt(), identity.offlineAt(),
                 identity.accessMode(), safeRevision(identity.publicationRevision()),
-                safeRevision(identity.adminRevision()), identity.collaborationEpoch(), identity.historyGeneration()));
+                safeRevision(identity.adminRevision()), identity.collaborationEpoch(), identity.historyGeneration()),
+            mode, state.published() == null ? null : draft);
     }
 
     public static BlogAdminIndexSnapshot toAdminIndexSnapshot(

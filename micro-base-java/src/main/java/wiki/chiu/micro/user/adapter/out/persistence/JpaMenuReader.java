@@ -14,6 +14,7 @@ import wiki.chiu.micro.user.adapter.out.persistence.convertor.DirectoryConvertor
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.UserPersistenceConvertor;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.MenuRepository;
 import wiki.chiu.micro.user.application.model.MenuExport;
+import wiki.chiu.micro.user.application.model.MenuPreparation;
 import wiki.chiu.micro.user.application.port.out.MenuReader;
 import wiki.chiu.micro.user.domain.Menu;
 
@@ -75,7 +76,10 @@ public class JpaMenuReader implements MenuReader {
     }
 
     @Override
-    public boolean existsByParentId(Long parentId) {
-        return menus.existsByParentId(UserPersistenceConvertor.parentReference(parentId));
+    public MenuPreparation prepare() {
+        return jdbc.sql("""
+            SELECT id, parent_id, type, NULL AS role_id, NULL AS code FROM m_menu
+            UNION ALL SELECT NULL, NULL, NULL, id, code FROM m_role
+            """).query(DirectoryConvertor::menuPreparation);
     }
 }

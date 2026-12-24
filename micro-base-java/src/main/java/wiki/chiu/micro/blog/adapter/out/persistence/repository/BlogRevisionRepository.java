@@ -18,8 +18,8 @@ public interface BlogRevisionRepository
     List<BlogRevisionEntity> findByIdGreaterThanOrderByIdAsc(Long id, Pageable pageable);
 
     @Modifying
-    @Query("DELETE FROM BlogRevisionEntity entity WHERE entity.blogId = :blogId")
-    int deleteByBlogId(@Param("blogId") Long blogId);
+    @Query("DELETE FROM BlogRevisionEntity entity WHERE entity.blogId IN :ids")
+    int deleteByBlogIds(@Param("ids") List<Long> ids);
 
     @Modifying
     @Query(

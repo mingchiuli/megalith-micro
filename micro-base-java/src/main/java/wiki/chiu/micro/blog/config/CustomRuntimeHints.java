@@ -46,6 +46,7 @@ public class CustomRuntimeHints implements RuntimeHintsRegistrar {
                 BlogVersionVo.class,
                 BlogVersionSummaryVo.class,
                 BlogVersionComparisonVo.class,
+                Blog.Recovery.class,
                 BlogWorkingDraft.class);
 
         hints

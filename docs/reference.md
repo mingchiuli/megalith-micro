@@ -45,9 +45,17 @@ continues to require fresh reads.
 
 ### Cross-border request budgets
 
-Count application SQL statements and Meilisearch HTTP calls on the synchronous path, not
-Ethernet packets or total browser requests. Connection setup, transaction control, async work
-and writes are separate. Add gateway authorization to the business operation unless noted.
+Target one synchronous cross-border read per user action and normally at most two.
+Count application SQL statements and Meilisearch HTTP calls, including session restoration,
+authorization, retries and blocking refreshes; parallel requests still count. Track writes,
+transaction control and background work separately. Asynchronous work can take more calls,
+but must not block interactions or hold resources needed by foreground requests indefinitely.
+These are operation budgets, not measurements of physical network round trips.
+
+Explicit SQL/JPQL joins are prohibited, including in `JdbcClient` projections and migration
+scripts. Use bounded subqueries or independent `UNION ALL` branches in a single statement;
+assemble related rows in persistence convertors. Run `./gradlew :micro-base-java:checkNoSqlJoins`
+and verify the query budget and ordering against MariaDB.
 
 | Frontend operation | Normal remote reads | Why |
 | --- | --- | --- |
@@ -66,6 +74,8 @@ and writes are separate. Add gateway authorization to the business operation unl
 | Restore a version | 1 before writing | Reuse the preview or include the authorized version in the publish response. A legacy response can require a separate GET after success, never another publish. |
 | Article export | 2 per page | Request matching IDs only, then read authorized articles, versions and spans together, preserving search order. |
 | User management / authority management | 1 each | Include enabled role choices or the service directory in the first statement. User pagination and authority refreshes request only their rows. |
+| Register and log in | 2 | One account and default-role snapshot, then one independent login snapshot. |
+| Edit user, authority or menu and refresh | 2 | One preparation read and one list read. Menu writes load only tree edges/types and eviction keys, not all menu and role fields. |
 | Role pages, role permissions, menu selections and directory exports | 1 per endpoint | Page parents before expanding memberships. |
 
 `ReadBudget.oneSelect` checks MariaDB session counters in integration tests, including reads
@@ -621,6 +631,13 @@ a coordinated maintenance window when old and new replicas are incompatible:
 4. Verify independent new drafts, cross-replica collaboration, historical restoration, 409 on old-epoch
    writes, automatic renewal, and forced closure of a raw client at ticket expiry before restoring traffic.
 
+Before upgrading Base, run [expand-outbox-payload.sql](sql/base/expand-outbox-payload.sql)
+on the application database during a maintenance window. Confirm `m_outbox_event.payload`
+is `MEDIUMTEXT` or larger before resuming writes. An event may carry both draft and
+publication text; the article column limit is not an event size limit. Do not shrink the
+column on rollback. Avoid mixing old and new recycle consumers while deleting or recovering
+articles: old consumers cannot preserve the new recovery metadata.
+
 Before upgrading an existing database to version-history indexing, ensure MariaDB has
 `m_blog.history_generation` as `BIGINT NOT NULL DEFAULT 0`. Existing rows and newly created
 articles start at generation zero. Each recovery uses the new revision's database-generated ID
@@ -801,6 +818,14 @@ and call `POST /inner/search/index/rebuild` on the local search service. Set
 
 Recycle-bin responses identify records by a SHA-256 `recoveryId` derived from their original
 serialized Redis bytes. Missing or expired records return 404, and conflicting restores return 409.
+New receipts expire seven days after deletion, independently of the content timestamp.
+Legacy receipts without a deletion time retain the old cutoff. Restoring a draft creates a
+new draft history generation, never a public publication. New deletion events also preserve
+offline state and any separate working draft. Missing draft data in old receipts cannot be reconstructed.
+
+Registration consumes the username-bound token once. A confirmed database rollback restores it
+only if the key is still absent and only until the original Redis deadline. An ambiguous commit
+does not reactivate the token; verify the account before issuing a replacement.
 
 Login-code issuance reserves its Redis entry before delivery, compensates failed delivery using a
 reservation identifier, and verifies/consumes each code atomically.

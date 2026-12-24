@@ -17,10 +17,4 @@ public record Authority(
     LocalDateTime updated,
     Integer type,
     Integer status) {
-
-    /** A transient authority that has not been stored yet. */
-    public static Authority blank() {
-        return new Authority(
-            null, null, null, null, null, null, null, null, null, null, null);
-    }
 }

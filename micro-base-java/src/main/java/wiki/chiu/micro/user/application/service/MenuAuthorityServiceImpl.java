@@ -11,7 +11,6 @@ import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorityWriter;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.MenuAuthority;
-import wiki.chiu.micro.user.domain.Role;
 
 public class MenuAuthorityServiceImpl implements MenuAuthorityService {
 
@@ -35,8 +34,7 @@ public class MenuAuthorityServiceImpl implements MenuAuthorityService {
             authorityIds.stream()
                 .map(authorityId -> new MenuAuthority(null, menuId, authorityId, null, null))
                 .toList();
-        List<Long> roleIds = roleRepository.findAll().stream().map(Role::id).toList();
-        menuAuthorityWrapper.saveAuthority(menuId, menuAuthorities, roleIds);
+        menuAuthorityWrapper.saveAuthority(menuId, menuAuthorities, roleRepository.findAllIds());
     }
 
     @Override

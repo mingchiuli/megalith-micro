@@ -40,7 +40,7 @@ public class BlogAssetServiceImpl implements BlogAssetService {
         boolean ownObject = objectName.startsWith(ownerPrefix(userId));
         boolean managedBlogObject =
             !ownObject && blogId != null
-                && blogs.publishedOwner(blogId).stream()
+                && blogs.assetOwner(blogId).stream()
                 .anyMatch(
                     blog ->
                         canEdit(blog, userId, dataPermissions)
@@ -57,7 +57,7 @@ public class BlogAssetServiceImpl implements BlogAssetService {
         if (blogId == null) {
             return userId;
         }
-        BlogOwnership blog = blogs.publishedOwner(blogId).orElseThrow(() -> new MissException(NO_AUTH));
+        BlogOwnership blog = blogs.assetOwner(blogId).orElseThrow(() -> new MissException(NO_AUTH));
         if (!canEdit(blog, userId, dataPermissions)) {
             throw new MissException(NO_AUTH);
         }

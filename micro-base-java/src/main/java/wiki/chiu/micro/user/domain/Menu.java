@@ -19,17 +19,6 @@ public record Menu(
     LocalDateTime created,
     LocalDateTime updated) {
 
-    /** A transient menu entry that has not been stored yet. */
-    public static Menu blank() {
-        return new Menu(null, null, null, null, null, null, null, null, null, null, null, null);
-    }
-
-    public Menu withUpdated(LocalDateTime newUpdated) {
-        return new Menu(
-            id, parentId, title, name, url, component, type, icon, orderNum, status, created,
-            newUpdated);
-    }
-
     public Menu withStatus(Integer newStatus) {
         return new Menu(
             id, parentId, title, name, url, component, type, icon, orderNum, newStatus, created,

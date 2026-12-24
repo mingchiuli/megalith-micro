@@ -4,28 +4,32 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
 import wiki.chiu.micro.common.error.ExceptionMessage;
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.user.application.port.out.RegistrationTokenStore;
-import wiki.chiu.micro.user.application.port.out.UserReader;
 import wiki.chiu.micro.user.application.model.RegistrationDraft;
+import wiki.chiu.micro.user.application.model.UserPreparation;
+import wiki.chiu.micro.user.application.port.out.AccountViewReader;
+import wiki.chiu.micro.user.application.port.out.RegistrationTokenStore;
 
 class UserServiceImplTest {
+
+    private final AccountViewReader users = mock(AccountViewReader.class);
+    private final UserPreparation prepared = new UserPreparation(null, null, null, null, List.of(1L));
 
     @Test
     void registrationRejectsExpiredTokenBeforePersistence() {
@@ -33,7 +37,8 @@ class UserServiceImplTest {
         UserDraftPersister userDrafts = mock(UserDraftPersister.class);
         RegistrationServiceImpl service =
             new RegistrationServiceImpl(
-                tokens, mock(UserReader.class), userDrafts, "https://example.com/register/");
+                tokens, users, userDrafts, "https://example.com/register/");
+        when(users.prepareUser(null, "alice", List.of("user"))).thenReturn(prepared);
         RegistrationDraft request =
             new RegistrationDraft(
                 "alice",
@@ -51,18 +56,19 @@ class UserServiceImplTest {
         MissException exception = assertThrows(MissException.class, () -> service.register(request));
 
         assertEquals("没有权限", exception.getMessage());
-        verify(userDrafts, never()).save(any());
+        verifyNoInteractions(userDrafts);
     }
 
     @Test
     void registrationConsumesTokenBeforePersistingUser() {
         RegistrationTokenStore tokens = mock(RegistrationTokenStore.class);
-        UserReader users = mock(UserReader.class);
         UserDraftPersister userDrafts = mock(UserDraftPersister.class);
         RegistrationServiceImpl service =
             new RegistrationServiceImpl(
                 tokens, users, userDrafts, "https://example.com/register/");
-        when(users.findByUsername("alice")).thenReturn(Optional.empty());
+        when(users.prepareUser(null, "alice", List.of("user"))).thenReturn(prepared);
+        Runnable restore = mock(Runnable.class);
+        when(tokens.consumeForUsername("token", "alice")).thenReturn(restore);
         RegistrationDraft request =
             new RegistrationDraft(
                 "alice",
@@ -77,7 +83,7 @@ class UserServiceImplTest {
 
         InOrder order = inOrder(tokens, userDrafts);
         order.verify(tokens).consumeForUsername("token", "alice");
-        order.verify(userDrafts).save(any());
+        order.verify(userDrafts).persist(any(), eq(prepared), eq(restore));
     }
 
     @Test
@@ -87,7 +93,7 @@ class UserServiceImplTest {
         RegistrationServiceImpl service =
             new RegistrationServiceImpl(
                 tokens,
-                mock(UserReader.class),
+                users,
                 mock(UserDraftPersister.class),
                 "https://example.com/register/");
 

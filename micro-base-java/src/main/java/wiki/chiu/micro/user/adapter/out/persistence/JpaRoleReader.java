@@ -33,18 +33,13 @@ public class JpaRoleReader implements RoleReader {
     }
 
     @Override
-    public List<Role> findAll() {
-        return UserPersistenceConvertor.toRoles(roles.findAll());
+    public List<Long> findAllIds() {
+        return jdbc.sql("SELECT id FROM m_role ORDER BY id").query(Long.class).list();
     }
 
     @Override
     public List<Role> findAllById(Iterable<Long> ids) {
         return UserPersistenceConvertor.toRoles(roles.findAllById(ids));
-    }
-
-    @Override
-    public List<Role> findByCodeIn(List<String> codes) {
-        return UserPersistenceConvertor.toRoles(roles.findByCodeIn(codes));
     }
 
     @Override

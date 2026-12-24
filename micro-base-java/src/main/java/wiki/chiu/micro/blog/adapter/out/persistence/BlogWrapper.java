@@ -3,7 +3,6 @@ package wiki.chiu.micro.blog.adapter.out.persistence;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +21,7 @@ import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
 import wiki.chiu.micro.blog.application.port.out.BlogWriter;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
-import wiki.chiu.micro.common.enums.BlogAccessMode;
-import wiki.chiu.micro.common.enums.BlogStatusEnum;
+import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 import wiki.chiu.micro.common.error.CommonErrorCode;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.common.model.BlogSnapshot;
@@ -70,15 +68,12 @@ public class BlogWrapper implements BlogWriter {
             blog.adminRevision() == null
                 ? Math.max(System.currentTimeMillis(), safeRevision(blog.eventRevision()) + 1)
                 : blog.adminRevision();
-        int accessMode =
-            Objects.equals(blog.status(), BlogStatusEnum.HIDE.getCode())
-                ? BlogAccessMode.RESTRICTED.getCode()
-                : BlogAccessMode.PUBLIC.getCode();
-        BlogEntity identity = BlogPersistenceConvertor.toRecoveredEntity(blog, accessMode, recoveredAdminRevision);
+        BlogEntity identity = BlogPersistenceConvertor.toRecoveredEntity(blog, recoveredAdminRevision);
         try {
             blogs.insertRecovered(
                 identity.getId(), identity.getUserId(), identity.getCreated(), identity.getReadCount(),
-                identity.getAccessMode(), identity.getPublicationRevision(), identity.getAdminRevision(), identity.getCollaborationEpoch());
+                identity.getAccessMode(), identity.getPublicationRevision(), identity.getAdminRevision(),
+                identity.getCollaborationEpoch(), identity.getOfflineAt());
         } catch (org.springframework.dao.DataIntegrityViolationException failure) {
             throw new BaseException(CommonErrorCode.CONFLICT, "blog already restored: " + blog.id());
         }
@@ -86,14 +81,23 @@ public class BlogWrapper implements BlogWriter {
         BlogRevisionEntity revision =
             revisions.save(
                 BlogPersistenceConvertor.toRecoveredRevisionEntity(blog, event, now));
-        identity.setPublishedRevisionId(revision.getId());
         identity.setHistoryGeneration(revision.getId());
-        identity.setPublishedAt(revision.getFirstPublishedAt());
-        identity.setPublicationRevision(Math.max(1L, identity.getPublicationRevision()));
-        if (blogs.attachRecoveredPublication(
-                identity.getId(), revision.getId(), identity.getPublishedAt(),
-                identity.getPublicationRevision()) != 1) {
-            throw conflict(blog.id());
+        if (blog.draftOnly()) {
+            // The new revision starts a fresh history without making the article public.
+            if (blogs.attachRecoveredDraft(blog.id(), revision.getId()) != 1) {
+                throw conflict(blog.id());
+            }
+        } else {
+            identity.setPublishedRevisionId(revision.getId());
+            identity.setPublishedAt(blog.restoredPublicationTime(now));
+            identity.setPublicationRevision(Math.max(1L, identity.getPublicationRevision()));
+            if (blogs.attachRecoveredPublication(
+                    identity.getId(), revision.getId(), identity.getPublishedAt(),
+                    identity.getPublicationRevision()) != 1) {
+                throw conflict(blog.id());
+            }
+            enqueue(BlogPersistenceConvertor.snapshot(identity, revision, blog.sensitiveContent()),
+                event, recoveredAdminRevision);
         }
         revisionSensitive.saveAll(
             blog.sensitiveContent().stream()
@@ -102,36 +106,50 @@ public class BlogWrapper implements BlogWriter {
                     span ->
                         BlogPersistenceConvertor.toRevisionSpanEntity(revision.getId(), span))
                 .toList());
-        enqueue(
-            BlogPersistenceConvertor.snapshot(identity, revision, blog.sensitiveContent()),
-            event,
-            recoveredAdminRevision);
-        enqueueAdminRecovery(
-            blog, revision, BlogPersistenceConvertor.toIdentity(identity), event);
+        BlogWorkingDraft restoredDraft = null;
+        var extra = blog.recovery() == null ? null : blog.recovery().workingDraft();
+        if (blog.draftOnly() || extra != null) {
+            var draft = drafts.save(BlogPersistenceConvertor.recoveredDraft(blog, identity.getPublishedRevisionId(), now));
+            var spans = blog.draftOnly() ? blog.sensitiveContent() : extra.sensitiveContent();
+            draftSensitive.saveAll(spans.stream().distinct()
+                .map(span -> BlogPersistenceConvertor.toDraftSpanEntity(blog.id(), span)).toList());
+            restoredDraft = BlogPersistenceConvertor.toDraft(draft, spans);
+        }
+        enqueueAdminRecovery(blog, revision, BlogPersistenceConvertor.toIdentity(identity), restoredDraft);
     }
 
     @Transactional
     @Override
     public void deleteByIds(List<BlogDeletionTarget> deleted, BlogEventContext event) {
         maintenance.requireWritable();
-        // Acquire aggregate locks in the same order across overlapping batches.
-        for (BlogDeletionTarget target : deleted.stream()
-            .sorted(Comparator.comparing(target -> target.identity().id())).toList()) {
+        var ordered = deleted.stream().sorted(Comparator.comparing(target -> target.identity().id())).toList();
+        for (int start = 0; start < ordered.size(); start += 100) {
+            deleteBatch(ordered.subList(start, Math.min(start + 100, ordered.size())), event);
+        }
+    }
+
+    private void deleteBatch(List<BlogDeletionTarget> batch, BlogEventContext event) {
+        // All roots in this batch must be reserved before touching any child row.
+        for (var target : batch) {
+            var expected = target.identity();
+            if (blogs.reserveDeletion(expected.id(), expected.publicationRevision(), expected.adminRevision(),
+                    expected.collaborationEpoch()) != 1) {
+                throw conflict(expected.id());
+            }
+        }
+        var ids = batch.stream().map(target -> target.identity().id()).toList();
+        revisionSensitive.deleteByBlogIds(ids);
+        revisions.deleteByBlogIds(ids);
+        draftSensitive.deleteByBlogIds(ids);
+        drafts.deleteByBlogIds(ids);
+        var deletedAt = LocalDateTime.now();
+        for (var target : batch) {
             Blog blog = target.blog();
             BlogIdentity expected = target.identity();
             long publicationRevision =
                 (expected.publicationRevision() == null ? 0L : expected.publicationRevision()) + 1;
             long adminRevision =
                 (expected.adminRevision() == null ? 0L : expected.adminRevision()) + 1;
-            if (blogs.reserveDeletion(
-                    blog.id(), expected.publicationRevision(), expected.adminRevision(),
-                    expected.collaborationEpoch()) != 1) {
-                throw conflict(blog.id());
-            }
-            revisionSensitive.deleteByBlogId(blog.id());
-            revisions.deleteByBlogId(blog.id());
-            drafts.deleteByBlogId(blog.id());
-            draftSensitive.deleteByBlogId(blog.id());
             if (blogs.deleteByIdAndRevisions(
                     blog.id(),
                     expected.publicationRevision(),
@@ -139,11 +157,10 @@ public class BlogWrapper implements BlogWriter {
                 != 1) {
                 throw conflict(blog.id());
             }
-            enqueue(
-                BlogPersistenceConvertor.toDeletedSnapshot(blog, expected, publicationRevision),
-                event,
-                adminRevision);
-            enqueueAdminDelete(blog, expected, adminRevision, event);
+            outbox.enqueue(OutboxProducer.BLOG, "BLOG", blog.id(),
+                eventId -> BlogPersistenceConvertor.deletionEvent(
+                    eventId, event, target, publicationRevision, adminRevision, deletedAt));
+            enqueueAdminDelete(blog, expected, adminRevision);
         }
     }
 
@@ -164,7 +181,7 @@ public class BlogWrapper implements BlogWriter {
     }
 
     private void enqueueAdminDelete(
-        Blog blog, BlogIdentity identity, long adminRevision, BlogEventContext event) {
+        Blog blog, BlogIdentity identity, long adminRevision) {
         outbox.enqueue(
             OutboxProducer.BLOG,
             "BLOG",
@@ -177,13 +194,13 @@ public class BlogWrapper implements BlogWriter {
         Blog blog,
         BlogRevisionEntity revision,
         BlogIdentity identity,
-        BlogEventContext event) {
+        BlogWorkingDraft draft) {
         outbox.enqueue(
             OutboxProducer.BLOG,
             "BLOG",
             identity.id(),
             eventId ->
-                BlogPersistenceConvertor.toAdminRecoveryMessage(eventId, blog, revision, identity));
+                BlogPersistenceConvertor.toAdminRecoveryMessage(eventId, blog, revision, identity, draft));
     }
 
     private static long safeRevision(Long revision) {

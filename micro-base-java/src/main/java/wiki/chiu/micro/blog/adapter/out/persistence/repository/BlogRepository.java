@@ -26,6 +26,14 @@ public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonN
     Optional<BlogOwnership> publishedOwner(@Param("id") Long id);
 
     @Query("""
+        SELECT new wiki.chiu.micro.blog.application.model.BlogOwnership(
+            b.userId, (SELECT r.link FROM BlogRevisionEntity r
+                       WHERE r.blogId = b.id AND r.id = b.publishedRevisionId))
+        FROM BlogEntity b WHERE b.id = :id
+        """)
+    Optional<BlogOwnership> assetOwner(@Param("id") Long id);
+
+    @Query("""
         SELECT new wiki.chiu.micro.blog.application.model.BlogReadCount(b.id, COALESCE(b.readCount, 0L))
         FROM BlogEntity b WHERE b.id IN :ids
         """)
@@ -35,8 +43,10 @@ public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonN
     @Query(
         """
         INSERT INTO BlogEntity
-            (id, userId, created, readCount, accessMode, publicationRevision, adminRevision, collaborationEpoch, historyGeneration)
-        VALUES (:id, :userId, :created, :readCount, :accessMode, :publicationRevision, :adminRevision, :collaborationEpoch, 0L)
+            (id, userId, created, readCount, accessMode, publicationRevision, adminRevision, collaborationEpoch,
+             historyGeneration, offlineAt)
+        VALUES (:id, :userId, :created, :readCount, :accessMode, :publicationRevision, :adminRevision,
+                :collaborationEpoch, 0L, :offlineAt)
         """)
     int insertRecovered(
         @Param("id") Long id,
@@ -45,7 +55,15 @@ public interface BlogRepository extends JpaRepository<@NonNull BlogEntity, @NonN
         @Param("readCount") Long readCount,
         @Param("accessMode") Integer accessMode,
         @Param("publicationRevision") Long publicationRevision,
-        @Param("adminRevision") Long adminRevision, @Param("collaborationEpoch") String collaborationEpoch);
+        @Param("adminRevision") Long adminRevision, @Param("collaborationEpoch") String collaborationEpoch,
+        @Param("offlineAt") LocalDateTime offlineAt);
+
+    @Modifying
+    @Query("""
+        UPDATE BlogEntity b SET b.historyGeneration = :revisionId
+        WHERE b.id = :id AND b.publishedRevisionId IS NULL AND b.historyGeneration = 0
+        """)
+    int attachRecoveredDraft(Long id, Long revisionId);
 
     @Modifying
     @Query("UPDATE BlogEntity b SET b.collaborationEpoch = :nextEpoch WHERE b.id = :id AND b.collaborationEpoch = :expectedEpoch")

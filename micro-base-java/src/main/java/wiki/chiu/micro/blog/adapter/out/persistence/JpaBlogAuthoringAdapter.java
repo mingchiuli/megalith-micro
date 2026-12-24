@@ -124,9 +124,9 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             throw conflict(original.id());
         }
         if (command.draft() != null) {
-            drafts.deleteByBlogId(original.id());
+            drafts.deleteByBlogIds(List.of(original.id()));
         }
-        draftSensitive.deleteByBlogId(original.id());
+        draftSensitive.deleteByBlogIds(List.of(original.id()));
         enqueueAdmin(
             BlogPersistenceConvertor.withAdminRevision(original, expectedAdmin + 1),
             null,
@@ -223,8 +223,8 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 archivedVersion =
                     BlogPersistenceConvertor.toVersion(archived, command.archivedDraft().sensitiveContent());
             }
-            drafts.deleteByBlogId(original.id());
-            draftSensitive.deleteByBlogId(original.id());
+            drafts.deleteByBlogIds(List.of(original.id()));
+            draftSensitive.deleteByBlogIds(List.of(original.id()));
         }
 
         BlogVersion published =
@@ -321,7 +321,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
 
     private void replaceDraftSensitive(
         Long blogId, List<BlogSensitiveSpan> spans) {
-        draftSensitive.deleteByBlogId(blogId);
+        draftSensitive.deleteByBlogIds(List.of(blogId));
         draftSensitive.saveAll(
             spans.stream()
                 .distinct()

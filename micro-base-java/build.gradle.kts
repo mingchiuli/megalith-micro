@@ -24,6 +24,30 @@ dependencies {
 }
 
 val integrationTest = sourceSets.create("integrationTest")
+
+// Repository annotation tests cannot see JdbcClient text blocks or migration scripts.
+val checkNoSqlJoins by tasks.registering {
+    group = "verification"
+    val sources = files(
+        fileTree("src/main/java") { include("**/adapter/out/persistence/**/*.java") },
+        fileTree("src/main/resources") { include("**/*.sql") },
+        rootProject.fileTree("docs/sql") { include("**/*.sql") }
+    )
+    inputs.files(sources)
+    doLast {
+        val keyword = Regex("""(?i)(?<!\.)\b(?:straight_)?join\b""")
+        sources.forEach { file ->
+            file.readLines().forEachIndexed { index, line ->
+                val code = line.substringBefore("//").substringBefore("--")
+                check(!keyword.containsMatchIn(code)) {
+                    "$file:${index + 1}: use a scalar subquery or UNION ALL projection, not a SQL join"
+                }
+            }
+        }
+    }
+}
+tasks.named("check") { dependsOn(checkNoSqlJoins) }
+
 integrationTest.resources.srcDir(rootProject.file("docs/sql"))
 integrationTest.compileClasspath += sourceSets.main.get().output
 integrationTest.runtimeClasspath += sourceSets.main.get().output

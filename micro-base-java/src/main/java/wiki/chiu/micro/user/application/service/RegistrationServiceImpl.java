@@ -10,17 +10,16 @@ import java.util.List;
 import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.exception.ValidationException;
 import wiki.chiu.micro.user.application.model.RegistrationDraft;
-import wiki.chiu.micro.user.application.model.UserDraft;
 import wiki.chiu.micro.user.application.port.in.RegistrationService;
+import wiki.chiu.micro.user.application.port.out.AccountViewReader;
 import wiki.chiu.micro.user.application.port.out.RegistrationTokenStore;
-import wiki.chiu.micro.user.application.port.out.UserReader;
 import wiki.chiu.micro.user.domain.PhonePlaceholderGenerator;
 
 public class RegistrationServiceImpl implements RegistrationService {
 
     private final RegistrationTokenStore tokens;
 
-    private final UserReader users;
+    private final AccountViewReader views;
 
     private final UserDraftPersister userDrafts;
 
@@ -28,11 +27,11 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     public RegistrationServiceImpl(
         RegistrationTokenStore tokens,
-        UserReader users,
+        AccountViewReader views,
         UserDraftPersister userDrafts,
         String registerPagePrefix) {
         this.tokens = tokens;
-        this.users = users;
+        this.views = views;
         this.userDrafts = userDrafts;
         this.registerPagePrefix = registerPagePrefix;
     }
@@ -55,32 +54,18 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     @Override
     public void register(RegistrationDraft request) {
-        validatePolicy(request);
+        var roles = List.of(USER);
+        var expected = views.prepareUser(null, request.username(), roles);
+        if (StatusEnum.HIDE.getCode().equals(expected.status()) || expected.roleIds().size() != 1) {
+            throw new ValidationException("registration arguments are invalid");
+        }
         RegistrationDraft normalized =
             hasLength(request.phone())
                 ? request
                 : request.withPhone(PhonePlaceholderGenerator.generate());
-        UserDraft user = toUserDraft(normalized);
-        tokens.consumeForUsername(request.token(), request.username());
-        userDrafts.save(user);
-    }
-
-    private void validatePolicy(RegistrationDraft request) {
-        users
-            .findByUsername(request.username())
-            .filter(user -> StatusEnum.HIDE.getCode().equals(user.status()))
-            .ifPresent(
-                _ -> {
-                    throw new ValidationException("registration arguments are invalid");
-                });
-    }
-
-    private UserDraft toUserDraft(RegistrationDraft request) {
-        List<String> roles = List.of(USER);
-        return users
-            .findByUsername(request.username())
-            .map(user -> UserModelConvertor.toUserDraft(request, user.id(), NORMAL.getCode(), roles))
-            .orElseGet(() -> UserModelConvertor.toUserDraft(request, null, NORMAL.getCode(), roles));
+        var user = UserModelConvertor.toUserDraft(normalized, expected.id(), NORMAL.getCode(), roles);
+        var onRollback = tokens.consumeForUsername(request.token(), request.username());
+        userDrafts.persist(user, expected, onRollback);
     }
 
     private static boolean hasLength(String value) {

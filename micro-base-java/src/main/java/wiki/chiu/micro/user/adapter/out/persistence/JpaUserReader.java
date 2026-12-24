@@ -35,11 +35,6 @@ public class JpaUserReader implements UserReader {
     }
 
     @Override
-    public Optional<User> findByUsername(String username) {
-        return users.findByUsername(username).map(UserPersistenceConvertor::toDomain);
-    }
-
-    @Override
     public List<User> findAll() {
         return UserPersistenceConvertor.toUsers(users.findAll());
     }

@@ -17,6 +17,6 @@ public interface BlogDraftSensitiveContentRepository
     List<BlogDraftSensitiveContentEntity> findByBlogIdIn(Collection<Long> blogIds);
 
     @Modifying
-    @Query("DELETE FROM BlogDraftSensitiveContentEntity entity WHERE entity.blogId = :blogId")
-    void deleteByBlogId(@Param("blogId") Long blogId);
+    @Query("DELETE FROM BlogDraftSensitiveContentEntity entity WHERE entity.blogId IN :ids")
+    void deleteByBlogIds(@Param("ids") List<Long> ids);
 }

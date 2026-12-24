@@ -1,14 +1,11 @@
 package wiki.chiu.micro.user.application.service;
 
-import java.util.List;
-
+import wiki.chiu.micro.common.exception.ValidationException;
 import wiki.chiu.micro.user.application.model.UserDraft;
+import wiki.chiu.micro.user.application.model.UserPreparation;
+import wiki.chiu.micro.user.application.port.out.AccountViewReader;
 import wiki.chiu.micro.user.application.port.out.PasswordHasher;
-import wiki.chiu.micro.user.application.port.out.RoleReader;
-import wiki.chiu.micro.user.application.port.out.UserReader;
 import wiki.chiu.micro.user.application.port.out.UserWriter;
-import wiki.chiu.micro.user.domain.User;
-import wiki.chiu.micro.user.domain.UserRole;
 
 /**
  * Persists a user draft together with its roles. Shared by the admin user use case and
@@ -16,47 +13,29 @@ import wiki.chiu.micro.user.domain.UserRole;
  */
 public class UserDraftPersister {
 
-    private final UserReader users;
+    private final AccountViewReader views;
 
     private final UserWriter writer;
 
     private final PasswordHasher passwordHasher;
 
-    private final RoleReader roles;
-
-    public UserDraftPersister(
-        UserReader users, UserWriter writer, PasswordHasher passwordHasher, RoleReader roles) {
-        this.users = users;
+    public UserDraftPersister(AccountViewReader views, UserWriter writer, PasswordHasher passwordHasher) {
+        this.views = views;
         this.writer = writer;
         this.passwordHasher = passwordHasher;
-        this.roles = roles;
     }
 
     public void save(UserDraft userDraft) {
-        User dealUser = getUserEntity(userDraft);
-
-        UserDraft userReq =
-            userDraft.id() != null && !hasLength(userDraft.password())
-                ? userDraft.withPassword(dealUser.password())
-                : userDraft.withPassword(passwordHasher.hash(userDraft.password()));
-
-        User user = UserModelConvertor.mergeInto(userReq, dealUser);
-
-        List<UserRole> userRoles =
-            roles.findByCodeIn(userDraft.roles()).stream()
-                .map(role -> new UserRole(null, null, role.id(), null, null))
-                .toList();
-
-        writer.saveOrUpdate(user, userRoles);
+        var expected = views.prepareUser(userDraft.id(), null, userDraft.roles());
+        persist(userDraft, expected, null);
     }
 
-    private User getUserEntity(UserDraft userDraft) {
-        return userDraft.id() == null
-            ? User.blank()
-            : users.findById(userDraft.id()).orElseGet(User::blank);
-    }
-
-    private static boolean hasLength(String value) {
-        return value != null && !value.isEmpty();
+    void persist(UserDraft draft, UserPreparation expected, Runnable onRollback) {
+        if (expected.roleIds().size() != draft.roles().stream().distinct().count()) {
+            throw new ValidationException("unknown role");
+        }
+        boolean keep = draft.id() != null && (draft.password() == null || draft.password().isEmpty());
+        var hashed = draft.withPassword(keep ? null : passwordHasher.hash(draft.password()));
+        writer.saveOrUpdate(UserModelConvertor.toUser(hashed), expected, onRollback);
     }
 }

@@ -46,7 +46,7 @@ public class OutboxEventEntity {
     @Column(name = "event_type", nullable = false, length = 64)
     private String eventType;
 
-    @Column(name = "payload", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "payload", nullable = false, columnDefinition = "MEDIUMTEXT")
     private String payload;
 
     @Column(name = "state", nullable = false, length = 16)

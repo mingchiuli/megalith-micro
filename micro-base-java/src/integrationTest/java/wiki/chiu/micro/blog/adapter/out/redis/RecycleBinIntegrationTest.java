@@ -57,6 +57,29 @@ class RecycleBinIntegrationTest {
     }
 
     @Test
+    void retentionStartsAtDeletionEvenForOldArticles() throws Exception {
+        var connection = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
+        connection.afterPropertiesSet();
+        try {
+            var store = new RedisBlogRuntimeStore(new StringRedisTemplate(connection), new DefaultResourceLoader(),
+                JsonMapper.builder().build());
+            store.loadScripts();
+            var now = LocalDateTime.now();
+            var old = now.minusMonths(2);
+            var deleted = new Blog(1L, 17L, "old", "", "text", old, old, 3, "", 0L, 1L, 1L,
+                List.of(), new Blog.Recovery(now, null, null, 0, 0, null));
+            store.saveDeletedBlog(17L, UUID.randomUUID().toString(), deleted);
+            var entry = store.deletedBlogs(17L, 1, 5, now.minusDays(7)).entries().getFirst();
+            assertThat(entry.blog().updated()).isEqualTo(old);
+            assertThat(store.deletedBlog(17L, entry.recoveryId(), now.minusDays(1)).orElseThrow()
+                .blog().recovery().deletedAt()).isEqualTo(now);
+            assertThat(store.deletedBlogs(17L, 1, 5, now.plusSeconds(1)).entries()).isEmpty();
+        } finally {
+            connection.destroy();
+        }
+    }
+
+    @Test
     void stableRecoverySurvivesPagingOutOfOrderExpiryAndListChanges() throws Exception {
         var connection = new LettuceConnectionFactory(REDIS.getHost(), REDIS.getMappedPort(6379));
         connection.afterPropertiesSet();

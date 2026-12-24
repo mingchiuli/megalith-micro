@@ -1,5 +1,6 @@
 package wiki.chiu.micro.user.adapter.out.persistence;
 
+import java.util.List;
 import java.util.Optional;
 
 import javax.sql.DataSource;
@@ -13,6 +14,7 @@ import wiki.chiu.micro.user.adapter.out.persistence.convertor.AccountViewConvert
 import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserListing;
+import wiki.chiu.micro.user.application.model.UserPreparation;
 import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.application.port.out.AccountViewReader;
 
@@ -79,6 +81,16 @@ public class JdbcAccountViewReader implements AccountViewReader {
         return SqlRead.ROLES.measure(() -> select(ROLES, id, page, size).query(rows -> {
             return AccountViewConvertor.roles(rows, page, size, id == null);
         }));
+    }
+
+    @Override
+    public UserPreparation prepareUser(Long id, String registrationName, List<String> roles) {
+        return jdbc.sql("""
+            SELECT id, status, password_locked_until, updated, NULL AS role_id
+            FROM m_user WHERE id = :id OR username = :registrationName
+            UNION ALL SELECT NULL, NULL, NULL, NULL, id FROM m_role WHERE code IN (:roles)
+            """).param("id", id).param("registrationName", registrationName).param("roles", roles)
+            .query(AccountViewConvertor::preparation);
     }
 
     @Override

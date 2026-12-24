@@ -281,8 +281,8 @@ public class BlogServiceImpl implements BlogService {
 
     private static void requireDraftRevision(
         Long blogId, Long expected, BlogWorkingDraft current) {
-        if (expected != null
-            && (current == null || !Objects.equals(expected, current.draftRevision()))) {
+        // An absent revision means the editor opened before the first draft existed.
+        if (!Objects.equals(expected, current == null ? null : current.draftRevision())) {
             throw conflict(blogId);
         }
     }

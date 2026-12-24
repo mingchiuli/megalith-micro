@@ -349,6 +349,24 @@ class BlogServiceImplTest {
     }
 
     @Test
+    void aSecondFirstSaveCannotOverwriteAnExistingDraft() {
+        var reader = mock(BlogAuthoringReader.class);
+        var writer = mock(BlogAuthoringWriter.class);
+        var identity = identity(7L, 1L);
+        var draft = new BlogWorkingDraft(1L, 7L, 1L, null, "first", "", "text", "",
+            BlogRenderMode.NORMAL, 42L, LocalDateTime.now(), List.of());
+        when(reader.findWriteState(7L, null))
+            .thenReturn(Optional.of(new BlogWriteState(identity, draft, null, 0)));
+        var service = new BlogServiceImpl(mock(BlogQueryStore.class), mock(BlogRuntimeStore.class),
+            mock(BlogWrapper.class), mock(BlogSearchGateway.class), new BlogAccessPolicy(), reader, writer);
+        var stale = new BlogDraft(7L, null, "second", "description", "other", 0, "", List.of(),
+            identity.collaborationEpoch());
+        Assertions.assertThrows(BaseException.class, () -> service.saveDraft(7L, stale, 42L, List.of()));
+        Assertions.assertThrows(BaseException.class, () -> service.saveDraftVersion(7L, stale, 42L, List.of()));
+        Mockito.verifyNoInteractions(writer);
+    }
+
+    @Test
     void oldEpochSaveIsRejectedEvenWhenDraftRevisionIsUnspecified() {
         BlogAuthoringReader reader = mock(BlogAuthoringReader.class);
         BlogAuthoringWriter writer = mock(BlogAuthoringWriter.class);

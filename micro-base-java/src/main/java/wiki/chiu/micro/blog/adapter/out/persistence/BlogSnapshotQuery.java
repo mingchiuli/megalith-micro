@@ -8,8 +8,8 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor.Snapshot;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor;
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogSnapshotConvertor.Snapshot;
 import wiki.chiu.micro.blog.application.model.CollaborationAccess;
 import wiki.chiu.micro.blog.application.model.VersionListing;
 
@@ -62,7 +62,6 @@ final class BlogSnapshotQuery {
                id, draft_revision, base_published_revision_id, title, description, content, link,
                render_mode, updated_by, updated_at, NULL, NULL, NULL, NULL, NULL
         FROM m_blog_draft WHERE :draft AND blog_id IN (SELECT id FROM articles)
-          AND (NOT :fallbackOnly OR blog_id NOT IN (SELECT blog_id FROM versions))
         UNION ALL
         SELECT 'revision', blog_id, %1$s,
                id, version_no, base_revision_id, title, description, content, link, render_mode,
@@ -70,7 +69,7 @@ final class BlogSnapshotQuery {
         FROM versions
         UNION ALL
         SELECT 'draft-span', blog_id, %1$s, NULL, %2$s, start_index, end_index, type
-        FROM m_blog_draft_sensitive_content WHERE :draft AND NOT :fallbackOnly AND blog_id IN (SELECT id FROM articles)
+        FROM m_blog_draft_sensitive_content WHERE :draft AND blog_id IN (SELECT id FROM articles)
         UNION ALL
         SELECT 'revision-span', NULL, %1$s, revision_id, %2$s, start_index, end_index, type
         FROM m_blog_revision_sensitive_content WHERE revision_id IN (SELECT id FROM versions)
@@ -84,7 +83,7 @@ final class BlogSnapshotQuery {
 
     Optional<Snapshot> article(Long id, Long revision, boolean draft, boolean previous) {
         return jdbc.sql(AUTHORING + ROWS).param("id", id).param("revision", revision)
-            .param("draft", draft).param("previous", previous).param("fallbackOnly", false)
+            .param("draft", draft).param("previous", previous)
             .query(BlogSnapshotConvertor::read).stream().findFirst();
     }
 
@@ -104,11 +103,10 @@ final class BlogSnapshotQuery {
     Optional<CollaborationAccess> collaborationAccess(Long id) {
         return jdbc.sql("""
             SELECT b.user_id, b.collaboration_epoch, b.offline_at, b.access_mode,
-                   r.render_mode AS publication_mode, d.render_mode AS draft_mode
-            FROM m_blog b
-            LEFT JOIN m_blog_revision r ON r.blog_id = b.id AND r.id = b.published_revision_id
-            LEFT JOIN m_blog_draft d ON d.blog_id = b.id
-            WHERE b.id = :id
+                   (SELECT render_mode FROM m_blog_revision
+                    WHERE blog_id = b.id AND id = b.published_revision_id) AS publication_mode,
+                   (SELECT render_mode FROM m_blog_draft WHERE blog_id = b.id) AS draft_mode
+            FROM m_blog b WHERE b.id = :id
             """).param("id", id).query((row, index) -> BlogSnapshotConvertor.collaborationAccess(row)).optional();
     }
 
@@ -124,9 +122,15 @@ final class BlogSnapshotQuery {
                 FROM m_blog_revision WHERE blog_id IN (SELECT id FROM visible)
                 ORDER BY version_no DESC LIMIT :size OFFSET :offset
             )
-            SELECT a.user_id, a.published_revision_id, s.*,
-                   (SELECT COUNT(*) FROM m_blog_revision WHERE blog_id IN (SELECT id FROM visible)) AS total
-            FROM article a LEFT JOIN summaries s ON TRUE ORDER BY s.version_no DESC
+            SELECT user_id, published_revision_id,
+                   (SELECT COUNT(*) FROM m_blog_revision WHERE blog_id IN (SELECT id FROM visible)) AS total,
+                   NULL AS id, NULL AS version_no, NULL AS origin, NULL AS base_revision_id,
+                   NULL AS title, NULL AS first_published_at, NULL AS created_by, NULL AS created_at
+            FROM article
+            UNION ALL
+            SELECT NULL, NULL, NULL, id, version_no, origin, base_revision_id,
+                   title, first_published_at, created_by, created_at FROM summaries
+            ORDER BY total DESC, version_no DESC
             """)
             .param("id", id).param("user", userId).param("allData", allData)
             .param("size", size).param("offset", (long) (page - 1) * size)
@@ -137,12 +141,12 @@ final class BlogSnapshotQuery {
 
     List<Snapshot> export(List<Long> ids, Long owner, boolean allData) {
         return jdbc.sql(EXPORT + ROWS).param("ids", ids).param("owner", owner).param("allData", allData)
-            .param("draft", false).param("fallbackOnly", false).query(BlogSnapshotConvertor::read);
+            .param("draft", false).query(BlogSnapshotConvertor::read);
     }
 
     List<Snapshot> deletion(List<Long> ids, boolean byOwner) {
         return jdbc.sql(DELETE.formatted(byOwner ? "user_id" : "id") + ROWS)
-            .param("ids", ids).param("draft", true).param("fallbackOnly", true)
+            .param("ids", ids).param("draft", !byOwner)
             .query(BlogSnapshotConvertor::read);
     }
 }

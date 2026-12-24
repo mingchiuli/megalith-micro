@@ -6,7 +6,7 @@ import wiki.chiu.micro.user.domain.Menu;
 
 public interface MenuWriter {
 
-    void saveMenus(List<Menu> menus, List<Long> roleIds, List<String> roleCodes);
+    void saveMenu(Menu menu, List<Long> hideChildren, List<Long> roleIds, List<String> roleCodes);
 
     void deleteMenu(Long id, List<Long> roleIds, List<String> roleCodes);
 }

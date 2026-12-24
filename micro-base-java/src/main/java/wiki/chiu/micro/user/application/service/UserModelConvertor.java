@@ -19,7 +19,7 @@ public final class UserModelConvertor {
     private UserModelConvertor() {
     }
 
-    public static User mergeInto(UserDraft draft, User dealUser) {
+    public static User toUser(UserDraft draft) {
         return new User(
             draft.id(),
             draft.username(),
@@ -30,9 +30,9 @@ public final class UserModelConvertor {
             draft.password(),
             draft.status(),
             null,
-            dealUser.created(),
-            dealUser.updated(),
-            dealUser.lastLogin());
+            null,
+            null,
+            null);
     }
 
     public static Role mergeInto(RoleDraft draft, Role dealRole) {
@@ -40,7 +40,7 @@ public final class UserModelConvertor {
             draft.id(), draft.name(), draft.code(), draft.remark(), dealRole.created(), dealRole.updated(), draft.status());
     }
 
-    public static Menu mergeInto(MenuDraft draft, Menu dealMenu) {
+    public static Menu toMenu(MenuDraft draft) {
         return new Menu(
             draft.id(),
             draft.parentId(),
@@ -52,11 +52,11 @@ public final class UserModelConvertor {
             draft.icon(),
             draft.orderNum(),
             draft.status(),
-            dealMenu.created(),
-            dealMenu.updated());
+            null,
+            null);
     }
 
-    public static Authority mergeInto(AuthorityDraft draft, Authority dealAuthority) {
+    public static Authority toAuthority(AuthorityDraft draft) {
         return new Authority(
             draft.id(),
             draft.code(),
@@ -65,8 +65,8 @@ public final class UserModelConvertor {
             draft.methodType(),
             draft.routePattern(),
             draft.serviceId(),
-            dealAuthority.created(),
-            dealAuthority.updated(),
+            null,
+            null,
             draft.type(),
             draft.status());
     }

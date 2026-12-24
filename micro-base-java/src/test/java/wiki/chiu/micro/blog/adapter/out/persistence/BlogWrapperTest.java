@@ -204,12 +204,15 @@ class BlogWrapperTest {
             new BlogEventContext(BlogOperateEnum.REMOVE, 42L));
 
         var order = Mockito.inOrder(blogs, drafts, draftSensitive, revisions, revisionSensitive);
-        for (long id : List.of(7L, 8L)) {
+        var ids = List.of(7L, 8L);
+        for (long id : ids) {
             order.verify(blogs).reserveDeletion(id, 2L, 2L, first.collaborationEpoch());
-            order.verify(revisionSensitive).deleteByBlogId(id);
-            order.verify(revisions).deleteByBlogId(id);
-            order.verify(drafts).deleteByBlogId(id);
-            order.verify(draftSensitive).deleteByBlogId(id);
+        }
+        order.verify(revisionSensitive).deleteByBlogIds(ids);
+        order.verify(revisions).deleteByBlogIds(ids);
+        order.verify(draftSensitive).deleteByBlogIds(ids);
+        order.verify(drafts).deleteByBlogIds(ids);
+        for (long id : ids) {
             order.verify(blogs).deleteByIdAndRevisions(id, 2L, 3L, first.collaborationEpoch());
         }
     }

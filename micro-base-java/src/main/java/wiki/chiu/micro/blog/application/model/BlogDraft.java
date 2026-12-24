@@ -23,7 +23,7 @@ public record BlogDraft(
         Integer status,
         String link,
         List<SensitiveContentDraft> sensitiveContentList, String collaborationEpoch) {
-        this(id, null, title, description, content, status, link, sensitiveContentList, null);
+        this(id, null, title, description, content, status, link, sensitiveContentList, collaborationEpoch);
     }
 
 }

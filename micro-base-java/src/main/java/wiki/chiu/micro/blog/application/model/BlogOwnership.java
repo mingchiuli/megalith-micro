@@ -1,5 +1,5 @@
 package wiki.chiu.micro.blog.application.model;
 
-/** The only publication fields needed for read-token and asset ownership checks. */
+/** Owner and optional published cover. Draft assets do not require a publication. */
 public record BlogOwnership(Long userId, String link) {
 }

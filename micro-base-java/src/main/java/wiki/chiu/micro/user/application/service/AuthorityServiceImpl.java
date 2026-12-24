@@ -14,7 +14,6 @@ import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorityWriter;
 import wiki.chiu.micro.user.application.port.out.RoleReader;
 import wiki.chiu.micro.user.domain.Authority;
-import wiki.chiu.micro.user.domain.Role;
 
 public class AuthorityServiceImpl implements AuthorityService {
 
@@ -54,25 +53,16 @@ public class AuthorityServiceImpl implements AuthorityService {
 
     @Override
     public void saveOrUpdate(AuthorityDraft req) {
-        Authority dealAuthority =
-            req.id() == null
-                ? Authority.blank()
-                : authorityRepository.findById(req.id()).orElseGet(Authority::blank);
-
-        menuAuthorityWrapper.saveAuthorityEntity(UserModelConvertor.mergeInto(req, dealAuthority), findAllRoleIds());
+        menuAuthorityWrapper.saveAuthorityEntity(UserModelConvertor.toAuthority(req), roleRepository.findAllIds());
     }
 
     @Override
     public void deleteAuthorities(List<Long> ids) {
-        menuAuthorityWrapper.deleteAuthorities(ids, findAllRoleIds());
+        menuAuthorityWrapper.deleteAuthorities(ids, roleRepository.findAllIds());
     }
 
     @Override
     public AuthorityExport export() {
         return authorityRepository.export();
-    }
-
-    private List<Long> findAllRoleIds() {
-        return roleRepository.findAll().stream().map(Role::id).toList();
     }
 }

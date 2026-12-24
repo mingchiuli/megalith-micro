@@ -69,9 +69,8 @@ public class UserApplicationConfig {
     }
 
     @Bean
-    MenuService menuService(
-        MenuReader menus, MenuWriter menuWriter, RoleReader roles) {
-        return new MenuServiceImpl(menus, menuWriter, roles);
+    MenuService menuService(MenuReader menus, MenuWriter menuWriter) {
+        return new MenuServiceImpl(menus, menuWriter);
     }
 
     @Bean
@@ -107,8 +106,8 @@ public class UserApplicationConfig {
 
     @Bean
     UserDraftPersister userDraftPersister(
-        UserReader users, UserWriter writer, PasswordHasher passwordHasher, RoleReader roles) {
-        return new UserDraftPersister(users, writer, passwordHasher, roles);
+        AccountViewReader views, UserWriter writer, PasswordHasher passwordHasher) {
+        return new UserDraftPersister(views, writer, passwordHasher);
     }
 
     @Bean
@@ -130,10 +129,10 @@ public class UserApplicationConfig {
     @Bean
     RegistrationService registrationService(
         RegistrationTokenStore tokens,
-        UserReader users,
+        AccountViewReader views,
         UserDraftPersister userDrafts,
         @Value("${megalith.blog.register.page-prefix}") String registerPagePrefix) {
-        return new RegistrationServiceImpl(tokens, users, userDrafts, registerPagePrefix);
+        return new RegistrationServiceImpl(tokens, views, userDrafts, registerPagePrefix);
     }
 
     @Bean

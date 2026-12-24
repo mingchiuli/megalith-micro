@@ -105,15 +105,13 @@ public final class BlogSnapshotConvertor {
         int pages = Math.toIntExact(Math.ceilDiv(total, size));
         Long published = rows.getObject("published_revision_id", Long.class);
         List<BlogVersionSummary> summaries = new ArrayList<>();
-        do {
-            Long id = rows.getObject("id", Long.class);
-            if (id != null) {
-                summaries.add(new BlogVersionSummary(id, blogId, rows.getLong("version_no"),
-                    BlogRevisionOrigin.valueOf(rows.getString("origin")), rows.getObject("base_revision_id", Long.class),
-                    rows.getString("title"), rows.getObject("first_published_at", LocalDateTime.class),
-                    rows.getLong("created_by"), rows.getObject("created_at", LocalDateTime.class), id.equals(published)));
-            }
-        } while (rows.next());
+        while (rows.next()) {
+            Long id = rows.getLong("id");
+            summaries.add(new BlogVersionSummary(id, blogId, rows.getLong("version_no"),
+                BlogRevisionOrigin.valueOf(rows.getString("origin")), rows.getObject("base_revision_id", Long.class),
+                rows.getString("title"), rows.getObject("first_published_at", LocalDateTime.class),
+                rows.getLong("created_by"), rows.getObject("created_at", LocalDateTime.class), id.equals(published)));
+        }
         return Optional.of(new VersionListing(owner,
             new Page<>(summaries, total, page, size, page == 1, page >= pages, total == 0, pages)));
     }

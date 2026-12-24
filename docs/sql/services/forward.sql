@@ -12,9 +12,9 @@ INSERT INTO service_map VALUES
 
 SET @admin_id = (SELECT id FROM m_role WHERE code = @service_admin_role AND status = 0);
 SET @authority_menu = (SELECT id FROM m_menu WHERE name = 'system-authorities');
-SELECT a.id AS unmapped_route FROM m_authority a LEFT JOIN service_map s
-    ON BINARY a.service_host IN (s.old_host, s.host) AND a.service_port = s.port
-WHERE s.name IS NULL;
+SELECT a.id AS unmapped_route FROM m_authority a WHERE NOT EXISTS (
+    SELECT 1 FROM service_map s WHERE BINARY a.service_host IN (s.old_host, s.host) AND a.service_port = s.port
+);
 DELIMITER //
 BEGIN NOT ATOMIC
     IF @admin_id IS NULL OR @authority_menu IS NULL OR NOT EXISTS (
@@ -22,9 +22,9 @@ BEGIN NOT ATOMIC
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Choose an enabled service admin with authority management';
     END IF;
-    IF EXISTS (SELECT 1 FROM m_authority a LEFT JOIN service_map s
-               ON BINARY a.service_host IN (s.old_host, s.host) AND a.service_port = s.port
-               WHERE s.name IS NULL) THEN
+    IF EXISTS (SELECT 1 FROM m_authority a WHERE NOT EXISTS (
+        SELECT 1 FROM service_map s WHERE BINARY a.service_host IN (s.old_host, s.host) AND a.service_port = s.port
+    )) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unmapped routes: check base cutover and service_map';
     END IF;
     IF EXISTS (SELECT 1 FROM m_menu WHERE name = 'system-services' OR name LIKE 'system-services-%'
@@ -51,8 +51,12 @@ ALTER TABLE m_authority ADD COLUMN service_id BIGINT, ADD INDEX idx_authority_se
 START TRANSACTION;
 INSERT INTO m_service (name, host, port) SELECT name, host, port FROM service_map;
 INSERT INTO m_service_cutover_route SELECT id, service_host, service_port FROM m_authority;
-UPDATE m_authority a JOIN service_map x ON BINARY a.service_host IN (x.old_host, x.host) AND a.service_port = x.port
-    JOIN m_service s ON s.name = x.name SET a.service_id = s.id;
+UPDATE m_authority a SET a.service_id = (
+    SELECT id FROM m_service WHERE name = (
+        SELECT name FROM service_map x
+        WHERE BINARY a.service_host IN (x.old_host, x.host) AND a.service_port = x.port
+    )
+);
 SET @base_id = (SELECT id FROM m_service WHERE name = 'micro-base');
 INSERT INTO m_authority (code, remark, prototype, method_type, route_pattern, service_id, type, status, created, updated)
 VALUES
@@ -73,10 +77,12 @@ INSERT INTO m_role_menu (role_id, menu_id, created, updated)
 SELECT @admin_id, id, NOW(), NOW() FROM m_menu WHERE id = @service_menu OR parent_id = @service_menu;
 -- Existing authority editors need the dropdown, not permission to modify endpoints.
 INSERT INTO m_menu_authority (menu_id, authority_id, created, updated)
-SELECT m.id, a.id, NOW(), NOW() FROM m_menu m JOIN m_authority a ON
-    (m.id IN (@authority_menu, @service_menu) AND a.code = 'sys:service:list')
-    OR (m.name = 'system-services-save' AND a.code = 'sys:service:save')
-    OR (m.name = 'system-services-delete' AND a.code = 'sys:service:delete');
+SELECT m.id, (SELECT id FROM m_authority WHERE code = CASE m.name
+    WHEN 'system-services-save' THEN 'sys:service:save'
+    WHEN 'system-services-delete' THEN 'sys:service:delete'
+    ELSE 'sys:service:list' END), NOW(), NOW()
+FROM m_menu m WHERE m.id IN (@authority_menu, @service_menu)
+    OR m.name IN ('system-services-save', 'system-services-delete');
 COMMIT;
 ALTER TABLE m_authority MODIFY service_id BIGINT NOT NULL, DROP COLUMN service_host, DROP COLUMN service_port;
 DROP TEMPORARY TABLE service_map;

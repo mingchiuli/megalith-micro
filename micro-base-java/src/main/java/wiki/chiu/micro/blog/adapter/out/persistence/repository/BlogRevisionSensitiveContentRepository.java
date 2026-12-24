@@ -21,8 +21,8 @@ public interface BlogRevisionSensitiveContentRepository
         """
         DELETE FROM BlogRevisionSensitiveContentEntity span
         WHERE span.revisionId IN (
-          SELECT revision.id FROM BlogRevisionEntity revision WHERE revision.blogId = :blogId
+          SELECT revision.id FROM BlogRevisionEntity revision WHERE revision.blogId IN :ids
         )
         """)
-    int deleteByBlogId(@Param("blogId") Long blogId);
+    int deleteByBlogIds(@Param("ids") List<Long> ids);
 }

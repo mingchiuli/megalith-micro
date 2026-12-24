@@ -52,7 +52,7 @@ class BlogAssetServiceImplTest {
 
     @Test
     void allEditPermissionStoresAndDeletesAssetsUnderBlogOwner() {
-        when(blogs.publishedOwner(7L)).thenReturn(Optional.of(new BlogOwnership(41L, "https://cdn/old.png")));
+        when(blogs.assetOwner(7L)).thenReturn(Optional.of(new BlogOwnership(41L, "https://cdn/old.png")));
         when(storage.storeImage(anyString(), any())).thenReturn("https://cdn/new.png");
         when(storage.objectName("https://cdn/old.png")).thenReturn("blog/41/old.png");
 

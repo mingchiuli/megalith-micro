@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import wiki.chiu.micro.user.application.model.MenuExport;
+import wiki.chiu.micro.user.application.model.MenuPreparation;
 import wiki.chiu.micro.user.domain.Menu;
 
 public interface MenuReader {
@@ -21,5 +22,5 @@ public interface MenuReader {
 
     MenuExport assignments(Long roleId);
 
-    boolean existsByParentId(Long parentId);
+    MenuPreparation prepare();
 }

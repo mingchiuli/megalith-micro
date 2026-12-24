@@ -14,6 +14,7 @@ import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.user.application.model.AuthorityExport;
 import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuExport;
+import wiki.chiu.micro.user.application.model.MenuPreparation;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleExport;
 import wiki.chiu.micro.user.domain.Authority;
@@ -48,6 +49,25 @@ public final class DirectoryConvertor {
             }
         }
         return new RoleExport(roles, members, permissions);
+    }
+
+    public static MenuPreparation menuPreparation(ResultSet rows) throws SQLException {
+        List<MenuPreparation.Node> nodes = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        List<String> codes = new ArrayList<>();
+        while (rows.next()) {
+            var role = rows.getObject("role_id", Long.class);
+            if (role == null) {
+                nodes.add(new MenuPreparation.Node(rows.getLong("id"), rows.getLong("parent_id"), rows.getInt("type")));
+            } else {
+                ids.add(role);
+                var code = rows.getString("code");
+                if (code != null) {
+                    codes.add(code);
+                }
+            }
+        }
+        return new MenuPreparation(nodes, ids, codes);
     }
 
     public static MenuExport menus(ResultSet rows) throws SQLException {

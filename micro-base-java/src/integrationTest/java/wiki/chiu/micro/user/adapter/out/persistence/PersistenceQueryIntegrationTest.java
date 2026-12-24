@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.sql.DataSource;
 
@@ -70,6 +71,7 @@ import wiki.chiu.micro.user.adapter.out.persistence.repository.RoleRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.RouteServiceRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRepository;
 import wiki.chiu.micro.user.adapter.out.persistence.repository.UserRoleRepository;
+import wiki.chiu.micro.user.application.model.UserPreparation;
 import wiki.chiu.micro.user.application.port.out.AuthorityReader;
 import wiki.chiu.micro.user.application.port.out.AuthorizationReader;
 import wiki.chiu.micro.user.application.port.out.SessionReader;
@@ -382,6 +384,27 @@ class PersistenceQueryIntegrationTest {
     }
 
     @Test
+    void menuWritePreparationAndSubtreeUpdateAreEachOneStatement() {
+        var parent = menus.save(menu(null, "hide-parent"));
+        var a = menus.save(menu(parent.getId(), "hide-a"));
+        var b = menus.save(menu(parent.getId(), "hide-b"));
+        var role = roles.save(role("menu-preparation"));
+        var reader = new JpaMenuReader(menus, context.getBean(DataSource.class));
+        var prepared = oneSelect(context, reader::prepare);
+        assertThat(prepared.roleIds()).contains(role.getId());
+        assertThat(prepared.roleCodes()).contains(role.getCode());
+        var ids = prepared.nodes().stream().filter(n -> n.parentId() == parent.getId()).map(n -> n.id()).toList();
+        assertThat(ids).containsExactlyInAnyOrder(a.getId(), b.getId());
+        var writer = new RoleMenuAuthorityWrapper(menus, menuAuthorities, roleMenus, mock(AuthCacheEvictionOutbox.class));
+        jdbc.update("UPDATE m_menu SET status = 0 WHERE parent_id = ?", parent.getId());
+        SQL.clear();
+        transaction.executeWithoutResult(tx -> writer.saveMenu(UserPersistenceConvertor.toDomain(parent),
+            ids, prepared.roleIds(), prepared.roleCodes()));
+        assertThat(SQL.statements()).hasSize(2).allMatch(sql -> sql.startsWith("update"));
+        assertThat(menus.findAllById(ids)).allMatch(node -> node.getStatus() == 1);
+    }
+
+    @Test
     void menuDeletionRemovesRelatedRowsWithoutSelectingEntities() {
         Long menuId = menus.save(menu(null, "delete-me")).getId();
         Long roleId = roles.save(role("E")).getId();
@@ -499,6 +522,36 @@ class PersistenceQueryIntegrationTest {
     }
 
     @Test
+    void accountPreparationUsesOneReadAndProfileUpdatesCannotReplayOldSecretsOrClearLocks() {
+        var views = new JdbcAccountViewReader(context.getBean(DataSource.class));
+        var role = roles.save(role("profile-test"));
+        var codes = List.of(role.getCode());
+        assertThat(oneSelect(context, () -> views.prepareUser(null, "profile-test", codes)).id()).isNull();
+        var account = users.save(user("profile-test", NOW));
+        var id = account.getId();
+        var existing = oneSelect(context, () -> views.prepareUser(null, "profile-test", codes));
+        assertThat(existing.roleIds()).containsExactly(role.getId());
+        assertThat(oneSelect(context, () -> views.prepareUser(id, null, codes))).isEqualTo(existing);
+        var writer = new UserRoleWrapper(users, userRoles, mock(AuthCacheEvictionOutbox.class),
+            mock(UserDeletionOutbox.class));
+        var edit = new User(id, account.getUsername(), "edited", account.getAvatar(), account.getEmail(),
+            account.getPhone(), null, 0, null, null, null, null);
+        jdbc.update("UPDATE m_user SET password = 'changed' WHERE id = ?", id);
+        transaction.executeWithoutResult(tx -> writer.saveOrUpdate(edit, existing, null));
+        assertThat(users.findById(id).orElseThrow().getPassword()).isEqualTo("changed");
+        assertThatThrownBy(() -> transaction.executeWithoutResult(tx -> writer.saveOrUpdate(edit, existing, null)))
+            .isInstanceOf(BaseException.class);
+        var beforeLock = views.prepareUser(id, null, codes);
+        transaction.executeWithoutResult(tx -> users.lockAfterPasswordFailures(id, 0, 1, 900));
+        assertThatThrownBy(() -> transaction.executeWithoutResult(tx -> writer.saveOrUpdate(edit, beforeLock, null)))
+            .isInstanceOf(BaseException.class);
+        var locked = views.prepareUser(id, null, codes);
+        assertThat(locked.lockedUntil()).isNotNull();
+        transaction.executeWithoutResult(tx -> writer.saveOrUpdate(edit.withStatus(1), locked, null));
+        assertThat(views.prepareUser(id, null, codes).lockedUntil()).isEqualTo(locked.lockedUntil());
+    }
+
+    @Test
     void preparedUpdatesOnlyWritePreserveCreatedAndDoNotOverwriteNewLoginTime() {
         UserEntity stored = users.save(user("update", NOW));
         User prepared = new User(stored.getId(), "updated-user", "edited", stored.getAvatar(),
@@ -519,9 +572,9 @@ class PersistenceQueryIntegrationTest {
         SQL.clear();
 
         transaction.executeWithoutResult(status -> {
-            userWriter.saveOrUpdate(prepared, List.of());
+            userWriter.saveOrUpdate(prepared, new UserPreparation(stored.getId(), 0, null, NOW, List.of()), null);
             roleWriter.saveOrUpdate(UserPersistenceConvertor.toDomain(role).withRemark("edited"), role.getCode(), List.of());
-            menuWriter.saveMenus(List.of(UserPersistenceConvertor.toDomain(menu).withStatus(0)), List.of(), List.of());
+            menuWriter.saveMenu(UserPersistenceConvertor.toDomain(menu).withStatus(0), List.of(), List.of(), List.of());
             authorityWriter.saveAuthorityEntity(UserPersistenceConvertor.toDomain(authority), List.of());
         });
 
@@ -552,18 +605,21 @@ class PersistenceQueryIntegrationTest {
         var failingWriter = new UserRoleWrapper(users, userRoles, failing, mock(UserDeletionOutbox.class));
         User prepared = UserPersistenceConvertor.toDomain(stored).withStatus(1);
         long count = outbox.count();
+        var expected = new UserPreparation(stored.getId(), 0, null, NOW, List.of());
+        var released = new AtomicBoolean();
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
-            writer.saveOrUpdate(prepared, List.of());
-            failingWriter.saveOrUpdate(prepared, List.of());
+            failingWriter.saveOrUpdate(prepared, expected, () -> released.set(true));
         })).isInstanceOf(IllegalStateException.class).hasMessage("outbox unavailable");
 
+        assertThat(released).isTrue();
         assertThat(users.findById(stored.getId()).orElseThrow().getStatus()).isZero();
         assertThat(count("SELECT COUNT(*) FROM m_user_role WHERE user_id = ? AND role_id = ?",
             stored.getId(), 12345L)).isOne();
         assertThat(outbox.count()).isEqualTo(count);
         User missing = prepared.withId(Long.MAX_VALUE);
-        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> writer.saveOrUpdate(missing, List.of())))
+        var absent = new UserPreparation(missing.id(), 0, null, NOW, List.of());
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> writer.saveOrUpdate(missing, absent, null)))
             .isInstanceOf(BaseException.class);
         assertThat(outbox.count()).isEqualTo(count);
     }

@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.error.CommonErrorCode;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.user.adapter.out.messaging.AuthCacheEvictionOutbox;
@@ -39,15 +40,17 @@ public class RoleMenuAuthorityWrapper implements MenuWriter {
 
     @Transactional
     @Override
-    public void saveMenus(List<Menu> menus, List<Long> roleIds, List<String> roleCodes) {
+    public void saveMenu(Menu menu, List<Long> hideChildren, List<Long> roleIds, List<String> roleCodes) {
         LocalDateTime updated = LocalDateTime.now();
-        for (Menu menu : menus) {
-            var entity = UserPersistenceConvertor.toEntity(menu);
-            if (menu.id() == null) {
-                menuRepository.save(entity);
-            } else if (menuRepository.updateDetails(entity, updated) != 1) {
-                throw new BaseException(CommonErrorCode.CONFLICT, "menu changed: " + menu.id());
-            }
+        var entity = UserPersistenceConvertor.toEntity(menu);
+        if (menu.id() == null) {
+            menuRepository.save(entity);
+        } else if (menuRepository.updateDetails(entity, updated) != 1) {
+            throw new BaseException(CommonErrorCode.CONFLICT, "menu changed: " + menu.id());
+        }
+        if (!hideChildren.isEmpty()
+            && menuRepository.updateStatus(hideChildren, StatusEnum.HIDE.getCode(), updated) != hideChildren.size()) {
+            throw new BaseException(CommonErrorCode.CONFLICT, "menu subtree changed");
         }
         enqueueAllRoleEviction(roleIds, roleCodes);
     }
