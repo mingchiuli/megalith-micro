@@ -3,7 +3,7 @@ package wiki.chiu.micro.user.application.port.out;
 import java.util.List;
 import java.util.Optional;
 
-import wiki.chiu.micro.user.application.model.Page;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserPreparation;

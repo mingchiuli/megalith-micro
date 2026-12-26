@@ -18,7 +18,7 @@ pub async fn process(
         return Ok(next.run(request).await);
     }
 
-    validate_cookie_origin(&request)?;
+    validate_cookie_origin(&request, &state.allowed_origins)?;
 
     let method = request.method();
     let path = request.uri().path();
@@ -33,7 +33,7 @@ pub async fn process(
         let token = extract_token(&request);
         let route_request =
             prepare_route_request(request.method(), request.headers(), request.uri());
-        let route = state.auth().authorize(route_request, &token).await?;
+        let route = state.auth.authorize(route_request, &token).await?;
         request.extensions_mut().insert(route);
         Ok(next.run(request).await)
     }

@@ -8,10 +8,10 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.StatusEnum;
 import wiki.chiu.micro.common.observability.SqlRead;
 import wiki.chiu.micro.user.adapter.out.persistence.convertor.AccountViewConvertor;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserPreparation;

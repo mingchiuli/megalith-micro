@@ -9,11 +9,15 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+fn counts_key(index: &str, epoch: uuid::Uuid) -> String {
+    format!("megalith:search:{index}:counts:{epoch}")
+}
+
 impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
     async fn query(&self, kind: IndexKind, query: Value) -> Result<(Vec<Value>, u64)> {
-        let result = self.engine.search(self.cfg.index_uid(kind), query).await?;
+        let mut result = self.engine.search(self.cfg.index_uid(kind), query).await?;
         Ok((
-            domain::rows(&result["hits"])?.to_vec(),
+            domain::take_rows(&mut result, "hits")?,
             result["totalHits"].as_u64().context("missing totalHits")?,
         ))
     }
@@ -75,66 +79,29 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             json!(["id"])
         } else {
             let prefix = if draft { "draft" } else { "published" };
-            json!([
-                "id",
-                "userId",
-                "publishedRevisionId",
-                "publicationRevision",
-                "adminRevision",
-                "readCount",
-                "created",
-                "status",
-                "accessMode",
-                "renderMode",
-                "hasDraft",
-                "draftNewer",
-                "draftRevision",
-                "basePublishedRevisionId",
-                "draftUpdatedAt",
+            let mut retrieve = domain::ADMIN_HIT_FIELDS.to_vec();
+            let preview = format!("{prefix}Preview");
+            let link = format!("{prefix}Link");
+            retrieve.extend([
                 "publishedAt",
                 fields[0],
                 fields[1],
-                if q.compact {
-                    format!("{prefix}Preview")
-                } else {
-                    fields[2].to_owned()
-                },
-                format!("{prefix}Link")
-            ])
+                if q.compact { &preview } else { fields[2] },
+                &link,
+            ]);
+            json!(retrieve)
         };
         let (hits, total) = self.query(IndexKind::Admin, params).await?;
-        if q.ids_only {
-            return Ok(SearchPage {
-                total,
-                current_page: q.page,
-                size: q.page_size,
-                content: hits,
-            });
-        }
-        let mut content = hits
-            .iter()
-            .map(|doc| domain::admin_read(doc, draft, q.compact))
-            .collect::<Vec<_>>();
-        // Visit synchronization updates the public index, not the admin content snapshot.
-        let ids: Vec<_> = content
-            .iter()
-            .filter(|doc| !doc["publishedRevisionId"].is_null())
-            .filter_map(|doc| doc["id"].as_i64())
-            .collect();
-        if !ids.is_empty() {
-            let counts = match self.page_counts(&ids).await {
-                Ok(counts) => counts,
-                Err(error) => {
-                    tracing::warn!(%error, "public read counts unavailable; using database fallback");
-                    HashMap::new()
-                }
-            };
-            for doc in &mut content {
-                if !doc["publishedRevisionId"].is_null() {
-                    doc["readCount"] = json!(doc["id"].as_i64().and_then(|id| counts.get(&id)));
-                }
-            }
-        }
+        let content = if q.ids_only {
+            hits
+        } else {
+            let mut rows = hits
+                .iter()
+                .map(|doc| domain::admin_read(doc, draft, q.compact))
+                .collect::<Vec<_>>();
+            self.attach_counts(&mut rows).await;
+            rows
+        };
         Ok(SearchPage {
             total,
             current_page: q.page,
@@ -142,24 +109,63 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
             content,
         })
     }
+
+    async fn attach_counts(&self, content: &mut [Value]) {
+        // Visit synchronization updates the public index, not the admin content snapshot.
+        let ids: Vec<_> = content
+            .iter()
+            .filter(|doc| !doc["publishedRevisionId"].is_null())
+            .filter_map(|doc| doc["id"].as_i64())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let counts = self.page_counts(&ids).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "public read counts unavailable; using database fallback");
+            HashMap::new()
+        });
+        for doc in content {
+            if !doc["publishedRevisionId"].is_null() {
+                doc["readCount"] = json!(doc["id"].as_i64().and_then(|id| counts.get(&id)));
+            }
+        }
+    }
+
+    async fn cached_page_counts(
+        &self,
+        key: &str,
+        ids: &[i64],
+    ) -> Result<(HashMap<i64, i64>, Vec<i64>)> {
+        let values = self.store.cached_counts(key, ids).await?;
+        anyhow::ensure!(values.len() == ids.len(), "incomplete count cache response");
+        let mut counts = HashMap::with_capacity(ids.len());
+        let mut missing = Vec::new();
+        for (&id, value) in ids.iter().zip(values) {
+            if let Some(value) = value {
+                counts.insert(id, value);
+            } else {
+                missing.push(id);
+            }
+        }
+        Ok((counts, missing))
+    }
+
     async fn page_counts(&self, ids: &[i64]) -> Result<HashMap<i64, i64>> {
         let index = self.cfg.index_uid(IndexKind::Public);
+        // A complete hit needs no writer lock. Discard it if the epoch retired during HMGET.
+        if let Some(epoch) = self.store.public_epoch(index).await? {
+            let (counts, missing) = self
+                .cached_page_counts(&counts_key(index, epoch), ids)
+                .await?;
+            if missing.is_empty() && self.store.public_epoch(index).await? == Some(epoch) {
+                return Ok(counts);
+            }
+        }
+        // Recheck after acquiring the lock: another replica may have filled the missing rows.
         self.store
             .locked(self.public_lock(), true, async {
-                let key = format!(
-                    "megalith:search:{index}:counts:{}",
-                    self.public_epoch(index).await?
-                );
-                let values = self.store.cached_counts(&key, ids).await?;
-                let mut counts = HashMap::new();
-                let mut missing = Vec::new();
-                for (&id, value) in ids.iter().zip(values) {
-                    if let Some(value) = value {
-                        counts.insert(id, value);
-                    } else {
-                        missing.push(id);
-                    }
-                }
+                let key = counts_key(index, self.public_epoch(index).await?);
+                let (mut counts, missing) = self.cached_page_counts(&key, ids).await?;
                 if !missing.is_empty() {
                     let fresh: Vec<_> = self
                         .engine
@@ -226,8 +232,7 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         let params = json!({
             "q": q.keywords.unwrap_or_default(), "page": q.page, "hitsPerPage": q.page_size,
             "filter": filters, "sort": ["versionNo:desc"],
-            "attributesToRetrieve": ["id","blogId","versionNo","origin","baseRevisionId","title",
-                "firstPublishedAt","createdBy","createdAt"]
+            "attributesToRetrieve": domain::REVISION_HIT_FIELDS
         });
         let (hits, total) = self.query(IndexKind::Revision, params).await?;
         let content = hits

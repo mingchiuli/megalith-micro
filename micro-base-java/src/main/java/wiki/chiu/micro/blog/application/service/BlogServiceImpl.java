@@ -25,12 +25,10 @@ import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
 import wiki.chiu.micro.blog.application.model.BlogVersionState;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
-import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.application.model.DeletedBlogEntry;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
 import wiki.chiu.micro.blog.application.model.DeletedBlogPage;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.application.port.in.BlogService;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
@@ -42,6 +40,7 @@ import wiki.chiu.micro.blog.application.port.out.BlogWriter;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.BlogOperateEnum;
 import wiki.chiu.micro.common.enums.BlogRevisionOrigin;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
@@ -101,17 +100,22 @@ public class BlogServiceImpl implements BlogService {
         BlogDraft blog,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
+        BlogWriteState prepared = prepareDraftWrite(blogId, blog, userId, dataPermissions);
+        return authoringWriter.saveDraft(draftCommand(prepared, blog, userId));
+    }
+
+    private BlogWriteState prepareDraftWrite(
+        Long blogId, BlogDraft blog, Long userId, List<DataPermissionEnum> dataPermissions) {
         BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
         requireEpoch(prepared.identity(), blog.collaborationEpoch());
         requireDraftRevision(blogId, blog.draftRevision(), prepared.draft());
-        return authoringWriter.saveDraft(
-            new BlogDraftWriteCommand(
-                prepared.identity(),
-                prepared.draft(),
-                BlogModelConvertor.command(blog),
-                prepared.revision(),
-                userId,
-                LocalDateTime.now()));
+        return prepared;
+    }
+
+    private static BlogDraftWriteCommand draftCommand(BlogWriteState prepared, BlogDraft blog, Long userId) {
+        return new BlogDraftWriteCommand(
+            prepared.identity(), prepared.draft(), BlogModelConvertor.command(blog),
+            prepared.revision(), userId, LocalDateTime.now());
     }
 
     @Override
@@ -130,18 +134,9 @@ public class BlogServiceImpl implements BlogService {
         BlogDraft blog,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
-        BlogWriteState prepared = prepareWrite(blogId, null, userId, dataPermissions);
-        requireEpoch(prepared.identity(), blog.collaborationEpoch());
-        requireDraftRevision(blogId, blog.draftRevision(), prepared.draft());
+        BlogWriteState prepared = prepareDraftWrite(blogId, blog, userId, dataPermissions);
         return authoringWriter.saveDraftVersion(
-            new BlogVersionWriteCommand(
-                prepared.identity(),
-                prepared.draft(),
-                BlogModelConvertor.command(blog),
-                prepared.revision(),
-                prepared.latestVersionNo() + 1,
-                userId,
-                LocalDateTime.now()));
+            draftCommand(prepared, blog, userId), prepared.latestVersionNo() + 1);
     }
 
     @Override

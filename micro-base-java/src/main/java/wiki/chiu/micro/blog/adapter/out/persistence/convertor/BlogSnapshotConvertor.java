@@ -18,11 +18,11 @@ import wiki.chiu.micro.blog.application.model.BlogVersionState;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.application.model.CollaborationAccess;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.model.VersionListing;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.BlogAccessMode;
 import wiki.chiu.micro.common.enums.BlogRenderMode;
 import wiki.chiu.micro.common.enums.BlogRevisionOrigin;
@@ -102,7 +102,6 @@ public final class BlogSnapshotConvertor {
         }
         long owner = rows.getLong("user_id");
         long total = rows.getLong("total");
-        int pages = Math.toIntExact(Math.ceilDiv(total, size));
         Long published = rows.getObject("published_revision_id", Long.class);
         List<BlogVersionSummary> summaries = new ArrayList<>();
         while (rows.next()) {
@@ -112,8 +111,7 @@ public final class BlogSnapshotConvertor {
                 rows.getString("title"), rows.getObject("first_published_at", LocalDateTime.class),
                 rows.getLong("created_by"), rows.getObject("created_at", LocalDateTime.class), id.equals(published)));
         }
-        return Optional.of(new VersionListing(owner,
-            new Page<>(summaries, total, page, size, page == 1, page >= pages, total == 0, pages)));
+        return Optional.of(new VersionListing(owner, Page.oneBased(summaries, total, page, size)));
     }
 
     private static BlogIdentity identity(ResultSet row) throws SQLException {

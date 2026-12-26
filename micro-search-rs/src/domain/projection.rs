@@ -302,27 +302,26 @@ pub fn rank_recommendations(rows: Vec<Value>, now: i64) -> Result<Vec<Value>> {
     Ok(ranked.into_iter().map(|(_, _, row)| row).collect())
 }
 
+pub const ADMIN_HIT_FIELDS: &[&str] = &[
+    "id",
+    "userId",
+    "publishedRevisionId",
+    "publicationRevision",
+    "adminRevision",
+    "readCount",
+    "created",
+    "status",
+    "accessMode",
+    "renderMode",
+    "hasDraft",
+    "draftNewer",
+    "draftRevision",
+    "basePublishedRevisionId",
+    "draftUpdatedAt",
+];
+
 pub fn admin_read(doc: &Value, draft: bool, compact: bool) -> Value {
-    let mut result = select(
-        doc,
-        &[
-            "id",
-            "userId",
-            "publishedRevisionId",
-            "publicationRevision",
-            "adminRevision",
-            "readCount",
-            "created",
-            "status",
-            "accessMode",
-            "renderMode",
-            "hasDraft",
-            "draftNewer",
-            "draftRevision",
-            "basePublishedRevisionId",
-            "draftUpdatedAt",
-        ],
-    );
+    let mut result = select(doc, ADMIN_HIT_FIELDS);
     for (to, suffix) in [
         ("title", "Title"),
         ("description", "Description"),
@@ -379,26 +378,29 @@ pub fn hit(doc: &Value) -> Result<Value> {
     result["highlight"] = Value::Object(fields);
     Ok(result)
 }
+pub const REVISION_HIT_FIELDS: &[&str] = &[
+    "id",
+    "blogId",
+    "versionNo",
+    "origin",
+    "baseRevisionId",
+    "title",
+    "firstPublishedAt",
+    "createdBy",
+    "createdAt",
+];
+
 pub fn revision_read(doc: &Value, published: Option<i64>) -> Result<Value> {
-    let mut result = select(
-        doc,
-        &[
-            "id",
-            "blogId",
-            "versionNo",
-            "origin",
-            "baseRevisionId",
-            "title",
-            "firstPublishedAt",
-            "createdBy",
-            "createdAt",
-        ],
-    );
+    let mut result = select(doc, REVISION_HIT_FIELDS);
     result["currentPublished"] = (Some(number(doc, "id")?) == published).into();
     Ok(result)
 }
-pub fn rows(value: &Value) -> Result<&[Value]> {
-    Ok(value.as_array().context("expected document array")?)
+pub fn take_rows(response: &mut Value, key: &str) -> Result<Vec<Value>> {
+    response
+        .get_mut(key)
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .context("expected document array")
 }
 pub fn source_id(row: &Value, kind: IndexKind) -> Result<i64> {
     let id = number(
@@ -416,6 +418,34 @@ pub fn source_id(row: &Value, kind: IndexKind) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_or_malformed_rows_are_not_empty_results() {
+        for mut response in [json!({}), json!({"hits": null}), json!({"hits": {}})] {
+            assert!(take_rows(&mut response, "hits").is_err());
+        }
+        let mut response = json!({"hits":[{"id":2},{"id":1}],"totalHits":9});
+        let hits = take_rows(&mut response, "hits").unwrap();
+        assert_eq!(hits, [json!({"id":2}), json!({"id":1})]);
+        assert_eq!(response["totalHits"], 9);
+    }
+
+    #[test]
+    fn compact_admin_and_revision_results_do_not_expose_raw_bodies() {
+        let doc = json!({"id":7,"draftContent":"secret","draftPreview":"summary",
+            "publishedContent":"full","publishedPreview":"short","publishedAt":"date",
+            "content":"revision body"});
+        for (draft, expected) in [(true, "summary"), (false, "short")] {
+            assert_eq!(
+                admin_read(&doc, draft, true),
+                json!({"id":7,"content":expected,"updated":"date"})
+            );
+        }
+        assert_eq!(
+            revision_read(&doc, Some(7)).unwrap(),
+            json!({"id":7,"currentPublished":true})
+        );
+    }
 
     #[test]
     fn public_event_operation_matches_the_wire_contract() {

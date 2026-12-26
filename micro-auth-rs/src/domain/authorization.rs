@@ -1,6 +1,6 @@
 use megalith_api::user::{AuthorityRpcVo, MenuRpcVo};
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
+use std::collections::HashMap;
 
 /// Cache payload owned by auth, also used by the previous Java implementation.
 #[derive(Clone, Deserialize, Serialize)]
@@ -33,12 +33,11 @@ impl From<AuthorityRpcVo> for Authority {
     }
 }
 
-fn segments(path: &str) -> Vec<&str> {
-    if path.trim().is_empty() {
-        Vec::new()
-    } else {
-        path.strip_prefix('/').unwrap_or(path).split('/').collect()
-    }
+fn segments(path: &str) -> impl Iterator<Item = &str> {
+    // A blank path has no segments. A slash has one empty segment.
+    let path = (!path.trim().is_empty()).then_some(path);
+    path.into_iter()
+        .flat_map(|p| p.strip_prefix('/').unwrap_or(p).split('/'))
 }
 fn specificity(segment: &str) -> u8 {
     match segment {
@@ -48,7 +47,7 @@ fn specificity(segment: &str) -> u8 {
     }
 }
 fn priority(path: &str) -> (u8, Vec<u8>, usize) {
-    let parts: Vec<_> = segments(path).into_iter().map(specificity).collect();
+    let parts: Vec<_> = segments(path).map(specificity).collect();
     (
         *parts.iter().min().unwrap_or(&2),
         parts,
@@ -59,20 +58,20 @@ fn matches(pattern: &str, path: &str) -> bool {
     if pattern == path {
         return true;
     }
-    let patterns = segments(pattern);
-    let parts = segments(path);
-    for (index, pattern) in patterns.iter().enumerate() {
-        if *pattern == "**" {
-            return index + 1 == patterns.len();
+    let mut patterns = segments(pattern);
+    let mut parts = segments(path);
+    while let Some(pattern) = patterns.next() {
+        if pattern == "**" {
+            return patterns.next().is_none();
         }
-        let Some(segment) = parts.get(index) else {
+        let Some(segment) = parts.next() else {
             return false;
         };
-        if !(*pattern == "*" && !segment.is_empty() || pattern == segment) {
+        if pattern != segment && (pattern != "*" || segment.is_empty()) {
             return false;
         }
     }
-    patterns.len() == parts.len()
+    parts.next().is_none()
 }
 pub fn route<'a>(routes: &'a [Authority], method: &str, path: &str) -> Option<&'a Authority> {
     routes
@@ -84,12 +83,9 @@ pub fn route<'a>(routes: &'a [Authority], method: &str, path: &str) -> Option<&'
         .min_by(|a, b| {
             let pa = a.route_pattern.as_deref().unwrap_or("");
             let pb = b.route_pattern.as_deref().unwrap_or("");
-            let order = priority(pb).cmp(&priority(pa));
-            if order != Ordering::Equal {
-                return order;
-            }
-            pa.encode_utf16()
-                .cmp(pb.encode_utf16())
+            priority(pb)
+                .cmp(&priority(pa))
+                .then_with(|| pa.encode_utf16().cmp(pb.encode_utf16()))
                 .then_with(|| a.code.cmp(&b.code))
         })
 }
@@ -100,15 +96,27 @@ pub struct MenuNode {
     children: Vec<MenuNode>,
 }
 pub fn navigation(menus: Vec<MenuRpcVo>) -> Option<MenuNode> {
-    let mut enabled = Vec::new();
+    let mut by_parent: HashMap<i64, Vec<MenuRpcVo>> = HashMap::new();
     for menu in menus {
-        if menu.status == Some(0) && !enabled.contains(&menu) {
-            enabled.push(menu);
+        if menu.status == Some(0)
+            && let Some(parent) = menu.parent_id
+        {
+            let siblings = by_parent.entry(parent).or_default();
+            if !siblings.contains(&menu) {
+                siblings.push(menu);
+            }
         }
     }
-    fn children(menus: &[MenuRpcVo], parent: i64, path: &mut Vec<i64>) -> Vec<MenuNode> {
+    fn children(
+        menus: &HashMap<i64, Vec<MenuRpcVo>>,
+        parent: i64,
+        path: &mut Vec<i64>,
+    ) -> Vec<MenuNode> {
         let mut nodes = Vec::new();
-        for menu in menus.iter().filter(|m| m.parent_id == Some(parent)) {
+        let Some(siblings) = menus.get(&parent) else {
+            return nodes;
+        };
+        for menu in siblings {
             let Some(id) = menu.id else { continue };
             if path.contains(&id) {
                 continue;
@@ -123,12 +131,46 @@ pub fn navigation(menus: Vec<MenuRpcVo>) -> Option<MenuNode> {
         nodes.sort_by_key(|n| n.menu.order_num.unwrap_or(0));
         nodes
     }
-    children(&enabled, 0, &mut vec![0]).into_iter().next()
+    children(&by_parent, 0, &mut vec![0]).into_iter().next()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn navigation_preserves_sibling_order_and_skips_duplicates_hidden_nodes_and_cycles() {
+        let menus = serde_json::from_value(serde_json::json!([
+            {"id":1,"parentId":0,"status":0},
+            {"id":2,"parentId":1,"status":0,"orderNum":2},
+            {"id":3,"parentId":1,"status":0,"orderNum":1},
+            {"id":3,"parentId":1,"status":0,"orderNum":1},
+            {"id":4,"parentId":1,"status":0,"orderNum":1},
+            {"id":5,"parentId":1,"status":1},
+            {"id":6,"parentId":5,"status":0},
+            {"id":1,"parentId":2,"status":0}
+        ]))
+        .unwrap();
+        let root = navigation(menus).unwrap();
+        assert_eq!(
+            root.children
+                .iter()
+                .map(|c| c.menu.id.unwrap())
+                .collect::<Vec<_>>(),
+            [3, 4, 2]
+        );
+        assert!(root.children.iter().all(|c| c.children.is_empty()));
+    }
+
+    #[test]
+    fn wildcards_preserve_empty_segments_and_only_a_terminal_glob_can_consume_the_rest() {
+        assert!(matches("/a/**", "/a"));
+        assert!(matches("/a/**", "/a/b/c"));
+        assert!(!matches("/a/**/c", "/a/b/c"));
+        assert!(!matches("/a/*", "/a/"));
+        assert!(!matches("/a", "/a/"));
+        assert!(!matches("/", ""));
+    }
+
     fn authority(pattern: &str) -> Authority {
         Authority {
             id: Some(1),

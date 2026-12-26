@@ -4,7 +4,6 @@ use std::{
 };
 
 use axum::{
-    BoxError,
     http::header,
     response::{IntoResponse, Response},
 };
@@ -17,7 +16,6 @@ pub struct HandlerError {
 }
 
 impl HandlerError {
-    /// 创建一个新的 HandlerError 实例
     pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
@@ -25,23 +23,11 @@ impl HandlerError {
         }
     }
 
-    /// 获取错误的 HTTP 状态码
-    pub fn status(&self) -> StatusCode {
-        self.status
-    }
-
-    /// 获取错误消息
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-
-    /// 创建一个 FORBIDDEN 错误
     pub fn forbidden(message: &str) -> Self {
         Self::new(StatusCode::FORBIDDEN, message)
     }
 }
 
-// 实现 IntoResponse 使其可以直接用作 Axum 响应
 impl IntoResponse for HandlerError {
     fn into_response(self) -> Response {
         let retryable = self.status == StatusCode::SERVICE_UNAVAILABLE;
@@ -55,52 +41,19 @@ impl IntoResponse for HandlerError {
     }
 }
 
-// 实现从 ClientError 到 HandlerError 的转换
 impl From<ClientError> for HandlerError {
     fn from(error: ClientError) -> Self {
+        tracing::error!(%error, "gateway client error");
         match error {
-            ClientError::Network(msg) => {
-                tracing::error!("ClientError::Network:{}", msg);
-                HandlerError {
-                    status: StatusCode::SERVICE_UNAVAILABLE,
-                    message: msg,
-                }
-            }
-            ClientError::Serialization(msg) => {
-                tracing::error!("ClientError::Serialization:{}", msg);
-                HandlerError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: msg,
-                }
-            }
-            ClientError::Request(msg) => {
-                tracing::error!("ClientError::Request:{}", msg);
-                HandlerError {
-                    status: StatusCode::BAD_GATEWAY,
-                    message: msg,
-                }
-            }
-            ClientError::Response(msg) => {
-                tracing::error!("ClientError::Response:{}", msg);
-                HandlerError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: msg,
-                }
-            }
-            ClientError::Status(code, msg) => {
-                tracing::error!("ClientError::Status:{}", msg);
-                HandlerError {
-                    status: StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                    message: msg,
-                }
-            }
-            ClientError::Deserialize(msg) => {
-                tracing::error!("ClientError::Deserialize:{}", msg);
-                HandlerError {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    message: msg,
-                }
-            }
+            ClientError::Network(msg) => Self::new(StatusCode::SERVICE_UNAVAILABLE, msg),
+            ClientError::Request(msg) => Self::new(StatusCode::BAD_GATEWAY, msg),
+            ClientError::Status(code, msg) => Self::new(
+                StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                msg,
+            ),
+            ClientError::Serialization(msg)
+            | ClientError::Response(msg)
+            | ClientError::Deserialize(msg) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, msg),
         }
     }
 }
@@ -132,13 +85,12 @@ impl Display for ClientError {
     }
 }
 
-pub fn handle_api_error(e: BoxError) -> ClientError {
-    match e.downcast::<ClientError>() {
-        Ok(client_error) => match *client_error {
-            ClientError::Status(code, msg) => ClientError::Status(code, msg),
-            error => ClientError::Status(StatusCode::BAD_GATEWAY.as_u16(), error.to_string()),
-        },
-        Err(error) => ClientError::Status(StatusCode::BAD_GATEWAY.as_u16(), error.to_string()),
+impl ClientError {
+    pub fn upstream(self) -> Self {
+        match self {
+            Self::Status(..) => self,
+            error => Self::Status(StatusCode::BAD_GATEWAY.as_u16(), error.to_string()),
+        }
     }
 }
 
@@ -181,33 +133,29 @@ mod tests {
 
     #[test]
     fn client_error_to_handler_error_status_codes() {
-        let h: HandlerError = ClientError::Network("e".into()).into();
-        assert_eq!(h.status(), StatusCode::SERVICE_UNAVAILABLE);
-
-        let h: HandlerError = ClientError::Serialization("e".into()).into();
-        assert_eq!(h.status(), StatusCode::INTERNAL_SERVER_ERROR);
-
-        let h: HandlerError = ClientError::Request("e".into()).into();
-        assert_eq!(h.status(), StatusCode::BAD_GATEWAY);
-
-        let h: HandlerError = ClientError::Response("e".into()).into();
-        assert_eq!(h.status(), StatusCode::INTERNAL_SERVER_ERROR);
-
-        let h: HandlerError = ClientError::Status(404, "nf".into()).into();
-        assert_eq!(h.status(), StatusCode::NOT_FOUND);
-        assert_eq!(h.message(), "nf");
-
-        let h: HandlerError = ClientError::Status(9999, "x".into()).into();
-        assert_eq!(h.status(), StatusCode::INTERNAL_SERVER_ERROR);
-
-        let h: HandlerError = ClientError::Deserialize("e".into()).into();
-        assert_eq!(h.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        for (error, status) in [
+            (ClientError::Network("e".into()), 503),
+            (ClientError::Serialization("e".into()), 500),
+            (ClientError::Request("e".into()), 502),
+            (ClientError::Response("e".into()), 500),
+            (ClientError::Status(404, "e".into()), 404),
+            (ClientError::Status(9999, "e".into()), 500),
+            (ClientError::Deserialize("e".into()), 500),
+        ] {
+            let handler = HandlerError::from(error);
+            assert_eq!(handler.message, "e");
+            let response = handler.into_response();
+            assert_eq!(response.status(), status);
+            assert_eq!(
+                response.headers().contains_key(header::RETRY_AFTER),
+                status == 503
+            );
+        }
     }
 
     #[test]
-    fn handle_api_error_preserves_status_when_downcastable() {
-        let boxed: BoxError = Box::new(ClientError::Status(403, "no".into()));
-        match handle_api_error(boxed) {
+    fn upstream_preserves_http_status() {
+        match ClientError::Status(403, "no".into()).upstream() {
             ClientError::Status(c, m) => {
                 assert_eq!(c, 403);
                 assert_eq!(m, "no");
@@ -217,9 +165,8 @@ mod tests {
     }
 
     #[test]
-    fn handle_api_error_falls_back_to_bad_gateway() {
-        let boxed: BoxError = Box::<dyn Error + Send + Sync>::from("plain error");
-        match handle_api_error(boxed) {
+    fn upstream_transport_failure_is_bad_gateway() {
+        match ClientError::Network("connection closed".into()).upstream() {
             ClientError::Status(c, _) => assert_eq!(c, StatusCode::BAD_GATEWAY.as_u16()),
             _ => panic!("wrong variant"),
         }
@@ -228,7 +175,7 @@ mod tests {
     #[test]
     fn forbidden_helper_builds_403_error() {
         let e = HandlerError::forbidden("nope");
-        assert_eq!(e.status(), StatusCode::FORBIDDEN);
-        assert_eq!(e.message(), "nope");
+        assert_eq!(e.status, StatusCode::FORBIDDEN);
+        assert_eq!(e.message, "nope");
     }
 }

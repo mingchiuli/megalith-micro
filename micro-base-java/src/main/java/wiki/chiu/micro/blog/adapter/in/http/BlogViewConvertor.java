@@ -14,11 +14,12 @@ import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
 import wiki.chiu.micro.blog.application.model.EditorBootstrap;
 import wiki.chiu.micro.blog.application.model.IndexSourceStatus;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.page.PageAdapter;
+import wiki.chiu.micro.common.web.convertor.PageConvertor;
 
 /**
  * Renders the blog use-case results as HTTP response bodies.

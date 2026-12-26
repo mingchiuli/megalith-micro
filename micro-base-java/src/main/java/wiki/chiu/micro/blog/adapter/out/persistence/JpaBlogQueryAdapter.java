@@ -10,10 +10,12 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogIndexConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogPersistenceConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
+import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionSensitiveContentEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
@@ -78,37 +80,47 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
         if (entities.isEmpty()) {
             return List.of();
         }
+        var published = publishedRevisions(entities);
+        return entities.stream()
+            .map(
+                blog -> {
+                    BlogRevisionEntity revision = published.revisions().get(blog.getPublishedRevisionId());
+                    if (revision == null) {
+                        return null;
+                    }
+                    return BlogIndexConvertor.snapshot(
+                        blog,
+                        revision,
+                        published.spans().getOrDefault(revision.getId(), List.of()));
+                })
+            .filter(Objects::nonNull)
+            .toList();
+    }
+
+    private record PublishedRevisions(
+        Map<Long, BlogRevisionEntity> revisions, Map<Long, List<BlogSensitiveSpan>> spans) {
+    }
+
+    private PublishedRevisions publishedRevisions(List<BlogEntity> entities) {
         List<Long> revisionIds =
             entities.stream()
                 .map(BlogEntity::getPublishedRevisionId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        Map<Long, BlogRevisionEntity> revisionsById =
-            revisions.findAllById(revisionIds).stream()
-                .collect(Collectors.toMap(BlogRevisionEntity::getId, Function.identity()));
-        Map<Long, List<BlogSensitiveSpan>> spansByRevision =
-            revisionSensitive.findByRevisionIdIn(revisionIds).stream()
-                .collect(
-                    Collectors.groupingBy(
-                        span -> span.getRevisionId(),
-                        Collectors.mapping(
-                            BlogPersistenceConvertor::toSpan, Collectors.toList())));
-        return entities.stream()
-            .map(
-                blog -> {
-                    BlogRevisionEntity revision =
-                        revisionsById.get(blog.getPublishedRevisionId());
-                    if (revision == null) {
-                        return null;
-                    }
-                    return BlogPersistenceConvertor.snapshot(
-                        blog,
-                        revision,
-                        spansByRevision.getOrDefault(revision.getId(), List.of()));
-                })
-            .filter(Objects::nonNull)
-            .toList();
+        if (revisionIds.isEmpty()) {
+            return new PublishedRevisions(Map.of(), Map.of());
+        }
+        var byId = revisions.findAllById(revisionIds).stream()
+            .collect(Collectors.toMap(BlogRevisionEntity::getId, Function.identity()));
+        return new PublishedRevisions(byId, revisionSpans(revisionIds));
+    }
+
+    private Map<Long, List<BlogSensitiveSpan>> revisionSpans(List<Long> revisionIds) {
+        return revisionSensitive.findByRevisionIdIn(revisionIds).stream()
+            .collect(Collectors.groupingBy(
+                BlogRevisionSensitiveContentEntity::getRevisionId,
+                Collectors.mapping(BlogPersistenceConvertor::toSpan, Collectors.toList())));
     }
 
     @Override
@@ -119,26 +131,7 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
             return List.of();
         }
         List<Long> blogIds = entities.stream().map(BlogEntity::getId).toList();
-        List<Long> revisionIds =
-            entities.stream()
-                .map(BlogEntity::getPublishedRevisionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, BlogRevisionEntity> revisionsById =
-            revisionIds.isEmpty()
-                ? Map.of()
-                : revisions.findAllById(revisionIds).stream()
-                    .collect(Collectors.toMap(BlogRevisionEntity::getId, Function.identity()));
-        Map<Long, List<BlogSensitiveSpan>> spansByRevision =
-            revisionIds.isEmpty()
-                ? Map.of()
-                : revisionSensitive.findByRevisionIdIn(revisionIds).stream()
-                    .collect(
-                        Collectors.groupingBy(
-                            span -> span.getRevisionId(),
-                            Collectors.mapping(
-                                BlogPersistenceConvertor::toSpan, Collectors.toList())));
+        var published = publishedRevisions(entities);
         Map<Long, BlogDraftEntity> draftsByBlog =
             drafts.findByBlogIdIn(blogIds).stream()
                 .collect(Collectors.toMap(BlogDraftEntity::getBlogId, Function.identity()));
@@ -153,17 +146,18 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
         return entities.stream()
             .map(
                 blog -> {
-                    BlogRevisionEntity revision =
-                        revisionsById.get(blog.getPublishedRevisionId());
+                    Long revisionId = blog.getPublishedRevisionId();
+                    BlogRevisionEntity revision = revisionId == null ? null : published.revisions().get(revisionId);
                     BlogRevisionSnapshot publishedRevision =
-                        BlogPersistenceConvertor.revisionSnapshot(
+                        BlogIndexConvertor.revisionSnapshot(
                             revision,
                             revision == null
                                 ? List.of()
-                                : spansByRevision.getOrDefault(revision.getId(), List.of()),
+                                : published.spans().getOrDefault(revisionId, List.of()),
                             blog.getHistoryGeneration());
                     BlogDraftEntity draft = draftsByBlog.get(blog.getId());
-                    return BlogPersistenceConvertor.toAdminIndexSnapshot(blog, draft, spansByDraft.getOrDefault(blog.getId(), List.of()), publishedRevision);
+                    return BlogIndexConvertor.toAdminIndexSnapshot(
+                        blog, draft, spansByDraft.getOrDefault(blog.getId(), List.of()), publishedRevision);
                 })
             .toList();
     }
@@ -181,17 +175,11 @@ public class JpaBlogQueryAdapter implements BlogQueryStore {
         var generations = blogs.findAllById(blogIds).stream()
             .collect(Collectors.toMap(BlogEntity::getId, BlogEntity::getHistoryGeneration));
         List<Long> revisionIds = entities.stream().map(BlogRevisionEntity::getId).toList();
-        Map<Long, List<BlogSensitiveSpan>> spansByRevision =
-            revisionSensitive.findByRevisionIdIn(revisionIds).stream()
-                .collect(
-                    Collectors.groupingBy(
-                        span -> span.getRevisionId(),
-                        Collectors.mapping(
-                            BlogPersistenceConvertor::toSpan, Collectors.toList())));
+        var spansByRevision = revisionSpans(revisionIds);
         return entities.stream()
             .map(
                 revision ->
-                    BlogPersistenceConvertor.revisionSnapshot(
+                    BlogIndexConvertor.revisionSnapshot(
                         revision,
                         spansByRevision.getOrDefault(revision.getId(), List.of()),
                         generations.get(revision.getBlogId())))

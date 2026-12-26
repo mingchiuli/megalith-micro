@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -17,6 +21,7 @@ import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import wiki.chiu.micro.common.exception.ValidationException;
 
@@ -33,6 +38,19 @@ class ImageUploadValidatorTest {
 
     /** Offset of the CRC that protects the IHDR payload. */
     private static final int PNG_IHDR_CHECKSUM = 8 + 8 + 13;
+
+    @Test
+    void storageValidatesBeforeUploadingAndUsesTheSanitizedBytes() throws IOException {
+        var client = mock(ObjectStorageClient.class);
+        var storage = new ImageStorageAdapter(client) {};
+        assertThrows(ValidationException.class, () -> storage.storeImage("avatar/example", new byte[0]));
+        verifyNoInteractions(client);
+        storage.storeImage("avatar/example", withPngTextChunk(image("png"), METADATA));
+        var sent = ArgumentCaptor.forClass(byte[].class);
+        verify(client).put(eq("avatar/example.png"), sent.capture(), eq("image/png"));
+        assertFalse(contains(sent.getValue(), METADATA));
+        assertEquals("png", ImageUploadValidator.validate(sent.getValue()).extension());
+    }
 
     @Test
     void acceptsSupportedImagesWithoutDecodingPixels() throws IOException {

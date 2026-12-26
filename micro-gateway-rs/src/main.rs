@@ -4,12 +4,8 @@ use axum::{
     routing::{any, get},
 };
 use micro_gateway_rs::{
-    GatewayState, auth_process,
-    config::{self, ConfigKey, init_config},
-    handle_main, shutdown_signal, trace_context_middleware,
+    GatewayState, auth_process, config, handle_main, shutdown_signal, trace_context_middleware,
 };
-
-use std::net::SocketAddr;
 
 const LOGO: &str = r#"
     _
@@ -20,25 +16,20 @@ const LOGO: &str = r#"
 "#;
 
 fn main() -> Result<(), BoxError> {
-    init_config().unwrap_or_else(|err| {
-        eprintln!("Failed to load config: {:?}", err);
-        std::process::exit(1);
-    });
-    let telemetry = config::otlp_config().init(
-        &config::get_config(ConfigKey::ServerName),
+    let config = config::load()?;
+    let telemetry = config.otlp().init(
+        &config.server.name,
         env!("CARGO_PKG_VERSION"),
-        &config::get_config(ConfigKey::RustLog),
+        &config.log.level,
         0.05,
     )?;
 
-    // Build the Tokio runtime
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("Failed to create Tokio runtime");
 
-    // Run the async main function
-    let result = runtime.block_on(async_main());
+    let result = runtime.block_on(async_main(config));
 
     telemetry.shutdown();
 
@@ -46,11 +37,11 @@ fn main() -> Result<(), BoxError> {
     result
 }
 
-async fn async_main() -> Result<(), BoxError> {
+async fn async_main(config: config::AppConfig) -> Result<(), BoxError> {
     tracing::info!("{}", LOGO);
 
-    // build our application with a single route
-    let state = GatewayState::from_config();
+    let port = config.server.port;
+    let state = GatewayState::from_config(config);
     let app = Router::new()
         .route("/actuator/health", get(|| async { "OK" }))
         .route("/{*wildcard}", any(handle_main))
@@ -58,10 +49,7 @@ async fn async_main() -> Result<(), BoxError> {
         .layer(middleware::from_fn_with_state((), trace_context_middleware))
         .with_state(state);
 
-    // run our app with hyper, listening globally on port 8008
-    let port = config::get_config(ConfigKey::ServerPort);
-    let addr: SocketAddr = format!("0.0.0.0:{}", port).parse()?;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

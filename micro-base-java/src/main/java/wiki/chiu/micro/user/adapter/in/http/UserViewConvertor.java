@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.page.PageAdapter;
+import wiki.chiu.micro.common.web.convertor.PageConvertor;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorizationSnapshotRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.LoginSnapshotRpcVo;
@@ -19,7 +21,6 @@ import wiki.chiu.micro.user.application.model.LoginSnapshot;
 import wiki.chiu.micro.user.application.model.MenuAuthorityView;
 import wiki.chiu.micro.user.application.model.MenuNode;
 import wiki.chiu.micro.user.application.model.MenuSelection;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.ResolvedAuthority;
 import wiki.chiu.micro.user.application.model.RoleAuthorization;
 import wiki.chiu.micro.user.application.model.RoleView;

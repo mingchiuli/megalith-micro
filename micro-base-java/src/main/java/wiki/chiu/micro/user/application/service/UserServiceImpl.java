@@ -4,8 +4,8 @@ import static wiki.chiu.micro.common.error.ExceptionMessage.USER_NOT_EXIST;
 
 import java.util.List;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.UserDraft;
 import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserView;

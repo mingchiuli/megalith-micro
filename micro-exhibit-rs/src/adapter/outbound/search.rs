@@ -43,17 +43,18 @@ impl RecommendationReader for SearchReader {
             request = request.query(&[("cursor", cursor)]);
         }
         let source: Feed<SearchArticle> = required(request).await?;
-        let mut content = vec![];
+        let mut content = Vec::with_capacity(source.content.len());
         for article in source.content {
-            let spans = if article.render_mode == Some(BlogRenderMode::SensitiveFilter) {
-                article.sensitive_content
-            } else {
-                vec![]
-            };
+            let mut title = article.title.unwrap_or_default();
+            let mut description = article.description.unwrap_or_default();
+            if article.render_mode == Some(BlogRenderMode::SensitiveFilter) {
+                mask(&mut title, &article.sensitive_content, 1)?;
+                mask(&mut description, &article.sensitive_content, 2)?;
+            }
             content.push(Recommendation {
                 id: article.id,
-                title: mask(&article.title.unwrap_or_default(), &spans, 1)?,
-                description: mask(&article.description.unwrap_or_default(), &spans, 2)?,
+                title,
+                description,
                 created: article.published_at.or(article.created).map(display_time),
                 link: article.link,
                 read_count: article.read_count,

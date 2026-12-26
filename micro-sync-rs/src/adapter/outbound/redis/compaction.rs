@@ -25,60 +25,6 @@ impl RedisSessionStore {
         }
     }
 
-    #[cfg(test)]
-    pub(super) async fn read_worker_tasks(
-        &self,
-        connection: &mut MultiplexedConnection,
-        consumer: &str,
-        count: usize,
-    ) -> RedisResult<Vec<(String, String)>> {
-        let mut command = redis::cmd("XREADGROUP");
-        command
-            .arg("GROUP")
-            .arg(self.worker_group())
-            .arg(consumer)
-            .arg("COUNT")
-            .arg(count)
-            .arg("BLOCK")
-            .arg(WORKER_READ_BLOCK_MILLIS)
-            .arg("STREAMS")
-            .arg(self.worker_stream())
-            .arg(">");
-        connection.set_response_timeout(blocking_response_timeout(WORKER_READ_BLOCK_MILLIS));
-        let reply = command.query_async::<StreamReadReply>(connection).await?;
-        self.healthy.store(true, Ordering::Relaxed);
-        Ok(compaction_tasks(reply)
-            .into_iter()
-            .map(|task| (task.id, task.room_id))
-            .collect())
-    }
-
-    pub async fn claim_worker_tasks(
-        &self,
-        consumer: &str,
-        count: usize,
-    ) -> RedisResult<Vec<(String, String)>> {
-        let mut connection = self.connection.clone();
-        let reply = redis::cmd("XAUTOCLAIM")
-            .arg(self.worker_stream())
-            .arg(self.worker_group())
-            .arg(consumer)
-            .arg(self.worker.task_timeout_seconds * 1000)
-            .arg("0-0")
-            .arg("COUNT")
-            .arg(count)
-            .query_async::<redis::streams::StreamAutoClaimReply>(&mut connection)
-            .await?;
-        self.healthy.store(true, Ordering::Relaxed);
-        Ok(reply
-            .claimed
-            .into_iter()
-            .filter_map(|mut entry| {
-                take_field::<String>(&mut entry.map, "room").map(|room| (entry.id, room))
-            })
-            .collect())
-    }
-
     pub async fn compact_room(&self, room_id: &str) -> RedisResult<()> {
         let snapshot = self.read_snapshot(room_id).await?;
         let batch = self
@@ -209,7 +155,9 @@ impl CompactionTaskReader for RedisCompactionTaskReader {
         {
             Ok(reply) => {
                 self.healthy.store(true, Ordering::Relaxed);
-                Ok(compaction_tasks(reply))
+                Ok(compaction_tasks(
+                    reply.keys.into_iter().flat_map(|stream| stream.ids),
+                ))
             }
             Err(error) => {
                 self.healthy.store(false, Ordering::Relaxed);
@@ -233,15 +181,19 @@ impl CompactionStore for RedisSessionStore {
     }
 
     async fn claim_tasks(&self, consumer: &str, count: usize) -> StoreResult<Vec<CompactionTask>> {
-        self.claim_worker_tasks(consumer, count)
+        let reply = redis::cmd("XAUTOCLAIM")
+            .arg(self.worker_stream())
+            .arg(self.worker_group())
+            .arg(consumer)
+            .arg(self.worker.task_timeout_seconds * 1000)
+            .arg("0-0")
+            .arg("COUNT")
+            .arg(count)
+            .query_async::<redis::streams::StreamAutoClaimReply>(&mut self.connection.clone())
             .await
-            .map(|tasks| {
-                tasks
-                    .into_iter()
-                    .map(|(id, room_id)| CompactionTask { id, room_id })
-                    .collect()
-            })
-            .map_err(store_error)
+            .map_err(store_error)?;
+        self.healthy.store(true, Ordering::Relaxed);
+        Ok(compaction_tasks(reply.claimed))
     }
 
     async fn compact_room(&self, room_id: &str) -> StoreResult<()> {
@@ -257,11 +209,9 @@ impl CompactionStore for RedisSessionStore {
     }
 }
 
-fn compaction_tasks(reply: StreamReadReply) -> Vec<CompactionTask> {
-    reply
-        .keys
+fn compaction_tasks(entries: impl IntoIterator<Item = StreamId>) -> Vec<CompactionTask> {
+    entries
         .into_iter()
-        .flat_map(|stream| stream.ids)
         .filter_map(|mut entry| {
             take_field::<String>(&mut entry.map, "room").map(|room_id| CompactionTask {
                 id: entry.id,

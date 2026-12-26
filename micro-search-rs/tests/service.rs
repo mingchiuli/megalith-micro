@@ -438,6 +438,7 @@ async fn verify_warmup(f: &Fixture, cursor: &str, faults: &EngineFaults) -> Resu
 #[derive(Clone, Default)]
 struct EngineFaults {
     fail_fetch: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    count_fetches: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     failed: std::sync::Arc<tokio::sync::Notify>,
     swaps: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
 }
@@ -458,6 +459,13 @@ async fn engine_proxy(
         let (client, engine, key, faults) =
             (client.clone(), engine.clone(), key.clone(), faults.clone());
         async move {
+            if uri.path().ends_with("/documents/fetch")
+                && serde_json::from_slice::<Value>(&body).unwrap()["ids"].is_array()
+            {
+                faults
+                    .count_fetches
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             if uri.path().ends_with("/documents/fetch")
                 && faults
                     .fail_fetch
@@ -675,16 +683,48 @@ async fn verify_public_search_and_cursor(
     publish(ch, true, admin_row(1)).await?;
     f.await_doc(&f.admin, 1, "adminRevision", 8.into()).await?;
     let query = json!({"userId":42,"allData":false,"page":1,"pageSize":5,"draftOnly":true,"keywords":"草稿"});
+    let fetches = || {
+        faults
+            .count_fetches
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = fetches();
     let page = f.post("/inner/blog/admin/search", query.clone()).await?;
     assert_eq!(page["content"][0]["readCount"], 150);
+    assert_eq!(fetches(), before + 1);
     let mut export = query.clone();
     export["idsOnly"] = true.into();
     assert_eq!(
         f.post("/inner/blog/admin/search", export).await?["content"],
         json!([{"id":1}])
     );
-    let warm = f.post("/inner/blog/admin/search", query.clone()).await?;
+    // Model a concurrent writer holding the lock but not yet retiring this epoch.
+    use redis::AsyncCommands;
+    let mut redis = redis::Client::open(format!("redis://127.0.0.1:{}/", f.redis))?
+        .get_multiplexed_async_connection()
+        .await?;
+    let lock = format!("megalith:search:{}:snapshot", f.public);
+    let acquired: Option<String> = redis::cmd("SET")
+        .arg(&lock)
+        .arg("busy")
+        .arg("NX")
+        .arg("EX")
+        .arg(15)
+        .query_async(&mut redis)
+        .await?;
+    ensure!(acquired.is_some(), "unexpected public writer");
+    let warm = tokio::time::timeout(
+        Duration::from_secs(5),
+        f.post("/inner/blog/admin/search", query.clone()),
+    )
+    .await??;
+    redis.del::<_, ()>(&lock).await?;
     assert_eq!(warm["content"][0]["readCount"], 150);
+    assert_eq!(
+        fetches(),
+        before + 1,
+        "neither export nor a hit should fetch counts"
+    );
     publish(
         ch,
         false,

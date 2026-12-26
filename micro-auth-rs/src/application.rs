@@ -6,11 +6,11 @@ use crate::domain::{
     token::{Tokens, now_ms},
 };
 use anyhow::{Context, Result, ensure};
-use megalith_api::auth::{AuthPrincipal, AuthRouteRequest, AuthorizedRoute};
+use megalith_api::auth::{AuthPrincipal, AuthRouteRequest, AuthorizedRoute, DATA_PERMISSIONS};
 use megalith_api::user::{LoginType, UserLoggedInMessage};
 use megalith_service_runtime::tasks::BackgroundTasks;
 use megalith_service_runtime::web::WebError;
-use ports::{Delivery, LoginEvents, LoginStore, UserDirectory};
+use ports::{Authorization, Delivery, LoginEvents, LoginStore, UserDirectory};
 use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -110,6 +110,71 @@ fn included_read(
         && extra.service_port == primary.service_port
         && extra.allows(granted))
     .then(|| read.to_owned())
+}
+
+impl Authorization {
+    fn principal_for(
+        &self,
+        query: &AuthRouteRequest,
+        route: &authorization::Authority,
+    ) -> Result<AuthPrincipal, WebError> {
+        let Some(access) = &self.access else {
+            return if route.r#type == Some(0) {
+                Ok(AuthPrincipal::default())
+            } else {
+                Err(WebError::token())
+            };
+        };
+        if !access.exists || access.status != Some(0) {
+            return Err(WebError::denied());
+        }
+        let user_id = access
+            .user_id
+            .and_then(|id| id.try_into().ok())
+            .ok_or_else(WebError::denied)?;
+        let roles = access
+            .role_ids
+            .iter()
+            .filter_map(|id| self.roles.iter().find(|role| role.role_id == Some(*id)))
+            .filter(|role| role.exists && role.status == Some(0))
+            .collect::<Vec<_>>();
+        let granted = |code: &str| {
+            roles
+                .iter()
+                .any(|role| role.authority_codes.iter().any(|c| c == code))
+        };
+        if !query.route_mapping.starts_with("/rooms/") && !route.allows(granted) {
+            return Err(WebError::denied());
+        }
+        let mut principal = AuthPrincipal {
+            user_id,
+            ..Default::default()
+        };
+        for code in roles.iter().filter_map(|role| role.code.as_ref()) {
+            if !principal.roles.contains(code) {
+                principal.roles.push(code.clone());
+            }
+        }
+        for permission in DATA_PERMISSIONS {
+            if roles
+                .iter()
+                .any(|role| role.data_permissions.iter().any(|p| p == permission))
+            {
+                principal.data_permissions.push(permission.to_owned());
+            }
+        }
+        if query.bootstrap {
+            principal.included_read = included_read(
+                &self.routes,
+                route,
+                &query.method,
+                &query.route_mapping,
+                query.revision_id,
+                granted,
+            );
+        }
+        Ok(principal)
+    }
 }
 
 impl Auth {
@@ -229,67 +294,7 @@ impl Auth {
         let snapshot = self.directory.authorization(id, fresh).await?;
         let route = authorization::route(&snapshot.routes, &query.method, &query.route_mapping)
             .ok_or_else(WebError::denied)?;
-        let mut principal = AuthPrincipal {
-            user_id: 0,
-            roles: vec![],
-            data_permissions: vec![],
-            included_read: None,
-        };
-        if let Some(access) = snapshot.access {
-            if !access.exists || access.status != Some(0) {
-                return Err(WebError::denied());
-            }
-            principal.user_id = access
-                .user_id
-                .and_then(|i| i.try_into().ok())
-                .ok_or_else(WebError::denied)?;
-            let roles = access
-                .role_ids
-                .iter()
-                .filter_map(|id| snapshot.roles.iter().find(|role| role.role_id == Some(*id)))
-                .filter(|r| r.exists && r.status == Some(0))
-                .collect::<Vec<_>>();
-            for r in &roles {
-                if let Some(code) = &r.code
-                    && !principal.roles.contains(code)
-                {
-                    principal.roles.push(code.clone());
-                }
-            }
-            for permission in [
-                "BLOG_VIEW_ALL",
-                "BLOG_EDIT_ALL",
-                "BLOG_DELETE_ALL",
-                "BLOG_EXPORT_ALL",
-            ] {
-                if roles
-                    .iter()
-                    .any(|r| r.data_permissions.iter().any(|p| p == permission))
-                {
-                    principal.data_permissions.push(permission.to_owned());
-                }
-            }
-            let granted = |code: &str| {
-                roles
-                    .iter()
-                    .any(|role| role.authority_codes.iter().any(|c| c == code))
-            };
-            if !query.route_mapping.starts_with("/rooms/") && !route.allows(granted) {
-                return Err(WebError::denied());
-            }
-            if query.bootstrap {
-                principal.included_read = included_read(
-                    &snapshot.routes,
-                    route,
-                    &query.method,
-                    &query.route_mapping,
-                    query.revision_id,
-                    granted,
-                );
-            }
-        } else if route.r#type != Some(0) {
-            return Err(WebError::token());
-        }
+        let principal = snapshot.principal_for(&query, route)?;
         if !query.ip_addr.is_empty() {
             let codes = self.codes.clone();
             self.tasks.spawn(async move {
@@ -318,6 +323,51 @@ impl Auth {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_active_assigned_roles_can_grant_access_and_permissions() {
+        let query = AuthRouteRequest::new("GET", "/private".into(), String::new());
+        let mut snapshot = Authorization {
+            routes: serde_json::from_value(json!([{"type":1,"code":"read"}])).unwrap(),
+            access: serde_json::from_value(
+                json!({"userId":7,"exists":true,"status":0,"roleIds":[1,2,1]}),
+            )
+            .unwrap(),
+            roles: serde_json::from_value(json!([
+                {"roleId":1,"code":"writer","exists":true,"status":0,"authorityCodes":["read"],
+                 "dataPermissions":["BLOG_EDIT_ALL","UNKNOWN","BLOG_VIEW_ALL"]},
+                {"roleId":2,"code":"disabled","exists":true,"status":1,"authorityCodes":["read"],
+                 "dataPermissions":["BLOG_DELETE_ALL"]},
+                {"roleId":3,"code":"other","exists":true,"status":0,"authorityCodes":["read"]}
+            ]))
+            .unwrap(),
+        };
+        let principal = snapshot
+            .principal_for(&query, &snapshot.routes[0])
+            .ok()
+            .unwrap();
+        assert_eq!(principal.user_id, 7);
+        assert_eq!(principal.roles, ["writer"]);
+        assert_eq!(
+            principal.data_permissions,
+            ["BLOG_VIEW_ALL", "BLOG_EDIT_ALL"]
+        );
+        snapshot.roles[0].exists = false;
+        assert!(matches!(
+            snapshot.principal_for(&query, &snapshot.routes[0]),
+            Err(WebError(403, ..))
+        ));
+        snapshot.access = None;
+        assert!(matches!(
+            snapshot.principal_for(&query, &snapshot.routes[0]),
+            Err(WebError(401, ..))
+        ));
+        snapshot.routes[0].r#type = Some(0);
+        assert_eq!(
+            snapshot.principal_for(&query, &snapshot.routes[0]).ok(),
+            Some(AuthPrincipal::default())
+        );
+    }
 
     #[test]
     fn bundled_reads_require_a_matching_get_grant_on_the_same_service() {

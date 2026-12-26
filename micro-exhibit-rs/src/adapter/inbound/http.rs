@@ -7,7 +7,7 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use megalith_service_runtime::web::{WebError, ok, principal};
+use megalith_service_runtime::web::{WebError, json_body, ok, principal};
 use serde::Deserialize;
 
 pub fn router(app: Exhibit) -> Router {
@@ -44,8 +44,7 @@ async fn secret(
     body: Bytes,
 ) -> Result<Response, WebError> {
     let id = id(raw)?;
-    let req: ReadToken = serde_json::from_slice(&body)
-        .map_err(|_| WebError(400, 1001, "request body is malformed".into()))?;
+    let req: ReadToken = json_body(&body)?;
     let token = req
         .read_token
         .filter(|t| !t.trim().is_empty())

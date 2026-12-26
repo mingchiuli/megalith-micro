@@ -7,7 +7,7 @@ use tracing::instrument;
 use crate::{
     client::{self, HttpClient},
     constant,
-    exception::{ClientError, HandlerError, handle_api_error},
+    exception::{ClientError, HandlerError},
     proxy::{self, AuthorizedRoute},
 };
 
@@ -50,15 +50,13 @@ async fn forward_to_target_service(
     let method = req.method().clone();
     let body = req.into_body();
 
-    let resp = timeout(
+    timeout(
         REQUEST_TIMEOUT,
         client::request_raw(client, method, target_uri, body, headers),
     )
     .await
     .map_err(|e| ClientError::Status(StatusCode::BAD_GATEWAY.as_u16(), e.to_string()))?
-    .map_err(handle_api_error)?;
-
-    Ok(resp)
+    .map_err(ClientError::upstream)
 }
 
 #[cfg(test)]
@@ -112,7 +110,7 @@ mod tests {
     #[tokio::test]
     async fn forwards_original_method_query_and_body() {
         let (port, server) = spawn(Router::new().route("/{*wildcard}", any(echo_request))).await;
-        let state = client::GatewayState::new();
+        let client = client::create_http_client();
 
         for method in [Method::DELETE, Method::PATCH] {
             let request = Request::builder()
@@ -122,7 +120,7 @@ mod tests {
                 .body(Body::from(r#"{"id":7}"#))
                 .unwrap();
 
-            let response = forward_to_target_service(state.client(), route(port), request)
+            let response = forward_to_target_service(&client, route(port), request)
                 .await
                 .unwrap();
             let response_body = response.into_body().collect().await.unwrap().to_bytes();
@@ -153,12 +151,11 @@ mod tests {
             .await
             .unwrap();
         });
-        let state = client::GatewayState::new();
-
+        let client = client::create_http_client();
         let mut observed = Vec::new();
         for _ in 0..2 {
             let request = Request::builder().uri("/peer").body(Body::empty()).unwrap();
-            let response = forward_to_target_service(state.client(), route(port), request)
+            let response = forward_to_target_service(&client, route(port), request)
                 .await
                 .unwrap();
             observed.push(
@@ -196,12 +193,12 @@ mod tests {
         }
 
         let (port, server) = spawn(Router::new().route("/stream", get(delayed_body))).await;
-        let state = client::GatewayState::new();
+        let client = client::create_http_client();
         let request = Request::builder()
             .uri("/stream")
             .body(Body::empty())
             .unwrap();
-        let response = forward_to_target_service(state.client(), route(port), request)
+        let response = forward_to_target_service(&client, route(port), request)
             .await
             .unwrap();
         let mut body = response.into_body();
@@ -247,11 +244,11 @@ mod tests {
             .uri("/upload")
             .body(Body::from_stream(chunks))
             .unwrap();
-        let state = client::GatewayState::new();
+        let client = client::create_http_client();
 
         let response = timeout(
             Duration::from_millis(100),
-            forward_to_target_service(state.client(), route(port), request),
+            forward_to_target_service(&client, route(port), request),
         )
         .await
         .expect("backend should receive the first chunk before the request is complete")

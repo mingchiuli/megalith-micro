@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogIndexConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogPersistenceConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
@@ -96,7 +97,7 @@ public class BlogWrapper implements BlogWriter {
                     identity.getPublicationRevision()) != 1) {
                 throw conflict(blog.id());
             }
-            enqueue(BlogPersistenceConvertor.snapshot(identity, revision, blog.sensitiveContent()),
+            enqueue(BlogIndexConvertor.snapshot(identity, revision, blog.sensitiveContent()),
                 event, recoveredAdminRevision);
         }
         revisionSensitive.saveAll(
@@ -158,7 +159,7 @@ public class BlogWrapper implements BlogWriter {
                 throw conflict(blog.id());
             }
             outbox.enqueue(OutboxProducer.BLOG, "BLOG", blog.id(),
-                eventId -> BlogPersistenceConvertor.deletionEvent(
+                eventId -> BlogIndexConvertor.deletionEvent(
                     eventId, event, target, publicationRevision, adminRevision, deletedAt));
             enqueueAdminDelete(blog, expected, adminRevision);
         }
@@ -177,7 +178,8 @@ public class BlogWrapper implements BlogWriter {
             "BLOG",
             snapshot.id(),
             eventId ->
-                BlogPersistenceConvertor.toChangedMessage(eventId, event, snapshot, adminRevision));
+                BlogIndexConvertor.toPublicMessage(
+                    eventId, event.operation(), snapshot, event.operatorUserId(), adminRevision, null));
     }
 
     private void enqueueAdminDelete(
@@ -187,7 +189,7 @@ public class BlogWrapper implements BlogWriter {
             "BLOG",
             blog.id(),
             eventId ->
-                BlogPersistenceConvertor.toAdminDeleteMessage(eventId, blog, identity, adminRevision));
+                BlogIndexConvertor.toAdminDeleteMessage(eventId, blog, identity, adminRevision));
     }
 
     private void enqueueAdminRecovery(
@@ -200,7 +202,8 @@ public class BlogWrapper implements BlogWriter {
             "BLOG",
             identity.id(),
             eventId ->
-                BlogPersistenceConvertor.toAdminRecoveryMessage(eventId, blog, revision, identity, draft));
+                BlogIndexConvertor.toAdminMessage(eventId, "RECOVER", identity, draft,
+                    BlogPersistenceConvertor.toVersion(revision, blog.sensitiveContent()), null));
     }
 
     private static long safeRevision(Long revision) {

@@ -9,11 +9,11 @@ import wiki.chiu.micro.blog.application.model.BlogQuery;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 
 public interface BlogService {

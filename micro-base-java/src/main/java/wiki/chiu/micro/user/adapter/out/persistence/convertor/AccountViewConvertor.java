@@ -10,8 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.application.model.UserListing;
 import wiki.chiu.micro.user.application.model.UserPreparation;
@@ -74,7 +74,7 @@ public final class AccountViewConvertor {
         }
         var views = users.stream().map(user -> new UserView(list ? user.withUpdated(updates.get(user.id())) : user,
             List.copyOf(codes.getOrDefault(user.id(), Set.of())))).toList();
-        return new UserListing(page(views, list ? total : views.size(), page, size), List.copyOf(options));
+        return new UserListing(Page.zeroBasedResult(views, list ? total : views.size(), page, size), List.copyOf(options));
     }
 
     public static Page<RoleView> roles(ResultSet rows, int page, int size, boolean list) throws SQLException {
@@ -98,7 +98,7 @@ public final class AccountViewConvertor {
         }
         var views = roles.stream().map(role -> new RoleView(list ? role.withUpdated(updates.get(role.id())) : role,
             List.copyOf(permissions.getOrDefault(role.id(), Set.of())))).toList();
-        return page(views, list ? total : views.size(), page, size);
+        return Page.zeroBasedResult(views, list ? total : views.size(), page, size);
     }
 
     private static void recordUpdate(ResultSet row, long id, Map<Long, LocalDateTime> updates) throws SQLException {
@@ -108,8 +108,4 @@ public final class AccountViewConvertor {
         }
     }
 
-    private static <T> Page<T> page(List<T> content, long total, int page, int size) {
-        int pages = Math.toIntExact(Math.ceilDiv(total, size));
-        return new Page<>(content, total, page - 1, size, page == 1, page >= pages, content.isEmpty(), pages);
-    }
 }

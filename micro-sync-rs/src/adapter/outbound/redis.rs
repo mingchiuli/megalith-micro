@@ -592,15 +592,9 @@ mod tests {
             .unwrap();
 
         first.ensure_worker_group().await.unwrap();
-        let mut worker_connection = first.dedicated_connection().await.unwrap();
+        let mut worker = first.task_reader().await.unwrap();
         let read_started = Instant::now();
-        assert!(
-            first
-                .read_worker_tasks(&mut worker_connection, "idle-worker", 1)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert!(worker.read("idle-worker", 1).await.unwrap().is_empty());
         assert!(read_started.elapsed() >= Duration::from_millis(900));
 
         let doc = Doc::new();

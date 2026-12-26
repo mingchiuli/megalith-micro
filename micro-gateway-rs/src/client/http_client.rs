@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use axum::http::request::Builder;
 use axum::{
-    BoxError,
     body::Body,
     extract::Request,
     http::{HeaderMap, HeaderValue},
@@ -35,11 +34,7 @@ pub(crate) fn create_http_client() -> HttpClient {
         .build(connector)
 }
 
-async fn parse_request(
-    url: Uri,
-    method: Method,
-    mut headers: HeaderMap,
-) -> Result<Builder, ClientError> {
+fn parse_request(url: Uri, method: Method, mut headers: HeaderMap) -> Result<Builder, ClientError> {
     inject_trace_context(&mut headers);
     let host = parse_host(&url)?;
     let mut request = Request::builder()
@@ -57,7 +52,7 @@ pub(crate) async fn post<T: DeserializeOwned>(
     url: Uri,
     body: impl Serialize,
     headers: HeaderMap,
-) -> Result<T, BoxError> {
+) -> Result<T, ClientError> {
     let json =
         serde_json::to_vec(&body).map_err(|error| ClientError::Serialization(error.to_string()))?;
     let response = request_raw(client, Method::POST, url, Body::from(json), headers).await?;
@@ -67,12 +62,12 @@ pub(crate) async fn post<T: DeserializeOwned>(
 fn parse_host(url: &Uri) -> Result<HeaderValue, ClientError> {
     let host = url
         .authority()
-        .ok_or(ClientError::Request("No authority found".to_string()))?
+        .ok_or_else(|| ClientError::Request("No authority found".to_string()))?
         .as_str();
     HeaderValue::from_str(host).map_err(|_| ClientError::Request("Invalid host".to_string()))
 }
 
-async fn parse_response<T>(response: Response<Incoming>) -> Result<T, BoxError>
+async fn parse_response<T>(response: Response<Incoming>) -> Result<T, ClientError>
 where
     T: DeserializeOwned,
 {
@@ -83,13 +78,12 @@ where
         .map_err(|error| ClientError::Response(error.to_string()))?
         .to_bytes();
     if !status.is_success() {
-        return Err(Box::new(ClientError::Status(
+        return Err(ClientError::Status(
             status.as_u16(),
-            String::from_utf8_lossy(&body).to_string(),
-        )));
+            String::from_utf8_lossy(&body).into_owned(),
+        ));
     }
-    serde_json::from_slice::<T>(&body)
-        .map_err(|error| Box::new(ClientError::Deserialize(error.to_string())) as BoxError)
+    serde_json::from_slice::<T>(&body).map_err(|error| ClientError::Deserialize(error.to_string()))
 }
 
 pub(crate) async fn request_raw(
@@ -98,15 +92,14 @@ pub(crate) async fn request_raw(
     url: Uri,
     body: Body,
     headers: HeaderMap,
-) -> Result<Response<Incoming>, BoxError> {
-    let request = parse_request(url, method, headers)
-        .await?
+) -> Result<Response<Incoming>, ClientError> {
+    let request = parse_request(url, method, headers)?
         .body(body)
         .map_err(|error| ClientError::Request(error.to_string()))?;
     client
         .request(request)
         .await
-        .map_err(|error| Box::new(ClientError::Network(error.to_string())) as BoxError)
+        .map_err(|error| ClientError::Network(error.to_string()))
 }
 
 #[cfg(test)]

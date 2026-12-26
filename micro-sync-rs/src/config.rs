@@ -1,22 +1,21 @@
 use config::{Config, ConfigError, Environment};
 use megalith_otel::OtlpConfig;
 use serde::Deserialize;
-use std::sync::OnceLock;
 
-#[derive(Clone, Deserialize)]
-struct AppConfig {
-    server: ServerConfig,
-    redis: RedisConfig,
-    sync: SyncConfig,
-    worker: WorkerConfig,
+#[derive(Deserialize)]
+pub struct AppConfig {
+    pub server: ServerConfig,
+    pub(crate) redis: RedisConfig,
+    pub(crate) sync: SyncConfig,
+    pub(crate) worker: WorkerConfig,
     otel: OtelConfig,
-    log: LogConfig,
+    pub log: LogConfig,
 }
 
-#[derive(Clone, Deserialize)]
-struct ServerConfig {
-    name: String,
-    port: u16,
+#[derive(Deserialize)]
+pub struct ServerConfig {
+    pub name: String,
+    pub port: u16,
 }
 
 #[derive(Clone, Deserialize)]
@@ -44,80 +43,38 @@ pub struct WorkerConfig {
     pub concurrency: usize,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct OtelConfig {
     exporter: ExporterConfig,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct ExporterConfig {
     otlp: OtlpConfig,
 }
 
-#[derive(Clone, Deserialize)]
-struct LogConfig {
-    level: String,
+#[derive(Deserialize)]
+pub struct LogConfig {
+    pub level: String,
 }
 
-pub enum ConfigKey {
-    ServerName,
-    ServerPort,
-    RustLog,
+impl AppConfig {
+    pub fn otlp(&self) -> &OtlpConfig {
+        &self.otel.exporter.otlp
+    }
 }
 
-// 全局配置实例
-static APP_CONFIG: OnceLock<AppConfig> = OnceLock::new();
-
-/// 初始化配置
 /// 环境变量覆盖编译时嵌入的 application.yml。
-pub fn init_config() -> Result<(), ConfigError> {
+pub fn load() -> Result<AppConfig, ConfigError> {
     const DEFAULT_CONFIG: &str = include_str!("../application.yml");
 
-    let config = Config::builder()
+    Config::builder()
         .add_source(config::File::from_str(
             DEFAULT_CONFIG,
             config::FileFormat::Yaml,
         ))
         .add_source(Environment::default().separator("_").try_parsing(true))
         .add_source(Environment::default().separator("__").try_parsing(true))
-        .build()?;
-
-    let app_config: AppConfig = config.try_deserialize()?;
-    APP_CONFIG
-        .set(app_config)
-        .map_err(|_| ConfigError::Message("Config already initialized".to_string()))?;
-
-    Ok(())
-}
-
-/// 获取配置实例
-fn get_app_config() -> &'static AppConfig {
-    APP_CONFIG.get().expect("Config should be initialized")
-}
-
-/// 从配置获取值
-pub fn get_config(key: ConfigKey) -> String {
-    let config = get_app_config();
-    match key {
-        ConfigKey::ServerName => config.server.name.clone(),
-        ConfigKey::ServerPort => config.server.port.to_string(),
-        ConfigKey::RustLog => config.log.level.clone(),
-    }
-}
-
-pub fn redis_config() -> RedisConfig {
-    get_app_config().redis.clone()
-}
-
-pub fn sync_config() -> SyncConfig {
-    get_app_config().sync.clone()
-}
-
-pub fn worker_config() -> WorkerConfig {
-    get_app_config().worker.clone()
-}
-
-/// Signal endpoints from the embedded configuration and environment overrides.
-pub fn otlp_config() -> &'static OtlpConfig {
-    &get_app_config().otel.exporter.otlp
+        .build()?
+        .try_deserialize()
 }

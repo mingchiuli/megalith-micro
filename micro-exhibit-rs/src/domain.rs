@@ -1,9 +1,13 @@
 use anyhow::{Context, Result};
 use megalith_api::blog::BlogSensitiveSpan;
 
-pub fn mask(text: &str, spans: &[BlogSensitiveSpan], field: i32) -> Result<String> {
+pub fn mask(text: &mut String, spans: &[BlogSensitiveSpan], field: i32) -> Result<()> {
+    let mut matching = spans.iter().filter(|s| s.r#type == Some(field)).peekable();
+    if matching.peek().is_none() {
+        return Ok(());
+    }
     let mut units: Vec<u16> = text.encode_utf16().collect();
-    for span in spans.iter().filter(|s| s.r#type == Some(field)) {
+    for span in matching {
         let start = usize::try_from(span.start_index.context("missing span start")?)?;
         let end = usize::try_from(span.end_index.context("missing span end")?)?;
         units
@@ -11,7 +15,8 @@ pub fn mask(text: &str, spans: &[BlogSensitiveSpan], field: i32) -> Result<Strin
             .context("sensitive span outside text")?
             .fill(b'+' as u16);
     }
-    Ok(String::from_utf16(&units)?)
+    *text = String::from_utf16(&units)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -24,6 +29,21 @@ mod tests {
             end_index: Some(4),
             r#type: Some(3),
         };
-        assert_eq!(mask("甲😀乙z", &[span], 3).unwrap(), "甲+++z");
+        let mut text = String::from("甲😀乙z");
+        mask(&mut text, &[span], 3).unwrap();
+        assert_eq!(text, "甲+++z");
+    }
+
+    #[test]
+    fn rejects_a_split_surrogate_only_in_the_target_field() {
+        let spans = [BlogSensitiveSpan {
+            start_index: Some(0),
+            end_index: Some(1),
+            r#type: Some(1),
+        }];
+        let mut text = String::from("😀");
+        mask(&mut text, &spans, 2).unwrap();
+        assert_eq!(text, "😀");
+        assert!(mask(&mut text, &spans, 1).is_err());
     }
 }

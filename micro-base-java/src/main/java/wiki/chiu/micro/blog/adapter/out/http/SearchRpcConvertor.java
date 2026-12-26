@@ -12,8 +12,8 @@ import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
 import wiki.chiu.micro.blog.application.model.BlogSearchQuery;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.BlogStatusEnum;
 
 /**
@@ -61,18 +61,7 @@ public final class SearchRpcConvertor {
                             blog.hasDraft(),
                             blog.draftNewer(), blog.adminRevision()))
                 .toList();
-        long total = result.total();
-        int size = result.size();
-        int pages = (int) ((total + size - 1) / size);
-        return new Page<>(
-            content,
-            total,
-            result.currentPage(),
-            size,
-            result.currentPage() == 1,
-            result.currentPage() >= pages,
-            total == 0,
-            pages);
+        return Page.oneBased(content, result.total(), result.currentPage(), result.size());
     }
 
     public static Page<BlogVersionSummary> toVersionPage(AdminRevisionSearchRpcVo result) {
@@ -92,16 +81,7 @@ public final class SearchRpcConvertor {
                             revision.createdAt(),
                             revision.currentPublished()))
                 .toList();
-        int totalPages = (int) ((result.total() + result.size() - 1) / result.size());
-        return new Page<>(
-            content,
-            result.total(),
-            result.currentPage(),
-            result.size(),
-            result.currentPage() == 1,
-            result.currentPage() >= totalPages,
-            result.total() == 0,
-            totalPages);
+        return Page.oneBased(content, result.total(), result.currentPage(), result.size());
     }
 
     public static List<BlogReadCountReq> toReadCountRequests(List<BlogReadCount> counts) {

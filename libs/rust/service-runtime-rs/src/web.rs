@@ -11,9 +11,18 @@ use base64::{
     Engine as _,
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
 };
-use megalith_api::{RpcResult, auth::AuthPrincipal, client::RpcError};
-use serde::Serialize;
+use megalith_api::{
+    RpcResult,
+    auth::{AuthPrincipal, DATA_PERMISSIONS},
+    client::RpcError,
+};
+use serde::{Serialize, de::DeserializeOwned};
 use tracing::Instrument;
+
+pub fn json_body<T: DeserializeOwned>(body: &[u8]) -> Result<T, WebError> {
+    serde_json::from_slice(body)
+        .map_err(|_| WebError(400, 1001, "request body is malformed".into()))
+}
 
 pub fn principal(headers: &HeaderMap) -> Result<AuthPrincipal, WebError> {
     let invalid = || WebError::validation("invalid internal principal");
@@ -23,12 +32,7 @@ pub fn principal(headers: &HeaderMap) -> Result<AuthPrincipal, WebError> {
         .transpose()?
         .unwrap_or("");
     if value.trim().is_empty() {
-        return Ok(AuthPrincipal {
-            user_id: 0,
-            roles: Vec::new(),
-            data_permissions: Vec::new(),
-            included_read: None,
-        });
+        return Ok(AuthPrincipal::default());
     }
     let bytes = URL_SAFE_NO_PAD
         .decode(value)
@@ -39,15 +43,9 @@ pub fn principal(headers: &HeaderMap) -> Result<AuthPrincipal, WebError> {
         || p.roles.iter().any(|r| r.trim().is_empty())
         || (p.user_id == 0
             && (!p.roles.is_empty() || !p.data_permissions.is_empty() || p.included_read.is_some()))
-        || p.data_permissions.iter().any(|d| {
-            ![
-                "BLOG_VIEW_ALL",
-                "BLOG_EDIT_ALL",
-                "BLOG_DELETE_ALL",
-                "BLOG_EXPORT_ALL",
-            ]
-            .contains(&d.as_str())
-        })
+        || p.data_permissions
+            .iter()
+            .any(|d| !DATA_PERMISSIONS.contains(&d.as_str()))
     {
         return Err(invalid());
     }

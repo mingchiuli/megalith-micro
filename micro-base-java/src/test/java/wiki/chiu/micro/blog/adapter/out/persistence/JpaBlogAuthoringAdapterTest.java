@@ -1,7 +1,6 @@
 package wiki.chiu.micro.blog.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
@@ -47,24 +45,6 @@ class JpaBlogAuthoringAdapterTest {
     void draftWriteUsesConditionalRevisionUpdateAndDoesNotReadInsideTheWriter() {
         LocalDateTime now = LocalDateTime.of(2026, 11, 1, 10, 0);
         when(blogs.bumpAdminRevision(7L, 4L, "00000000-0000-0000-0000-000000000001")).thenReturn(1);
-        when(drafts.save(any(BlogDraftEntity.class)))
-            .thenAnswer(
-                call -> {
-                    BlogDraftEntity entity = call.getArgument(0);
-                    return new BlogDraftEntity(
-                        11L,
-                        entity.getBlogId(),
-                        entity.getDraftRevision(),
-                        entity.getBasePublishedRevisionId(),
-                        entity.getTitle(),
-                        entity.getDescription(),
-                        entity.getContent(),
-                        entity.getLink(),
-                        entity.getRenderMode(),
-                        entity.getUpdatedBy(),
-                        entity.getUpdatedAt());
-                });
-
         var result =
             writer.saveDraft(
                 new BlogDraftWriteCommand(
@@ -78,6 +58,10 @@ class JpaBlogAuthoringAdapterTest {
 
         assertThat(result.draftRevision()).isEqualTo(1L);
         assertThat(result.updatedAt()).isEqualTo(now);
+        verify(drafts).save(Mockito.argThat(draft ->
+            draft.getBlogId().equals(7L) && draft.getBasePublishedRevisionId().equals(21L)
+                && draft.getContent().equals("content") && draft.getDraftRevision().equals(1L)));
+        verifyNoMoreInteractions(drafts);
         verify(blogs).bumpAdminRevision(7L, 4L, "00000000-0000-0000-0000-000000000001");
         verifyNoMoreInteractions(blogs);
     }
@@ -88,7 +72,7 @@ class JpaBlogAuthoringAdapterTest {
             draftSensitive, outbox, new BlogMaintenanceMode(true));
         Assertions.assertThrows(BaseException.class, () -> readOnly.createIdentity(42L));
         Assertions.assertThrows(BaseException.class, () -> readOnly.saveDraft(null));
-        Assertions.assertThrows(BaseException.class, () -> readOnly.saveDraftVersion(null));
+        Assertions.assertThrows(BaseException.class, () -> readOnly.saveDraftVersion(null, 1));
         Assertions.assertThrows(BaseException.class, () -> readOnly.deleteDraft(null));
         Assertions.assertThrows(BaseException.class, () -> readOnly.publish(null));
         Assertions.assertThrows(BaseException.class, () -> readOnly.changeStatus(null));
@@ -97,10 +81,11 @@ class JpaBlogAuthoringAdapterTest {
 
     @Test
     void staleEpochDoesNotWriteContentOrOutbox() {
-        Assertions.assertThrows(BaseException.class,
-            () -> writer.saveDraft(new BlogDraftWriteCommand(identity(4L), null,
-                new BlogContentCommand("title", "description", "stale content", "", BlogRenderMode.NORMAL, List.of()),
-                null, 42L, LocalDateTime.now())));
+        var command = new BlogDraftWriteCommand(identity(4L), null,
+            new BlogContentCommand("title", "description", "stale content", "", BlogRenderMode.NORMAL, List.of()),
+            null, 42L, LocalDateTime.now());
+        Assertions.assertThrows(BaseException.class, () -> writer.saveDraft(command));
+        Assertions.assertThrows(BaseException.class, () -> writer.saveDraftVersion(command, 1));
         Mockito.verifyNoInteractions(drafts, revisionSensitive, draftSensitive, revisions, outbox);
     }
 

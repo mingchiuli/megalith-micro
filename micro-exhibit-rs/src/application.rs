@@ -77,8 +77,9 @@ impl Exhibit {
         if token.is_empty() || !self.store.consume_read_token(id, token).await? {
             return Err(WebError::token());
         }
+        let article = self.blogs.find_by_id(id).await?;
         self.increment(id);
-        Ok(Detail::from(self.blogs.find_by_id(id).await?))
+        Ok(Detail::from(article))
     }
 
     pub async fn get_blog_detail(
@@ -97,17 +98,14 @@ impl Exhibit {
         if publication.access_mode == Some(BlogAccessMode::Restricted) && !privileged {
             return Err(WebError(401, 10, "认证异常".into()));
         }
-        if content.render_mode == Some(BlogRenderMode::SensitiveFilter)
-            && !privileged
-            && !content.sensitive_content.is_empty()
-        {
+        if content.render_mode == Some(BlogRenderMode::SensitiveFilter) && !privileged {
             for (field, text) in [
                 (1, &mut content.title),
                 (2, &mut content.description),
                 (3, &mut content.content),
             ] {
                 if let Some(t) = text {
-                    *t = mask(t, &content.sensitive_content, field)?;
+                    mask(t, &content.sensitive_content, field)?;
                 }
             }
         }

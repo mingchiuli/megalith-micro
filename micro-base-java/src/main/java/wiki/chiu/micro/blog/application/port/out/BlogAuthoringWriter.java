@@ -4,7 +4,6 @@ import wiki.chiu.micro.blog.application.model.BlogDraftDeleteCommand;
 import wiki.chiu.micro.blog.application.model.BlogDraftWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
-import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
@@ -18,7 +17,7 @@ public interface BlogAuthoringWriter {
 
     void deleteDraft(BlogDraftDeleteCommand command);
 
-    SavedBlogVersion saveDraftVersion(BlogVersionWriteCommand command);
+    SavedBlogVersion saveDraftVersion(BlogDraftWriteCommand command, long nextVersion);
 
     BlogVersion publish(BlogPublishCommand command);
 

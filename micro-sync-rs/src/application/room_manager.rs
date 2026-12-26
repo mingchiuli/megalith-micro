@@ -1,21 +1,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use tokio::sync::{Mutex, Notify, RwLock, broadcast};
+use tokio::task::JoinSet;
 
 use crate::application::error::StoreResult;
-use crate::application::port::{
-    CollaborationStore, CompactionStore, CompactionTaskReader, RoomEventReader, RoomEventStore,
-};
+use crate::application::port::{CollaborationStore, RoomEventReader, RoomEventStore};
 use crate::domain::model::{EventCursor, EventKind, RoomCursor, RoomState};
 use crate::domain::protocol::{AwarenessClient, encode_awareness, encode_document_update};
 
 const STORE_RETRY_DELAY: Duration = Duration::from_secs(1);
-const HEALTH_INTERVAL: Duration = Duration::from_secs(2);
-const EXPIRED_CONNECTION_BATCH_SIZE: usize = 500;
+mod maintenance;
 
 #[derive(Clone, Debug)]
 pub(crate) enum RelayMessage {
@@ -44,22 +42,25 @@ struct RelayRoom {
     room_id: Arc<str>,
     sender: broadcast::Sender<RelayMessage>,
     cursor: Mutex<EventCursor>,
-    subscribers: AtomicUsize,
 }
 
 pub(crate) struct RoomSubscription {
-    room_id: Arc<str>,
     room: Arc<RelayRoom>,
     pub(crate) receiver: broadcast::Receiver<RelayMessage>,
 }
 
-impl RoomSubscription {
-    pub(crate) fn room_id(&self) -> &str {
-        &self.room_id
+impl RelayRoom {
+    fn subscribe(self: &Arc<Self>) -> RoomSubscription {
+        RoomSubscription {
+            receiver: self.sender.subscribe(),
+            room: Arc::clone(self),
+        }
     }
+}
 
+impl RoomSubscription {
     pub(crate) fn shared_room_id(&self) -> Arc<str> {
-        Arc::clone(&self.room_id)
+        Arc::clone(&self.room.room_id)
     }
 }
 
@@ -97,11 +98,18 @@ where
         })
     }
 
-    pub(crate) fn start(self: &Arc<Self>) {
-        tokio::spawn(self.clone().relay_loop());
-        tokio::spawn(self.clone().health_loop());
-        tokio::spawn(self.clone().expired_connection_loop());
-        tokio::spawn(self.clone().worker_supervisor());
+    pub(crate) fn start(self: &Arc<Self>) -> JoinSet<()> {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(self.clone().relay_loop());
+        tasks.spawn(self.clone().health_loop());
+        tasks.spawn(self.clone().expired_connection_loop());
+        for index in 0..self.options.worker_concurrency.max(1) {
+            tasks.spawn(
+                self.clone()
+                    .worker_loop(format!("{}-{index}", self.node_id)),
+            );
+        }
+        tasks
     }
 
     pub(crate) fn next_connection_id(&self) -> String {
@@ -121,54 +129,34 @@ where
     }
 
     pub(crate) async fn join(&self, room_id: Arc<str>) -> StoreResult<RoomSubscription> {
-        if let Some(room) = self.rooms.read().await.get(room_id.as_ref()).cloned() {
-            room.subscribers.fetch_add(1, Ordering::Relaxed);
-            return Ok(RoomSubscription {
-                room_id: Arc::clone(&room.room_id),
-                receiver: room.sender.subscribe(),
-                room,
-            });
+        if let Some(room) = self.rooms.read().await.get(&room_id) {
+            return Ok(room.subscribe());
         }
 
+        // No store I/O under the room lock. Another join may win while we load the cursor.
         let cursor = self.store.latest_event_id(&room_id).await?;
         let mut rooms = self.rooms.write().await;
-        let room = if let Some(room) = rooms.get(room_id.as_ref()).cloned() {
-            room.subscribers.fetch_add(1, Ordering::Relaxed);
-            room
-        } else {
-            let (sender, _) = broadcast::channel(self.options.connection_buffer.max(1));
-            let room = Arc::new(RelayRoom {
-                room_id: Arc::clone(&room_id),
-                sender,
-                cursor: Mutex::new(cursor),
-                subscribers: AtomicUsize::new(1),
-            });
-            rooms.insert(Arc::clone(&room_id), Arc::clone(&room));
+        let room = rooms.entry(room_id).or_insert_with_key(|id| {
             self.wake_relay.notify_one();
-            room
-        };
-        Ok(RoomSubscription {
-            room_id: Arc::clone(&room.room_id),
-            receiver: room.sender.subscribe(),
-            room,
-        })
+            Arc::new(RelayRoom {
+                room_id: Arc::clone(id),
+                sender: broadcast::Sender::new(self.options.connection_buffer.max(1)),
+                cursor: Mutex::new(cursor),
+            })
+        });
+        Ok(room.subscribe())
     }
 
     pub(crate) async fn leave(&self, subscription: RoomSubscription) {
-        let previous = subscription.room.subscribers.try_update(
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-            |count| count.checked_sub(1),
-        );
-        if previous != Ok(1) {
-            return;
-        }
+        let RoomSubscription { room, receiver } = subscription;
+        drop(receiver);
         let mut rooms = self.rooms.write().await;
-        if rooms.get(subscription.room_id()).is_some_and(|current| {
-            Arc::ptr_eq(current, &subscription.room)
-                && current.subscribers.load(Ordering::Relaxed) == 0
-        }) {
-            rooms.remove(subscription.room_id());
+        if room.sender.receiver_count() == 0
+            && rooms
+                .get(&room.room_id)
+                .is_some_and(|current| Arc::ptr_eq(current, &room))
+        {
+            rooms.remove(&room.room_id);
         }
     }
 
@@ -238,21 +226,15 @@ where
     async fn relay_loop(self: Arc<Self>) {
         let mut reader = self.connect_event_reader().await;
         loop {
-            let rooms: Vec<(Arc<str>, Arc<RelayRoom>)> = self
-                .rooms
-                .read()
-                .await
-                .iter()
-                .map(|(id, room)| (Arc::clone(id), Arc::clone(room)))
-                .collect();
+            let rooms: Vec<_> = self.rooms.read().await.values().cloned().collect();
             if rooms.is_empty() {
                 self.wake_relay.notified().await;
                 continue;
             }
             let mut query = Vec::with_capacity(rooms.len());
-            for (room_id, room) in &rooms {
+            for room in &rooms {
                 query.push(RoomCursor {
-                    room_id: Arc::clone(room_id),
+                    room_id: Arc::clone(&room.room_id),
                     cursor: room.cursor.lock().await.clone(),
                 });
             }
@@ -260,7 +242,7 @@ where
             match reader.read(&query).await {
                 Ok(events_by_room) => {
                     for (room_index, events) in events_by_room {
-                        let Some((_, room)) = rooms.get(room_index) else {
+                        let Some(room) = rooms.get(room_index) else {
                             continue;
                         };
                         for event in events {
@@ -280,7 +262,9 @@ where
                 }
                 Err(error) => {
                     tracing::error!(%error, "collaboration room relay failed");
-                    self.broadcast_store_failure(&rooms);
+                    for room in &rooms {
+                        let _ = room.sender.send(RelayMessage::StoreUnavailable);
+                    }
                     tokio::time::sleep(STORE_RETRY_DELAY).await;
                     reader = self.connect_event_reader().await;
                 }
@@ -294,101 +278,6 @@ where
                 Ok(reader) => return reader,
                 Err(error) => {
                     tracing::error!(%error, "failed to connect collaboration room relay");
-                    tokio::time::sleep(STORE_RETRY_DELAY).await;
-                }
-            }
-        }
-    }
-
-    fn broadcast_store_failure(&self, rooms: &[(Arc<str>, Arc<RelayRoom>)]) {
-        for (_, room) in rooms {
-            let _ = room.sender.send(RelayMessage::StoreUnavailable);
-        }
-    }
-
-    async fn health_loop(self: Arc<Self>) {
-        let mut interval = tokio::time::interval(HEALTH_INTERVAL);
-        loop {
-            interval.tick().await;
-            if let Err(error) = self.store.ping().await {
-                tracing::warn!(%error, "collaboration store health check failed");
-            }
-        }
-    }
-
-    async fn expired_connection_loop(self: Arc<Self>) {
-        let mut interval =
-            tokio::time::interval(self.options.lease_heartbeat.max(Duration::from_secs(1)));
-        loop {
-            interval.tick().await;
-            let expired = match self
-                .store
-                .expired_connections(EXPIRED_CONNECTION_BATCH_SIZE)
-                .await
-            {
-                Ok(expired) => expired,
-                Err(error) => {
-                    tracing::warn!(%error, "failed to query expired collaboration connections");
-                    continue;
-                }
-            };
-            for (connection_id, room_id) in expired {
-                if let Err(error) = self.store.disconnect(&room_id, &connection_id, true).await {
-                    tracing::warn!(%error, %room_id, %connection_id, "failed to expire collaboration connection");
-                }
-            }
-        }
-    }
-
-    async fn worker_supervisor(self: Arc<Self>) {
-        for index in 0..self.options.worker_concurrency.max(1) {
-            tokio::spawn(
-                self.clone()
-                    .worker_loop(format!("{}-{index}", self.node_id)),
-            );
-        }
-    }
-
-    async fn worker_loop(self: Arc<Self>, consumer: String) {
-        let claim_period = self.options.worker_task_timeout.max(Duration::from_secs(2)) / 2;
-        let mut claim_interval = tokio::time::interval(claim_period);
-        let mut reader = self.connect_task_reader().await;
-        loop {
-            let tasks = tokio::select! {
-                _ = claim_interval.tick() => self.store.claim_tasks(&consumer, 1).await,
-                tasks = reader.read(&consumer, 1) => tasks,
-            };
-            let tasks = match tasks {
-                Ok(tasks) => tasks,
-                Err(error) => {
-                    tracing::warn!(%error, %consumer, "collaboration compaction worker read failed");
-                    tokio::time::sleep(STORE_RETRY_DELAY).await;
-                    reader = self.connect_task_reader().await;
-                    continue;
-                }
-            };
-            for task in tasks {
-                tokio::time::sleep(self.options.worker_task_debounce).await;
-                match self.store.compact_room(&task.room_id).await {
-                    Ok(()) => {
-                        if let Err(error) = self.store.acknowledge_task(&task.id).await {
-                            tracing::warn!(%error, task_id = %task.id, "failed to acknowledge compaction task");
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!(%error, room_id = %task.room_id, task_id = %task.id, "room compaction failed");
-                    }
-                }
-            }
-        }
-    }
-
-    async fn connect_task_reader(&self) -> <S as CompactionStore>::Reader {
-        loop {
-            match self.store.task_reader().await {
-                Ok(reader) => return reader,
-                Err(error) => {
-                    tracing::warn!(%error, "failed to connect collaboration compaction worker");
                     tokio::time::sleep(STORE_RETRY_DELAY).await;
                 }
             }
@@ -422,7 +311,7 @@ mod tests {
             &mut self,
             _rooms: &[RoomCursor],
         ) -> StoreResult<Vec<(usize, Vec<RoomEvent>)>> {
-            Ok(Vec::new())
+            std::future::pending().await
         }
     }
 
@@ -434,7 +323,7 @@ mod tests {
             _consumer: &str,
             _count: usize,
         ) -> StoreResult<Vec<CompactionTask>> {
-            Ok(Vec::new())
+            std::future::pending().await
         }
     }
 
@@ -442,6 +331,8 @@ mod tests {
     struct FakeStore {
         latest_calls: AtomicUsize,
         refresh_calls: AtomicUsize,
+        claims: AtomicUsize,
+        acknowledged: Notify,
     }
 
     impl RoomEventStore for FakeStore {
@@ -534,14 +425,25 @@ mod tests {
             _consumer: &str,
             _count: usize,
         ) -> StoreResult<Vec<CompactionTask>> {
-            Ok(Vec::new())
+            let attempt = self.claims.fetch_add(1, Ordering::Relaxed);
+            if attempt == 0 {
+                return Err(StoreError::new("disconnected"));
+            }
+            Ok(vec![CompactionTask {
+                id: "pending".into(),
+                room_id: "room".into(),
+            }])
         }
 
         async fn compact_room(&self, _room_id: &str) -> StoreResult<()> {
+            if self.claims.load(Ordering::Relaxed) == 2 {
+                return Err(StoreError::new("temporary failure"));
+            }
             Ok(())
         }
 
         async fn acknowledge_task(&self, _task_id: &str) -> StoreResult<()> {
+            self.acknowledged.notify_one();
             Ok(())
         }
     }
@@ -568,6 +470,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn workers_retry_failed_claims_and_compactions_and_stop_together() {
+        let manager = RoomManager::new(FakeStore::default(), options());
+        let mut tasks = manager.start();
+        let weak = Arc::downgrade(&manager);
+        tokio::time::timeout(
+            Duration::from_secs(6),
+            manager.store.acknowledged.notified(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(manager.store.claims.load(Ordering::Relaxed), 3);
+        drop(manager);
+        tokio::time::timeout(Duration::from_secs(1), tasks.shutdown())
+            .await
+            .unwrap();
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[tokio::test]
     async fn repeated_room_joins_load_the_store_cursor_once() {
         let manager = RoomManager::new(FakeStore::default(), options());
 
@@ -576,7 +497,10 @@ mod tests {
 
         assert_eq!(manager.store.latest_calls.load(Ordering::Relaxed), 1);
         manager.leave(first).await;
+        let still_active = manager.join(Arc::from("room")).await.unwrap();
+        assert_eq!(manager.store.latest_calls.load(Ordering::Relaxed), 1);
         manager.leave(second).await;
+        manager.leave(still_active).await;
 
         let third = manager.join(Arc::from("room")).await.unwrap();
         assert_eq!(manager.store.latest_calls.load(Ordering::Relaxed), 2);

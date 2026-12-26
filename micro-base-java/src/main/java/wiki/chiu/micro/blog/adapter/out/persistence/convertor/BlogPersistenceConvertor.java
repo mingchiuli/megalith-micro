@@ -10,26 +10,18 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionSensitiveContentEntity;
 import wiki.chiu.micro.blog.application.model.BlogContentCommand;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
+import wiki.chiu.micro.blog.application.model.BlogDraftWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
-import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 import wiki.chiu.micro.common.enums.BlogAccessMode;
-import wiki.chiu.micro.common.enums.BlogOperateEnum;
 import wiki.chiu.micro.common.enums.BlogRenderMode;
 import wiki.chiu.micro.common.enums.BlogRevisionOrigin;
 import wiki.chiu.micro.common.enums.BlogStatusEnum;
-import wiki.chiu.micro.common.message.BlogAdminIndexMessage;
-import wiki.chiu.micro.common.message.BlogChangedMessage;
-import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
-import wiki.chiu.micro.common.model.BlogAdminSnapshot;
-import wiki.chiu.micro.common.model.BlogDraftSnapshot;
-import wiki.chiu.micro.common.model.BlogRevisionSnapshot;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
-import wiki.chiu.micro.common.model.BlogSnapshot;
 
 /**
  * Translates persistence entities into framework-free projections.
@@ -64,14 +56,7 @@ public final class BlogPersistenceConvertor {
             identity.publicationRevision(), version.sensitiveContent());
     }
 
-    public static Integer status(BlogEntity blog, BlogRevisionEntity revision) {
-        if (revision == null) {
-            return BlogStatusEnum.DRAFT.getCode();
-        }
-        return status(toIdentity(blog), revision.getRenderMode());
-    }
-
-    private static Integer status(BlogIdentity blog, BlogRenderMode mode) {
+    static int status(BlogIdentity blog, BlogRenderMode mode) {
         return publicationStatus(blog.offlineAt() != null, blog.accessMode(), mode);
     }
 
@@ -79,7 +64,7 @@ public final class BlogPersistenceConvertor {
         if (offline || access == BlogAccessMode.RESTRICTED) {
             return BlogStatusEnum.HIDE.getCode();
         }
-        return mode.getCode() == BlogStatusEnum.SENSITIVE_FILTER.getCode()
+        return mode == BlogRenderMode.SENSITIVE_FILTER
             ? BlogStatusEnum.SENSITIVE_FILTER.getCode()
             : BlogStatusEnum.NORMAL.getCode();
     }
@@ -130,158 +115,23 @@ public final class BlogPersistenceConvertor {
             entity.getStartIndex(), entity.getEndIndex(), entity.getType());
     }
 
-    public static BlogSnapshot snapshot(
-        BlogEntity blog,
-        BlogRevisionEntity revision,
-        List<BlogSensitiveSpan> sensitive) {
-        return new BlogSnapshot(
-            blog.getId(),
-            blog.getUserId(),
-            revision.getTitle(),
-            revision.getDescription(),
-            revision.getContent(),
-            blog.getCreated(),
-            revision.getFirstPublishedAt(),
-            status(blog, revision),
-            revision.getLink(),
-            blog.getReadCount(),
-            blog.getPublicationRevision(),
-            revision.getId(),
-            blog.getPublishedAt(),
-            blog.getOfflineAt(),
-            blog.getAccessMode(),
-            revision.getRenderMode().getCode(),
-            sensitive);
-    }
-
-    public static BlogAdminSnapshot adminSnapshot(BlogEntity blog) {
-        return new BlogAdminSnapshot(
-            blog.getId(),
-            blog.getUserId(),
-            blog.getPublishedRevisionId(),
-            blog.getPublishedAt(),
-            blog.getOfflineAt(),
-            blog.getAccessMode(),
-            blog.getPublicationRevision(),
-            blog.getAdminRevision(),
-            blog.getReadCount(),
-            blog.getCreated(), blog.getHistoryGeneration());
-    }
-
-    public static BlogDraftSnapshot draftSnapshot(
-        BlogDraftEntity draft, List<BlogSensitiveSpan> spans) {
-        if (draft == null) {
-            return null;
-        }
-        return new BlogDraftSnapshot(
-            draft.getBlogId(),
-            draft.getDraftRevision(),
-            draft.getBasePublishedRevisionId(),
-            draft.getTitle(),
-            draft.getDescription(),
-            draft.getContent(),
-            draft.getLink(),
-            draft.getRenderMode(),
-            draft.getUpdatedBy(),
-            draft.getUpdatedAt(),
-            spans);
-    }
-
-    public static BlogRevisionSnapshot revisionSnapshot(
-        BlogRevisionEntity revision, List<BlogSensitiveSpan> spans, long historyGeneration) {
-        if (revision == null) {
-            return null;
-        }
-        return new BlogRevisionSnapshot(
-            revision.getId(),
-            revision.getBlogId(),
-            revision.getVersionNo(),
-            revision.getOrigin(),
-            revision.getBaseRevisionId(),
-            revision.getTitle(),
-            revision.getDescription(),
-            revision.getContent(),
-            revision.getLink(),
-            revision.getRenderMode(),
-            revision.getFirstPublishedAt(),
-            revision.getCreatedBy(),
-            revision.getCreatedAt(),
-            spans, historyGeneration);
-    }
-
-    public static BlogWorkingDraft draftResult(
-        BlogIdentity identity,
-        BlogWorkingDraft current,
-        long draftRevision,
-        BlogContentCommand content,
-        Long userId,
-        LocalDateTime now) {
+    public static BlogWorkingDraft draftResult(BlogDraftWriteCommand command) {
+        BlogIdentity identity = command.identity();
+        BlogWorkingDraft current = command.currentDraft();
+        BlogContentCommand content = command.content();
         return new BlogWorkingDraft(
             current == null ? null : current.id(),
             identity.id(),
-            draftRevision,
+            current == null ? 1L : current.draftRevision() + 1,
             identity.publishedRevisionId(),
             content.title(),
             content.description(),
             content.content(),
             content.link(),
             content.renderMode(),
-            userId,
-            now,
+            command.userId(),
+            command.now(),
             content.sensitiveContent());
-    }
-
-    public static BlogAdminSnapshot adminSnapshot(BlogIdentity identity) {
-        return new BlogAdminSnapshot(
-            identity.id(),
-            identity.userId(),
-            identity.publishedRevisionId(),
-            identity.publishedAt(),
-            identity.offlineAt(),
-            identity.accessMode().getCode(),
-            identity.publicationRevision(),
-            identity.adminRevision(),
-            identity.readCount(),
-            identity.created(), identity.historyGeneration());
-    }
-
-    public static BlogDraftSnapshot draftSnapshot(BlogWorkingDraft draft) {
-        if (draft == null) {
-            return null;
-        }
-        return new BlogDraftSnapshot(
-            draft.blogId(),
-            draft.draftRevision(),
-            draft.basePublishedRevisionId(),
-            draft.title(),
-            draft.description(),
-            draft.content(),
-            draft.link(),
-            draft.renderMode(),
-            draft.updatedBy(),
-            draft.updatedAt(),
-            draft.sensitiveContent());
-    }
-
-    public static BlogRevisionSnapshot revisionSnapshot(BlogVersion version, long historyGeneration) {
-        if (version == null) {
-            return null;
-        }
-        return new BlogRevisionSnapshot(
-            version.id(),
-            version.blogId(),
-            version.versionNo(),
-            version.origin(),
-            version.baseRevisionId(),
-            version.title(),
-            version.description(),
-            version.content(),
-            version.link(),
-            version.renderMode(),
-            version.firstPublishedAt(),
-            version.createdBy(),
-            version.createdAt(),
-            version.sensitiveContent(), historyGeneration);
     }
 
     public static BlogVersion withFirstPublishedAt(
@@ -303,34 +153,6 @@ public final class BlogPersistenceConvertor {
             version.sensitiveContent());
     }
 
-    public static BlogSnapshot snapshot(BlogIdentity identity, BlogVersion revision) {
-        Integer status =
-            identity.offlineAt() != null
-                    || identity.accessMode() == BlogAccessMode.RESTRICTED
-                ? BlogStatusEnum.HIDE.getCode()
-                : revision.renderMode() == BlogRenderMode.SENSITIVE_FILTER
-                    ? BlogStatusEnum.SENSITIVE_FILTER.getCode()
-                    : BlogStatusEnum.NORMAL.getCode();
-        return new BlogSnapshot(
-            identity.id(),
-            identity.userId(),
-            revision.title(),
-            revision.description(),
-            revision.content(),
-            identity.created(),
-            revision.firstPublishedAt(),
-            status,
-            revision.link(),
-            identity.readCount(),
-            identity.publicationRevision(),
-            revision.id(),
-            identity.publishedAt(),
-            identity.offlineAt(),
-            identity.accessMode().getCode(),
-            revision.renderMode().getCode(),
-            revision.sensitiveContent());
-    }
-
     public static BlogIdentity withAdminRevision(
         BlogIdentity identity, long adminRevision) {
         return new BlogIdentity(
@@ -346,11 +168,11 @@ public final class BlogPersistenceConvertor {
             adminRevision, identity.collaborationEpoch(), identity.historyGeneration());
     }
 
-    public static BlogRevisionEntity toDraftRevisionEntity(BlogVersionWriteCommand command) {
+    public static BlogRevisionEntity toDraftRevisionEntity(BlogDraftWriteCommand command, long nextVersion) {
         return new BlogRevisionEntity(
             null,
             command.identity().id(),
-            command.nextVersion(),
+            nextVersion,
             BlogRevisionOrigin.DRAFT,
             command.identity().publishedRevisionId(),
             command.content().title(),
@@ -398,42 +220,6 @@ public final class BlogPersistenceConvertor {
             span.startIndex(),
             span.endIndex(),
             span.type());
-    }
-
-    public static BlogAdminIndexMessage toAdminMessage(
-        String eventId,
-        String operation,
-        BlogIdentity identity,
-        BlogWorkingDraft draft,
-        BlogVersion revision,
-        BlogVersion publishedRevision) {
-        // The indexer resolves the publication by ID from either revision field.
-        boolean sameRevision = revision != null && publishedRevision != null
-            && revision.id().equals(publishedRevision.id());
-        return new BlogAdminIndexMessage(
-            eventId,
-            operation,
-            adminSnapshot(identity),
-            draftSnapshot(draft),
-            revisionSnapshot(revision, identity.historyGeneration()),
-            sameRevision ? null : revisionSnapshot(publishedRevision, identity.historyGeneration()));
-    }
-
-    public static BlogChangedMessage toPublicMessage(
-        String eventId,
-        BlogOperateEnum operation,
-        BlogSnapshot snapshot,
-        Long userId,
-        Long adminRevision,
-        Long previousPublishedRevisionId) {
-        return new BlogChangedMessage(
-            eventId,
-            operation.getCode(),
-            snapshot.revision(),
-            userId,
-            snapshot,
-            adminRevision,
-            previousPublishedRevisionId);
     }
 
     public static BlogIdentity toPublishedIdentity(
@@ -509,87 +295,6 @@ public final class BlogPersistenceConvertor {
             now);
     }
 
-    public static BlogChangedMessage deletionEvent(
-        String eventId, BlogEventContext event, BlogDeletionTarget target, long publicationRevision,
-        long adminRevision, LocalDateTime deletedAt) {
-        var blog = target.blog();
-        var expected = target.identity();
-        var snapshot = new BlogSnapshot(
-            blog.id(),
-            blog.userId(),
-            blog.title(),
-            blog.description(),
-            blog.content(),
-            blog.created(),
-            blog.updated(),
-            blog.status(),
-            blog.link(),
-            blog.readCount(),
-            publicationRevision,
-            expected.publishedRevisionId(),
-            expected.publishedAt(),
-            expected.offlineAt(),
-            expected.accessMode().getCode(),
-            target.renderMode().getCode(),
-            blog.sensitiveContent());
-        return new BlogChangedMessage(eventId, event.operation().getCode(), publicationRevision,
-            event.operatorUserId(), snapshot, adminRevision, null, deletedAt, draftSnapshot(target.workingDraft()));
-    }
-
-    public static BlogChangedMessage toChangedMessage(
-        String eventId,
-        BlogEventContext event,
-        BlogSnapshot snapshot,
-        Long adminRevision) {
-        return new BlogChangedMessage(
-            eventId,
-            event.operation().getCode(),
-            snapshot.revision(),
-            event.operatorUserId(),
-            snapshot,
-            adminRevision);
-    }
-
-    public static BlogAdminIndexMessage toAdminDeleteMessage(
-        String eventId,
-        Blog blog,
-        BlogIdentity identity,
-        long adminRevision) {
-        return new BlogAdminIndexMessage(
-            eventId,
-            "DELETE",
-            new BlogAdminSnapshot(
-                blog.id(),
-                blog.userId(),
-                null,
-                null,
-                null,
-                BlogAccessMode.RESTRICTED.getCode(),
-                identity.publicationRevision(),
-                adminRevision,
-                blog.readCount(),
-                blog.created(), identity.historyGeneration()),
-            null,
-            null,
-            null);
-    }
-
-    public static BlogAdminIndexMessage toAdminRecoveryMessage(
-        String eventId,
-        Blog blog,
-        BlogRevisionEntity revision,
-        BlogIdentity identity,
-        BlogWorkingDraft draft) {
-        var restored = revisionSnapshot(revision, blog.sensitiveContent(), identity.historyGeneration());
-        return new BlogAdminIndexMessage(
-            eventId,
-            "RECOVER",
-            adminSnapshot(identity),
-            draftSnapshot(draft),
-            restored,
-            null);
-    }
-
     public static BlogDeletionTarget toDeletionTarget(BlogSnapshotConvertor.Snapshot snapshot) {
         var state = snapshot.editorState();
         var identity = state.identity();
@@ -613,20 +318,6 @@ public final class BlogPersistenceConvertor {
                 identity.accessMode(), safeRevision(identity.publicationRevision()),
                 safeRevision(identity.adminRevision()), identity.collaborationEpoch(), identity.historyGeneration()),
             mode, state.published() == null ? null : draft);
-    }
-
-    public static BlogAdminIndexSnapshot toAdminIndexSnapshot(
-        BlogEntity blog,
-        BlogDraftEntity draft,
-        List<BlogSensitiveSpan> draftSpans,
-        BlogRevisionSnapshot publishedRevision) {
-        return new BlogAdminIndexSnapshot(
-            adminSnapshot(blog),
-            draftSnapshot(
-                draft,
-                draftSpans),
-            publishedRevision,
-            publishedRevision);
     }
 
     private static long safeRevision(Long value) {

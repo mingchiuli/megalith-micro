@@ -1,12 +1,12 @@
 package wiki.chiu.micro.blog.adapter.out.persistence;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogIndexConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogPersistenceConvertor;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
@@ -22,7 +22,6 @@ import wiki.chiu.micro.blog.application.model.BlogDraftWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogStatusWriteCommand;
-import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringWriter;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
@@ -78,37 +77,36 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
     @Override
     public BlogWorkingDraft saveDraft(BlogDraftWriteCommand command) {
         maintenance.requireWritable();
-        BlogIdentity original = command.identity();
+        BlogIdentity changed = bumpAdminRevision(command.identity());
+        BlogWorkingDraft draft = writeDraft(command);
+        enqueueAdmin(changed, draft, null, command.publishedRevision(), "DRAFT_UPSERT");
+        return draft;
+    }
+
+    private BlogIdentity bumpAdminRevision(BlogIdentity original) {
         long expectedAdmin = revision(original.adminRevision());
         if (blogs.bumpAdminRevision(original.id(), expectedAdmin, original.collaborationEpoch()) != 1) {
             throw conflict(original.id());
         }
+        return BlogPersistenceConvertor.withAdminRevision(original, expectedAdmin + 1);
+    }
 
+    private BlogWorkingDraft writeDraft(BlogDraftWriteCommand command) {
+        BlogIdentity original = command.identity();
         BlogWorkingDraft current = command.currentDraft();
-        long draftRevision = current == null ? 1L : current.draftRevision() + 1;
+        BlogContentCommand content = command.content();
         if (current == null) {
-            BlogDraftEntity entity =
-                BlogDraftEntity.create(
-                    original.id(),
-                    original.publishedRevisionId(),
-                    command.content().title(),
-                    command.content().description(),
-                    command.content().content(),
-                    command.content().link(),
-                    command.content().renderMode(),
-                    command.userId(),
-                    command.now());
-            drafts.save(entity);
-        } else {
-            updateDraft(current, original, command.content(), command.userId(), command.now());
+            drafts.save(BlogDraftEntity.create(
+                original.id(), original.publishedRevisionId(), content.title(), content.description(),
+                content.content(), content.link(), content.renderMode(), command.userId(), command.now()));
+        } else if (drafts.updateContent(
+                current.id(), current.draftRevision(), original.publishedRevisionId(),
+                content.title(), content.description(), content.content(), content.link(),
+                content.renderMode(), command.userId(), command.now()) != 1) {
+            throw conflict(original.id());
         }
-        replaceDraftSensitive(original.id(), command.content().sensitiveContent());
-        BlogWorkingDraft result =
-            BlogPersistenceConvertor.draftResult(
-                original, current, draftRevision, command.content(), command.userId(), command.now());
-        BlogIdentity changed = BlogPersistenceConvertor.withAdminRevision(original, expectedAdmin + 1);
-        enqueueAdmin(changed, result, null, command.publishedRevision(), "DRAFT_UPSERT");
-        return result;
+        replaceDraftSensitive(original.id(), content.sensitiveContent());
+        return BlogPersistenceConvertor.draftResult(command);
     }
 
     @Transactional
@@ -116,10 +114,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
     public void deleteDraft(BlogDraftDeleteCommand command) {
         maintenance.requireWritable();
         BlogIdentity original = command.identity();
-        long expectedAdmin = revision(original.adminRevision());
-        if (blogs.bumpAdminRevision(original.id(), expectedAdmin, original.collaborationEpoch()) != 1) {
-            throw conflict(original.id());
-        }
+        BlogIdentity changed = bumpAdminRevision(original);
         if (blogs.rotateEpoch(original.id(), original.collaborationEpoch(), UUID.randomUUID().toString()) != 1) {
             throw conflict(original.id());
         }
@@ -127,60 +122,22 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             drafts.deleteByBlogIds(List.of(original.id()));
         }
         draftSensitive.deleteByBlogIds(List.of(original.id()));
-        enqueueAdmin(
-            BlogPersistenceConvertor.withAdminRevision(original, expectedAdmin + 1),
-            null,
-            null,
-            command.publishedRevision(),
-            "DRAFT_DELETE");
+        enqueueAdmin(changed, null, null, command.publishedRevision(), "DRAFT_DELETE");
     }
 
     @Transactional
     @Override
-    public SavedBlogVersion saveDraftVersion(BlogVersionWriteCommand command) {
+    public SavedBlogVersion saveDraftVersion(BlogDraftWriteCommand command, long nextVersion) {
         maintenance.requireWritable();
-        BlogIdentity original = command.identity();
-        long expectedAdmin = revision(original.adminRevision());
-        if (blogs.bumpAdminRevision(original.id(), expectedAdmin, original.collaborationEpoch()) != 1) {
-            throw conflict(original.id());
-        }
-
-        BlogWorkingDraft current = command.currentDraft();
-        long draftRevision = current == null ? 1L : current.draftRevision() + 1;
-        if (current == null) {
-            drafts.save(
-                BlogDraftEntity.create(
-                    original.id(),
-                    original.publishedRevisionId(),
-                    command.content().title(),
-                    command.content().description(),
-                    command.content().content(),
-                    command.content().link(),
-                    command.content().renderMode(),
-                    command.userId(),
-                    command.now()));
-        } else {
-            updateDraft(current, original, command.content(), command.userId(), command.now());
-        }
-        replaceDraftSensitive(original.id(), command.content().sensitiveContent());
-
+        BlogIdentity changed = bumpAdminRevision(command.identity());
+        BlogWorkingDraft draft = writeDraft(command);
         BlogRevisionEntity savedRevision =
-            revisions.save(
-                BlogPersistenceConvertor.toDraftRevisionEntity(command));
+            revisions.save(BlogPersistenceConvertor.toDraftRevisionEntity(command, nextVersion));
         insertRevisionSensitive(savedRevision.getId(), command.content().sensitiveContent());
 
-        BlogWorkingDraft draft =
-            BlogPersistenceConvertor.draftResult(
-                original, current, draftRevision, command.content(), command.userId(), command.now());
         BlogVersion version =
             BlogPersistenceConvertor.toVersion(savedRevision, command.content().sensitiveContent());
-        BlogIdentity changed = BlogPersistenceConvertor.withAdminRevision(original, expectedAdmin + 1);
-        enqueueAdmin(
-            changed,
-            draft,
-            version,
-            command.publishedRevision(),
-            "REVISION_CREATE");
+        enqueueAdmin(changed, draft, version, command.publishedRevision(), "REVISION_CREATE");
         return new SavedBlogVersion(draft, version);
     }
 
@@ -236,7 +193,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 original, selected.id(), command.now(), accessMode, nextEpoch);
         enqueuePublic(
             BlogOperateEnum.UPDATE,
-            BlogPersistenceConvertor.snapshot(changed, published),
+            BlogIndexConvertor.snapshot(changed, published),
             original.publishedRevisionId(),
             command.userId(),
             changed.adminRevision());
@@ -285,7 +242,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 command.online() ? null : command.now());
         enqueuePublic(
             BlogOperateEnum.UPDATE,
-            BlogPersistenceConvertor.snapshot(next, command.revision()),
+            BlogIndexConvertor.snapshot(next, command.revision()),
             null,
             command.userId(),
             next.adminRevision());
@@ -295,28 +252,6 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             command.revision(),
             command.revision(),
             command.online() ? "ONLINE" : "OFFLINE");
-    }
-
-    private void updateDraft(
-        BlogWorkingDraft current,
-        BlogIdentity identity,
-        BlogContentCommand content,
-        Long userId,
-        LocalDateTime now) {
-        if (drafts.updateContent(
-                current.id(),
-                current.draftRevision(),
-                identity.publishedRevisionId(),
-                content.title(),
-                content.description(),
-                content.content(),
-                content.link(),
-                content.renderMode(),
-                userId,
-                now)
-            != 1) {
-            throw conflict(identity.id());
-        }
     }
 
     private void replaceDraftSensitive(
@@ -353,7 +288,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             "BLOG",
             identity.id(),
             eventId ->
-                BlogPersistenceConvertor.toAdminMessage(
+                BlogIndexConvertor.toAdminMessage(
                     eventId, operation, identity, draft, revision, publishedRevision));
     }
 
@@ -365,7 +300,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             "BLOG",
             snapshot.id(),
             eventId ->
-                BlogPersistenceConvertor.toPublicMessage(
+                BlogIndexConvertor.toPublicMessage(
                     eventId, operation, snapshot, userId, adminRevision, previousPublishedRevisionId));
     }
 

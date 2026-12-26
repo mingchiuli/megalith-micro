@@ -58,7 +58,6 @@ import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogReadCount;
-import wiki.chiu.micro.blog.application.model.BlogVersionWriteCommand;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
@@ -116,8 +115,14 @@ class BlogIndexQueriesIntegrationTest {
             var spans = List.of(new BlogSensitiveSpan(0, 3, 3));
             var content = new BlogContentCommand("test", "long", "文".repeat(12000), "",
                 BlogRenderMode.SENSITIVE_FILTER, spans);
-            tx.executeWithoutResult(t -> authoring.saveDraftVersion(new BlogVersionWriteCommand(
-                state, null, content, null, 1, 42L, LocalDateTime.now().minusDays(10))));
+            tx.executeWithoutResult(t -> authoring.saveDraftVersion(new BlogDraftWriteCommand(
+                state, null, content, null, 42L, LocalDateTime.now().minusDays(10)), 1));
+            SQL.clear();
+            var adminPage = queries.findAdminSnapshotsAfter(0, 10);
+            assertThat(adminPage).hasSize(1);
+            assertThat(adminPage.getFirst().publishedRevision()).isNull();
+            assertThat(adminPage.getFirst().draft().sensitiveContent()).isEqualTo(spans);
+            assertThat(SQL.statements()).hasSize(3).noneMatch(sql -> sql.contains("m_blog_revision"));
             var targets = oneSelect(context, () -> queries.findDeletionTargetsByIds(List.of(id)));
             tx.executeWithoutResult(t -> writer.deleteByIds(targets, new BlogEventContext(BlogOperateEnum.REMOVE, 42L)));
             var payload = outbox.findAll().stream().filter(e -> e.getEventType().equals("BlogChangedMessage"))

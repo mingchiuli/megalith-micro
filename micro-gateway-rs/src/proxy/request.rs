@@ -53,14 +53,14 @@ pub fn is_websocket_request(req: &Request) -> bool {
             .is_some_and(|value| value.eq_ignore_ascii_case("websocket"))
 }
 
-pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
         .and_then(|cookies| {
             cookies.split(';').find_map(|cookie| {
                 let (cookie_name, value) = cookie.trim().split_once('=')?;
-                (cookie_name == name).then(|| value.to_string())
+                (cookie_name == name).then_some(value)
             })
         })
 }

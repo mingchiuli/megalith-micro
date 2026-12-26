@@ -6,13 +6,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::http_client::{HttpClient, post};
-use crate::config::{self, ConfigKey};
-use crate::exception::{ClientError, handle_api_error};
+use crate::config::AuthConfig;
+use crate::exception::ClientError;
 use crate::proxy::{AuthRouteRequest, AuthorizedRoute};
 use crate::result::ApiResult;
 
-const DEFAULT_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
-const DEFAULT_AUTH_MAX_INFLIGHT: usize = 512;
 const AUTH_FAILURE_THRESHOLD: u32 = 10;
 const AUTH_CIRCUIT_OPEN: Duration = Duration::from_secs(3);
 const AUTH_HALF_OPEN_PROBES: u32 = 3;
@@ -27,29 +25,14 @@ pub(crate) struct AuthClient {
 }
 
 impl AuthClient {
-    pub(crate) fn new(client: HttpClient) -> Self {
-        Self::with_settings(
-            client,
-            "http://127.0.0.1/auth/route".parse().expect("valid URL"),
-            DEFAULT_AUTH_TIMEOUT,
-            DEFAULT_AUTH_MAX_INFLIGHT,
-        )
-    }
-
-    pub(crate) fn from_config(client: HttpClient) -> Self {
-        let timeout_ms = config::get_config(ConfigKey::AuthTimeoutMs)
-            .parse()
-            .expect("auth timeout_ms must be a positive integer");
-        let max_inflight = config::get_config(ConfigKey::AuthMaxInflight)
-            .parse()
-            .expect("auth max_inflight must be a positive integer");
-        let mut auth_url = config::get_config(ConfigKey::AuthUrlKey);
+    pub(crate) fn from_config(client: HttpClient, config: AuthConfig) -> Self {
+        let mut auth_url = config.url;
         auth_url.push_str(megalith_api::auth::AUTH_ROUTE);
         Self::with_settings(
             client,
             auth_url.parse().expect("invalid auth URL"),
-            Duration::from_millis(timeout_ms),
-            max_inflight,
+            Duration::from_millis(config.timeout_ms),
+            config.max_inflight,
         )
     }
 
@@ -105,7 +88,7 @@ impl AuthClient {
                 ));
             }
             Ok(Err(error)) => {
-                let error = handle_api_error(error);
+                let error = error.upstream();
                 if matches!(&error, ClientError::Status(code, _) if *code >= 500) {
                     guard.failure();
                     return Err(ClientError::Status(

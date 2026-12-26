@@ -13,10 +13,10 @@ import wiki.chiu.micro.blog.application.model.BlogExportRow;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogSearchQuery;
 import wiki.chiu.micro.blog.application.model.BlogSearchSelection;
-import wiki.chiu.micro.blog.application.model.Page;
 import wiki.chiu.micro.blog.application.port.in.BlogExportService;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogSearchGateway;
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 
 public class BlogExportServiceImpl implements BlogExportService {

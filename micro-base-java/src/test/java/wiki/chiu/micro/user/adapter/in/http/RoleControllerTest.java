@@ -17,9 +17,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.exception.MissException;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.RoleExport;
 import wiki.chiu.micro.user.application.model.RoleView;
 import wiki.chiu.micro.user.domain.Role;
@@ -47,11 +47,13 @@ class RoleControllerTest extends UserRouteFixture {
 
     @Test
     void getPageReturnsPage() throws Exception {
-        when(roleService.getPage(1, 5)).thenReturn(Page.emptyPage());
+        when(roleService.getPage(1, 5)).thenReturn(Page.zeroBasedResult(List.of(), 0, 1, 5));
 
         mockMvc
             .perform(get("/sys/role/roles"))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.pageNumber").value(0))
+            .andExpect(jsonPath("$.data.pageSize").value(5))
             .andExpect(jsonPath("$.data.empty").value(true));
     }
 

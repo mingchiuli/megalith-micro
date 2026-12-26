@@ -133,10 +133,10 @@ impl SearchIndexes for Meili {
     }
     async fn read_counts(&self, index: &str, ids: &[i64]) -> Result<Vec<Value>> {
         let body = json!({"ids":ids, "filter":"deleted = false", "limit":ids.len(), "fields":["id","readCount"]});
-        let docs = self
+        let mut docs = self
             .post(&format!("/indexes/{index}/documents/fetch"), body)
             .await?;
-        Ok(crate::domain::rows(&docs["results"])?.to_vec())
+        crate::domain::take_rows(&mut docs, "results")
     }
     async fn update_read_counts(&self, index: &str, updates: Vec<Value>) -> Result<()> {
         self.task(
@@ -169,7 +169,7 @@ impl SearchIndexes for Meili {
     async fn recommendation_candidates(&self, index: &str) -> Result<Vec<Value>> {
         let mut rows = Vec::new();
         loop {
-            let batch = self
+            let mut batch = self
                 .post(
                     &format!("/indexes/{index}/documents/fetch"),
                     json!({
@@ -178,9 +178,10 @@ impl SearchIndexes for Meili {
                     }),
                 )
                 .await?;
-            let docs = crate::domain::rows(&batch["results"])?;
-            rows.extend_from_slice(docs);
-            if docs.len() < 256 || batch["total"].as_u64() == Some(rows.len() as u64) {
+            let docs = crate::domain::take_rows(&mut batch, "results")?;
+            let short_page = docs.len() < 256;
+            rows.extend(docs);
+            if short_page || batch["total"].as_u64() == Some(rows.len() as u64) {
                 return Ok(rows);
             }
         }

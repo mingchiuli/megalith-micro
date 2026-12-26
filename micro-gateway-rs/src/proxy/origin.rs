@@ -3,17 +3,15 @@ use axum::http::{Method, header};
 use url::Url;
 
 use super::request::{has_auth_cookie, is_websocket_request};
-use crate::config::{self, ConfigKey};
 use crate::exception::HandlerError;
 
-pub(crate) fn validate_cookie_origin(request: &Request) -> Result<(), HandlerError> {
+pub(crate) fn validate_cookie_origin(request: &Request, allowed: &str) -> Result<(), HandlerError> {
     let origin = request_origin(request);
     if origin.is_none() && !requires_trusted_source(request) && !has_source_header(request) {
         return Ok(());
     }
 
-    let allowed = config::get_config(ConfigKey::AllowedOrigins);
-    if origin.is_some_and(|value| is_allowed_origin(&value, &allowed)) {
+    if origin.is_some_and(|value| is_allowed_origin(&value, allowed)) {
         return Ok(());
     }
 
@@ -58,6 +56,20 @@ fn is_allowed_origin(origin: &str, allowed_origins: &str) -> bool {
 mod tests {
     use super::*;
     use axum::body::Body;
+
+    #[test]
+    fn checks_each_request_against_the_configured_origins() {
+        let request = Request::post("/x")
+            .header(header::ORIGIN, "https://frontend.test")
+            .body(Body::empty())
+            .unwrap();
+        assert!(
+            validate_cookie_origin(&request, "https://other.test, https://frontend.test").is_ok()
+        );
+        assert!(validate_cookie_origin(&request, "https://other.test").is_err());
+        let missing = Request::post("/x").body(Body::empty()).unwrap();
+        assert!(validate_cookie_origin(&missing, "").is_err());
+    }
 
     #[test]
     fn matches_a_trimmed_origin_from_the_allowlist() {

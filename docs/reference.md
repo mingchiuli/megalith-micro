@@ -69,7 +69,7 @@ and verify the query budget and ordering against MariaDB.
 | Version preview or comparison / read token / asset ownership | 1 each | Load only the requested revisions, or just ownership and link. |
 | Version list | 1 plain / 2 with keywords | A single MariaDB statement returns ownership, totals and summaries. Keyword search uses the live identity plus one article- and generation-filtered Meilisearch query. |
 | Public recommendations | 0 on a hit | A miss fetches batches of 256 cards. Missing epochs also require an index task check and possibly a wait. |
-| Admin article list | 1 on count hit | `compact=true` returns short previews. Batch-fetch missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
+| Admin article list | 1 on count hit | `compact=true` returns short previews. A full count hit skips the public writer lock. On a miss Search rechecks under the lock and batch-fetches missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
 | Admin body hover | 0–1 | Complete short bodies and already opened previews need no query. Otherwise read the selected draft or publication at the listed admin revision. |
 | Restore a version | 1 before writing | Reuse the preview or include the authorized version in the publish response. A legacy response can require a separate GET after success, never another publish. |
 | Article export | 2 per page | Request matching IDs only, then read authorized articles, versions and spans together, preserving search order. |
@@ -313,6 +313,10 @@ with its original expiry (default two minutes), not the list. A content change o
 pointer restarts pagination rather than serving the retired list to an old cursor.
 Never retry an ambiguous swap automatically.
 
+Admin read counts are keyed by public epoch. A complete Redis hit is usable only if the same
+epoch is still active after the batch read. Partial hits, retired epochs and missing epochs use
+the locked path; missing epochs require a task drain before any new count cache can be filled.
+
 A first-page hit in the last eighth of the ranking lifetime (15 s by default) can enqueue a
 refresh without delaying the response. One bounded worker per Search process uses a shared
 warmup lock, then checks the public epoch and active snapshot again under the publication lock.
@@ -459,8 +463,10 @@ remote HTTP contracts, and storage clients stay behind output adapters. Applicat
 prepare inputs and coordinate use cases; persistence adapters own the short transactions that
 commit domain writes and outbox entries. An export or download use case returns the rows to export,
 and the adapter that offers the download renders the script with `wiki.chiu.micro.common.export` and writes the
-response. A paged use case returns the core `application.model.Page`, and the adapter that renders
-the response builds the shared `common-contract-java` `PageAdapter` envelope from it. `common-arch-java` runs
+response. Both domains return the framework-free `common.application.model.Page`. The HTTP
+`common.web.convertor.PageConvertor` renders it as the `common-contract-java` `PageAdapter`
+without changing the listing's numbering: users and roles report zero-based indexes, articles
+and versions report one-based numbers. `common-arch-java` runs
 the shared dependency, transaction, and package-layout rules for every application, and a service
 adds only the rules it needs on top. Transaction checks identify persistence writers by their
 method/class annotations, follow persistence helpers and method references, and reject Spring Data
@@ -514,6 +520,11 @@ gateway organizes its code around authentication, forwarding policies, and HTTP/
 connections, keys, and Stream IDs are encapsulated by the outbound adapter. The gateway keeps
 no-I/O forwarding policies separate from the clients, handlers, and middleware that perform
 network operations.
+
+Sync owns the relay, health probe, expired-lease cleanup and compaction workers in a single
+Tokio task set. An unexpected worker exit fails the service. After the HTTP server stops,
+Sync cancels those tasks and waits up to five seconds for them to exit. Only successful
+compactions are acknowledged; pending tasks can be reclaimed by another worker.
 
 ## Frontend
 

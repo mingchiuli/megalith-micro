@@ -26,12 +26,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 
+import wiki.chiu.micro.common.application.model.Page;
 import wiki.chiu.micro.common.auth.web.AuthPrincipalCodec;
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.common.security.AuthPrincipal;
-import wiki.chiu.micro.user.application.model.Page;
 import wiki.chiu.micro.user.application.model.UserExport;
 import wiki.chiu.micro.user.application.model.UserListing;
+import wiki.chiu.micro.user.application.model.UserView;
 import wiki.chiu.micro.user.domain.User;
 
 class UserControllerTest extends UserRouteFixture {
@@ -184,8 +185,9 @@ class UserControllerTest extends UserRouteFixture {
 
     @Test
     void onlyBundledPagesWithTheRoleGrantIncludeRoleOptions() throws Exception {
-        when(userService.listPage(1, 5)).thenReturn(Page.emptyPage());
-        when(userService.listWithRoles(1, 5)).thenReturn(new UserListing(Page.emptyPage(),
+        Page<UserView> page = Page.zeroBasedResult(List.of(), 0, 1, 5);
+        when(userService.listPage(1, 5)).thenReturn(page);
+        when(userService.listWithRoles(1, 5)).thenReturn(new UserListing(page,
             List.of(new UserListing.RoleOption("editor", "Editor"))));
         String principal = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of(), List.of(), "/sys/role/valid/all"));
         mockMvc.perform(get("/sys/user/page/1").param("bootstrap", "true"))
@@ -200,11 +202,13 @@ class UserControllerTest extends UserRouteFixture {
 
     @Test
     void pageReturnsPage() throws Exception {
-        when(userService.listPage(anyInt(), anyInt())).thenReturn(Page.emptyPage());
+        when(userService.listPage(anyInt(), anyInt())).thenReturn(Page.zeroBasedResult(List.of(), 0, 1, 5));
 
         mockMvc
             .perform(get("/sys/user/page/1").param("size", "5"))
             .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.pageNumber").value(0))
+            .andExpect(jsonPath("$.data.pageSize").value(5))
             .andExpect(jsonPath("$.data.empty").value(true));
     }
 

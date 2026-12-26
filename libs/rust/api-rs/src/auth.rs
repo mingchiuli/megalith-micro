@@ -27,7 +27,15 @@ impl AuthRouteRequest {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, Debug, PartialEq, Eq)]
+/// Wire order for the data permissions accepted by downstream services.
+pub const DATA_PERMISSIONS: [&str; 4] = [
+    "BLOG_VIEW_ALL",
+    "BLOG_EDIT_ALL",
+    "BLOG_DELETE_ALL",
+    "BLOG_EXPORT_ALL",
+];
+
+#[derive(Clone, Default, Deserialize, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthPrincipal {
     pub user_id: u64,

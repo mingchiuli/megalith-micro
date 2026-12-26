@@ -13,8 +13,8 @@ use axum::{
     routing::{any, get, post},
 };
 use megalith_api::auth::{AuthRouteRequest, WebSocketTicketReq};
-use megalith_service_runtime::web::{WebError, ok, principal};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use megalith_service_runtime::web::{WebError, json_body, ok, principal};
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime};
 
 pub fn router(auth: Auth) -> Router {
@@ -48,10 +48,6 @@ pub fn router(auth: Auth) -> Router {
             },
         ))
         .with_state(auth)
-}
-fn json<T: DeserializeOwned>(body: &Bytes) -> Result<T, WebError> {
-    serde_json::from_slice(body)
-        .map_err(|_| WebError(400, 1001, "request body is malformed".into()))
 }
 
 fn cookie(
@@ -217,7 +213,7 @@ struct CodeRequest {
     login_name: Option<String>,
 }
 async fn code(auth: Auth, channel: Channel, body: Bytes) -> Result<Response, WebError> {
-    let req: CodeRequest = json(&body)?;
+    let req: CodeRequest = json_body(&body)?;
     let name = req
         .login_name
         .filter(|n| !n.trim().is_empty())
@@ -236,7 +232,7 @@ async fn authorize(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, WebError> {
-    let q: AuthRouteRequest = json(&body)?;
+    let q: AuthRouteRequest = json_body(&body)?;
     if q.method.trim().is_empty() {
         return Err(WebError::validation("method must not be blank"));
     }
@@ -254,7 +250,7 @@ async fn ticket(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, WebError> {
-    let q: WebSocketTicketReq = json(&body)?;
+    let q: WebSocketTicketReq = json_body(&body)?;
     if q.room_id.trim().is_empty() {
         return Err(WebError::validation("roomId must not be blank"));
     }
