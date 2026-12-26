@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+pub const AUTH_ROUTE: &str = "/auth/route";
+pub const WEBSOCKET_TOKEN: &str = "/token/websocket";
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthRouteRequest {
@@ -84,6 +87,14 @@ impl AuthorizedRoute {
     }
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSocketTicketReq {
+    #[serde(default, deserialize_with = "crate::null_default")]
+    pub room_id: String,
+    pub expires_at: Option<i64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,15 +131,4 @@ mod tests {
             r#"{"userId":42,"roles":["user"],"dataPermissions":["BLOG_VIEW_ALL"]}"#
         );
     }
-}
-
-pub const AUTH_ROUTE: &str = "/auth/route";
-pub const WEBSOCKET_TOKEN: &str = "/token/websocket";
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WebSocketTicketReq {
-    #[serde(default, deserialize_with = "crate::null_default")]
-    pub room_id: String,
-    pub expires_at: Option<i64>,
 }
