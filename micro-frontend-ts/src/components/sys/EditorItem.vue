@@ -1,10 +1,11 @@
 <script lang="ts" setup>
 import { useHttp } from '@/http/http'
+import { findOccurrences } from '@/utils/sensitive'
 import {
   SensitiveType,
   Status,
   type CollaborationTicket,
-  type SensitiveTrans,
+  type SensitiveItem,
   type SensitiveContentItem,
   Colors
 } from '@/type/entity'
@@ -82,7 +83,7 @@ const toolbars: ToolbarNames[] = [
 const footers: Footers[] = ['markdownTotal', 0, '=', 1, 'scrollSwitch']
 
 const emit = defineEmits<{
-  sensitive: [payload: SensitiveTrans]
+  sensitive: [payload: SensitiveItem]
   ready: []
   epochChanged: []
   authorizationPaused: []
@@ -98,18 +99,7 @@ const { formStatus, manageAssets, blogId, collaborationEpoch, takeInitialTicket 
   manageAssets: boolean
 }>()
 
-const text = defineModel<string>('content')
-const content = ref(text.value ?? '')
-watch(content, (newValue: string) => {
-  if (text.value !== newValue) {
-    text.value = newValue
-  }
-})
-watch(text, (newValue) => {
-  if (newValue !== undefined && newValue !== content.value) {
-    content.value = newValue
-  }
-})
+const content = defineModel<string>('content', { default: '' })
 
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
@@ -117,48 +107,14 @@ const showSensitiveListDialog = ref(false)
 
 const selectSensitiveData = ref<SensitiveContentItem[]>([])
 
-const selectWord = (row: SensitiveContentItem) => {
-  const sensitive: SensitiveTrans = {
-    startIndex: row.startIndex,
-    endIndex: row.endIndex,
-    type: SensitiveType.CONTENT
-  }
-  emit('sensitive', sensitive)
-  selectSensitiveData.value = []
-  showSensitiveListDialog.value = false
-}
-
 const handleClose = () => {
   selectSensitiveData.value = []
   showSensitiveListDialog.value = false
 }
 
-const findAllOccurrences = (text: string, pattern: string) => {
-  const escapedPattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const regex = new RegExp(escapedPattern, 'g')
-  let match
-  const occurrences: SensitiveContentItem[] = []
-
-  while ((match = regex.exec(text))) {
-    const idx = match.index
-    const frontIdx = Math.max(0, idx - 5)
-    const behindIdx = Math.min(content.value!.length, idx + match[0].length + 5)
-
-    occurrences.push({
-      startIndex: idx,
-      endIndex: idx + match[0].length,
-      content: match[0],
-      startContent: content.value!.substring(frontIdx, idx),
-      endContent: content.value!.substring(idx + match[0].length, behindIdx)
-    })
-  }
-
-  if (occurrences.length === 1) {
-    selectWord(occurrences[0]!)
-    return
-  }
-
-  return occurrences
+const selectWord = ({ startIndex, endIndex }: SensitiveContentItem) => {
+  emit('sensitive', { startIndex, endIndex, type: SensitiveType.CONTENT })
+  handleClose()
 }
 
 const editorRef = useTemplateRef<ExposeParam>('editorRef')
@@ -563,8 +519,8 @@ const recoverCollaboration = async (forceTicket: boolean, restart: boolean) => {
       )
       if (disposed || sessionExpired.value || authorizationPaused.value || !collaborationSession)
         return
-      if (token) collaborationSession.updateToken(token.ticket)
       if (shouldRestart) collaborationSession.restart(token?.ticket)
+      else if (token) collaborationSession.updateToken(token.ticket)
     }
   })()
   recoveryPromise = task
@@ -613,33 +569,18 @@ const onUploadImg = async (files: File[], callback: (urls: string[]) => void) =>
   callback([url])
 }
 
-const sensitiveListen = () => {
-  if (!manageAssets) return
-
-  const editorElement = document.getElementById('md-editor')
-  if (!editorElement) return
-
-  editorElement.onmouseup = () => {
-    if (formStatus !== Status.SENSITIVE_FILTER) {
-      return
-    }
-
-    const selection = document.getSelection()?.toString()
-
-    if (!selection || !content.value) {
-      return
-    }
-    const items = findAllOccurrences(content.value, selection)
-    if (items) {
-      selectSensitiveData.value = items
-      showSensitiveListDialog.value = true
-    }
+const selectSensitiveText = () => {
+  if (!manageAssets || formStatus !== Status.SENSITIVE_FILTER) return
+  const items = findOccurrences(content.value, document.getSelection()?.toString() ?? '')
+  if (items.length === 1) selectWord(items[0]!)
+  else if (items.length > 1) {
+    selectSensitiveData.value = items
+    showSensitiveListDialog.value = true
   }
 }
 
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange)
-  sensitiveListen()
   void initializeCollaboration()
 })
 
@@ -727,6 +668,7 @@ onBeforeUnmount(() => {
 
   <MdEditor
     v-model="content"
+    @mouseup="selectSensitiveText"
     :preview="false"
     :toolbars="toolbars"
     :toolbarsExclude="['github']"

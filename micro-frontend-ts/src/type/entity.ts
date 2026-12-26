@@ -92,6 +92,9 @@ export interface UserSys {
   roles: string[]
 }
 
+export type MenuForm = Omit<MenuSys, 'children' | 'created' | 'updated' | 'id'> & { id?: number }
+export type MenuAuthority = { authorityId: number; code: string; check: boolean }
+
 export interface MenuSys extends ChildrenFather<MenuSys> {
   id: number
   parentId: number
@@ -202,14 +205,13 @@ export interface Button extends MenuNodeBase {
   component?: string
 }
 
-export interface MenuRoute extends MenuNodeBase, ChildrenFather<MenuNode> {
+export interface Menu extends MenuNodeBase, ChildrenFather<MenuNode> {
   type: RoutesEnum.CATALOGUE | RoutesEnum.MENU
   url: string
   component: string
 }
 
-export type MenuNode = MenuRoute | Button
-export type Menu = MenuRoute
+export type MenuNode = Menu | Button
 
 export interface CatalogueLabel extends ChildrenFather<CatalogueLabel> {
   id: string
@@ -343,10 +345,6 @@ export interface EditForm {
   status: Status
   collaborationEpoch?: string
   draftRevision?: number
-  basePublishedRevisionId?: number
-  publishedRevisionId?: number
-  hasDraft?: boolean
-  draftNewer?: boolean
   link: string
   sensitiveContentList: SensitiveItem[]
 }
@@ -415,12 +413,6 @@ export interface SensitiveContentItem {
 export interface SensitiveExhibit {
   startIndex: number
   content: string
-  type: SensitiveType
-}
-
-export interface SensitiveTrans {
-  startIndex: number
-  endIndex: number
   type: SensitiveType
 }
 

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { TableInstance } from 'element-plus'
 import { useHttp } from '@/http/http'
-import type { MenuSys } from '@/type/entity'
+import type { MenuSys, MenuForm, MenuAuthority } from '@/type/entity'
 import { type FormInstance, type FormRules, type TreeNodeData } from 'element-plus'
 import { ButtonAuth, RoutesStatus, RoutesEnum } from '@/type/entity'
 import { downloadSQLData } from '@/utils/download'
@@ -9,7 +9,8 @@ import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissi
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
+import { useRequiredRules } from '@/composables/admin/useRequiredRules'
 
 const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
@@ -17,13 +18,11 @@ const { GET, POST, DOWNLOAD } = useHttp()
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fix, compact } = displayState(tableRef)
 const dialogVisible = ref(false)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
 const content = ref<MenuSys[]>([])
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
 const authorityDialogVisible = ref(false)
-const authorityData = ref<AuthorityForm[]>([])
+const authorityData = ref<MenuAuthority[]>([])
 const menuId = ref<number>()
 
 const props = {
@@ -36,20 +35,7 @@ const props = {
   }
 }
 
-type Form = {
-  id?: number
-  parentId: number
-  title: string
-  name: string
-  url: string
-  component: string
-  type: RoutesEnum
-  icon: string
-  orderNum: number
-  status: RoutesStatus
-}
-
-const form: Form = reactive({
+const emptyForm = (): MenuForm => ({
   id: undefined,
   parentId: 0,
   title: '',
@@ -62,56 +48,22 @@ const form: Form = reactive({
   status: 0
 })
 
-type AuthorityForm = {
-  authorityId: number
-  code: string
-  check: boolean
-}
+const form = reactive(emptyForm())
 
-const editFormRules = computed<FormRules<Form>>(() => ({
-  parentId: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('admin.parentId') }),
-      trigger: 'blur'
-    }
-  ],
-  name: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('admin.uniqueName') }),
-      trigger: 'blur'
-    }
-  ],
-  title: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('common.title') }),
-      trigger: 'blur'
-    }
-  ],
-  type: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('common.type') }),
-      trigger: 'blur'
-    }
-  ],
-  orderNum: [
-    { required: true, message: t('validation.enter', { field: t('admin.order') }), trigger: 'blur' }
-  ],
-  status: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('common.status') }),
-      trigger: 'blur'
-    }
-  ]
+const { enter, select } = useRequiredRules()
+const editFormRules = computed<FormRules<MenuForm>>(() => ({
+  parentId: enter('admin.parentId'),
+  name: enter('admin.uniqueName'),
+  title: enter('common.title'),
+  type: select('common.type'),
+  orderNum: enter('admin.order'),
+  status: select('common.status')
 }))
 
 const handleEdit = async (row: MenuSys) => {
-  const data = await GET<MenuSys>(API_ENDPOINTS.MENU_ADMIN.GET_MENU_INFO(row.id))
-  Object.assign(form, data)
+  const { id, parentId, title, name, url, component, type, icon, orderNum, status } =
+    await GET<MenuSys>(API_ENDPOINTS.MENU_ADMIN.GET_MENU_INFO(row.id))
+  Object.assign(form, { id, parentId, title, name, url, component, type, icon, orderNum, status })
   dialogVisible.value = true
 }
 
@@ -127,7 +79,7 @@ const handleDelete = async (row: MenuSys) => {
 
 const handleClose = () => {
   dialogVisible.value = false
-  clearForm()
+  Object.assign(form, emptyForm())
 }
 
 const download = async () => {
@@ -140,27 +92,13 @@ const download = async () => {
   )
 }
 
-const clearForm = () => {
-  form.id = undefined
-  form.parentId = 0
-  form.title = ''
-  form.name = ''
-  form.url = ''
-  form.component = ''
-  form.type = 0
-  form.icon = ''
-  form.orderNum = 0
-  form.status = 0
-}
-
-const fetchMenus = () => GET<Array<MenuSys>>(API_ENDPOINTS.MENU_ADMIN.GET_MENUS)
-const applyMenus = (data: MenuSys[]) => {
-  content.value = data
-}
-
-const queryMenus = async () => {
-  await runLatest(fetchMenus, applyMenus)
-}
+const { loading, refresh: queryMenus } = useUniversalData(
+  'admin:menus',
+  () => GET<MenuSys[]>(API_ENDPOINTS.MENU_ADMIN.GET_MENUS),
+  (menus) => {
+    content.value = menus
+  }
+)
 
 const submitAuthorityFormHandle = async () => {
   const ids = authorityData.value.filter((item) => item.check).map((item) => item.authorityId)
@@ -175,7 +113,7 @@ const submitAuthorityFormHandle = async () => {
 }
 
 const handleAuthority = async (row: MenuSys) => {
-  authorityData.value = await GET<AuthorityForm[]>(
+  authorityData.value = await GET<MenuAuthority[]>(
     API_ENDPOINTS.MENU_ADMIN.GET_MENU_AUTHORITY(row.id)
   )
   menuId.value = row.id
@@ -196,14 +134,11 @@ const submitForm = async (ref: FormInstance) => {
         message: t('common.editSuccess'),
         type: 'success'
       })
-      clearForm()
-      dialogVisible.value = false
+      handleClose()
       await queryMenus()
     }
   })
 }
-
-useUniversalData('admin:menus', fetchMenus, applyMenus, { loading })
 </script>
 
 <template>

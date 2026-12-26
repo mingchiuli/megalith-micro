@@ -16,7 +16,7 @@ export type AppRequestContext = {
   apiBaseURL?: string
 }
 
-export type CreateMegalithAppOptions = {
+type CreateMegalithAppOptions = {
   server: boolean
   head: VueHeadClient
   initialState?: StateTree
@@ -40,10 +40,6 @@ const parseCookies = (header = ''): Record<string, string> =>
       .filter((parts) => parts.length === 2)
       .map(([key, value]) => [key!, decodeURIComponent(value!)])
   )
-
-const resolveLocale = (cookies: Record<string, string>, acceptLanguage = ''): AppLocale => {
-  return resolveAppLocale(cookies.megalith_locale, acceptLanguage)
-}
 
 export const createMegalithApp = (options: CreateMegalithAppOptions): MegalithApp => {
   const responseCookies: string[] = []
@@ -84,7 +80,7 @@ export const createMegalithApp = (options: CreateMegalithAppOptions): MegalithAp
   const router = createAppRouter({ server: options.server, api, pinia })
   appContext.router = router
   const i18n = createAppI18n(
-    options.locale ?? resolveLocale(cookies, options.request?.acceptLanguage)
+    options.locale ?? resolveAppLocale(cookies.megalith_locale, options.request?.acceptLanguage)
   )
   const app = createSSRApp(App)
 

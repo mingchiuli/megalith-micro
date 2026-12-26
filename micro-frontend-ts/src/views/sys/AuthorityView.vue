@@ -8,18 +8,16 @@ import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissi
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
+import { useTableDelete } from '@/composables/admin/useTableDelete'
+import { useRequiredRules } from '@/composables/admin/useRequiredRules'
 
 const { t } = useI18n()
 const { GET, POST, DOWNLOAD } = useHttp()
 
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fixSelection, fix } = displayState(tableRef)
-const multipleSelection = ref<AuthoritySys[]>([])
 const dialogVisible = ref(false)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
-const delBtlStatus = ref(true)
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
 
@@ -27,66 +25,19 @@ const content = ref<AuthoritySys[]>([])
 const services = ref<RouteService[]>([])
 const servicesById = computed(() => new Map(services.value.map((service) => [service.id, service])))
 
+const { enter, select } = useRequiredRules()
 const formRules = computed<FormRules<AuthorityForm>>(() => ({
-  code: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('admin.permissionCode') }),
-      trigger: 'blur'
-    }
-  ],
-  remark: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('admin.remark') }),
-      trigger: 'blur'
-    }
-  ],
-  status: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('common.status') }),
-      trigger: 'blur'
-    }
-  ],
-  type: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('common.type') }),
-      trigger: 'blur'
-    }
-  ],
-  protocol: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('admin.protocol') }),
-      trigger: 'blur'
-    }
-  ],
-  methodType: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('admin.methodType') }),
-      trigger: 'blur'
-    }
-  ],
-  routePattern: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('admin.routePattern') }),
-      trigger: 'blur'
-    }
-  ],
-  serviceId: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('admin.service') }),
-      trigger: 'blur'
-    }
-  ]
+  code: enter('admin.permissionCode'),
+  remark: enter('admin.remark'),
+  status: select('common.status'),
+  type: select('common.type'),
+  protocol: select('admin.protocol'),
+  methodType: select('admin.methodType'),
+  routePattern: enter('admin.routePattern'),
+  serviceId: select('admin.service')
 }))
 
-const form = reactive<AuthorityForm>({
+const emptyForm = (): AuthorityForm => ({
   id: undefined,
   code: '',
   remark: '',
@@ -98,20 +49,7 @@ const form = reactive<AuthorityForm>({
   serviceId: undefined
 })
 
-const delBatch = async () => {
-  const args: number[] = []
-  multipleSelection.value.forEach((item) => {
-    args.push(item.id)
-  })
-  await POST<null>(API_ENDPOINTS.AUTHORITY_ADMIN.DELETE_AUTHORITIES, args)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.batchDeleteSuccess'),
-    type: 'success'
-  })
-  multipleSelection.value = []
-  await queryAuthorities()
-}
+const form = reactive(emptyForm())
 
 const download = async () => {
   await downloadSQLData(
@@ -121,18 +59,6 @@ const download = async () => {
     uploadPercentage,
     showPercentage
   )
-}
-
-const handleDelete = async (row: AuthoritySys) => {
-  const id: number[] = []
-  id.push(row.id)
-  await POST<null>(API_ENDPOINTS.AUTHORITY_ADMIN.DELETE_AUTHORITIES, id)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.deleteSuccess'),
-    type: 'success'
-  })
-  await queryAuthorities()
 }
 
 const handleEdit = async (row: AuthoritySys) => {
@@ -152,12 +78,7 @@ const handleEdit = async (row: AuthoritySys) => {
   dialogVisible.value = true
 }
 
-const handleSelectionChange = (val: AuthoritySys[]) => {
-  multipleSelection.value = val
-  delBtlStatus.value = val.length === 0
-}
-
-type AuthorityListing = { authorities: AuthoritySys[]; services: RouteService[] }
+type AuthorityListing = { authorities: AuthoritySys[]; services?: RouteService[] }
 const fetchAuthorities = async (): Promise<AuthorityListing> => {
   const url = buildQueryUrl(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES, { bootstrap: true })
   const data = await GET<AuthorityListing | AuthoritySys[]>(url)
@@ -167,24 +88,27 @@ const fetchAuthorities = async (): Promise<AuthorityListing> => {
     services: await GET<RouteService[]>(API_ENDPOINTS.SERVICE_ADMIN.LIST)
   }
 }
-const applyAuthorities = (data: AuthorityListing) => {
-  content.value = data.authorities
-  services.value = data.services
-}
-
-const queryAuthorities = async () => {
-  // Mutating an authority does not change the service directory.
-  await runLatest(
-    () => GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES),
-    (rows) => {
-      content.value = rows
-    }
-  )
-}
+const { loading, refresh: queryAuthorities } = useUniversalData<AuthorityListing>(
+  'admin:authorities',
+  fetchAuthorities,
+  (data) => {
+    content.value = data.authorities
+    if (data.services) services.value = data.services
+  },
+  {
+    reload: async () => ({
+      authorities: await GET<AuthoritySys[]>(API_ENDPOINTS.AUTHORITY_ADMIN.GET_AUTHORITIES)
+    })
+  }
+)
+const { selectedIds, selectRows, deleting, remove } = useTableDelete(
+  API_ENDPOINTS.AUTHORITY_ADMIN.DELETE_AUTHORITIES,
+  queryAuthorities
+)
 
 const handleClose = () => {
   dialogVisible.value = false
-  clearForm()
+  Object.assign(form, emptyForm())
 }
 
 const submitForm = async (payload: AuthorityForm) => {
@@ -194,24 +118,9 @@ const submitForm = async (payload: AuthorityForm) => {
     message: t('common.editSuccess'),
     type: 'success'
   })
-  clearForm()
-  dialogVisible.value = false
+  handleClose()
   await queryAuthorities()
 }
-
-const clearForm = () => {
-  form.id = undefined
-  form.code = ''
-  form.remark = ''
-  form.status = 0
-  form.type = 0
-  form.protocol = ''
-  form.methodType = ''
-  form.serviceId = undefined
-  form.routePattern = ''
-}
-
-useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { loading })
 </script>
 
 <template>
@@ -225,12 +134,12 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
       >
     </el-form-item>
     <el-form-item v-if="checkButtonAuth(ButtonAuth.SYS_AUTHORITY_BATCH_DEL)">
-      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="delBatch">
+      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="remove('selected')">
         <template #reference>
           <el-button
             :type="getButtonType(ButtonAuth.SYS_AUTHORITY_BATCH_DEL)"
             size="large"
-            :disabled="delBtlStatus"
+            :disabled="deleting || !selectedIds.length"
             >{{ getButtonTitle(ButtonAuth.SYS_AUTHORITY_BATCH_DEL) }}</el-button
           >
         </template>
@@ -255,7 +164,7 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
     :style="{ width: '100%' }"
     border
     stripe
-    @selection-change="handleSelectionChange"
+    @selection-change="selectRows"
     v-loading="loading"
   >
     <el-table-column type="selection" :fixed="fixSelection" />
@@ -330,11 +239,14 @@ useUniversalData('admin:authorities', fetchAuthorities, applyAuthorities, { load
         </template>
 
         <template v-if="checkButtonAuth(ButtonAuth.SYS_AUTHORITY_DELETE)">
-          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="handleDelete(scope.row)">
+          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="remove(scope.row.id)">
             <template #reference>
-              <el-button size="small" :type="getButtonType(ButtonAuth.SYS_AUTHORITY_DELETE)">{{
-                getButtonTitle(ButtonAuth.SYS_AUTHORITY_DELETE)
-              }}</el-button>
+              <el-button
+                :disabled="deleting"
+                size="small"
+                :type="getButtonType(ButtonAuth.SYS_AUTHORITY_DELETE)"
+                >{{ getButtonTitle(ButtonAuth.SYS_AUTHORITY_DELETE) }}</el-button
+              >
             </template>
           </el-popconfirm>
         </template>

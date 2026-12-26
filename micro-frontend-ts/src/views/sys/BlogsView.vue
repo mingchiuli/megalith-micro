@@ -8,7 +8,8 @@ import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissi
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS, buildCommonUrls, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
+import { useTableDelete } from '@/composables/admin/useTableDelete'
 import BlogVersionPanel from '@/components/sys/BlogVersionPanel.vue'
 
 const { t } = useI18n()
@@ -19,10 +20,6 @@ const list = adminListsStore().lists.blogs
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fixSelection, fix, compact } = displayState(tableRef)
 const input = ref(list.keywords)
-const multipleSelection = ref<BlogSys[]>([])
-const delBtlStatus = ref(true)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
 const dateTimeScope = ref([...list.dates])
@@ -51,33 +48,6 @@ const statusOptions = computed(() => [
 const content = ref<BlogSys[]>([])
 const totalElements = ref(0)
 const { pageSize, pageNumber } = toRefs(list)
-
-const delBatch = async () => {
-  const args: number[] = []
-  multipleSelection.value.forEach((item) => {
-    args.push(item.id)
-  })
-  await POST<null>(API_ENDPOINTS.BLOG_ADMIN.DELETE_BLOGS, args)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.batchDeleteSuccess'),
-    type: 'success'
-  })
-  multipleSelection.value = []
-  await searchBlogs()
-}
-
-const handleDelete = async (row: BlogSys) => {
-  const id: number[] = []
-  id.push(row.id)
-  await POST<null>(API_ENDPOINTS.BLOG_ADMIN.DELETE_BLOGS, id)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.deleteSuccess'),
-    type: 'success'
-  })
-  await searchBlogs()
-}
 
 const handleEdit = (row: BlogSys) => {
   router.push({
@@ -146,25 +116,9 @@ const handleCheck = (row: BlogSys) => {
   })
 }
 
-const handleSelectionChange = (val: BlogSys[]) => {
-  multipleSelection.value = val
-  delBtlStatus.value = val.length === 0
-}
-
-const clearQueryBlogs = async () => {
+const searchFromStart = () => {
   pageNumber.value = 1
-  await searchBlogs()
-}
-
-const clearSelect = async () => {
-  status.value = ''
-  pageNumber.value = 1
-  await searchBlogs()
-}
-
-const searchBlogsAction = () => {
-  pageNumber.value = 1
-  searchBlogs()
+  return searchBlogs()
 }
 
 const fetchAdminBlogs = async () => {
@@ -193,28 +147,25 @@ const applyAdminBlogs = (data: PageAdapter<BlogSys>) => {
   totalElements.value = data.totalElements
 }
 
-const searchBlogs = async () => {
-  await runLatest(fetchAdminBlogs, applyAdminBlogs)
-}
+const { loading, refresh: searchBlogs } = useUniversalData(
+  'admin:blogs',
+  fetchAdminBlogs,
+  applyAdminBlogs
+)
+const { selectedIds, selectRows, deleting, remove } = useTableDelete(
+  API_ENDPOINTS.BLOG_ADMIN.DELETE_BLOGS,
+  searchBlogs
+)
 
 const handleSizeChange = async (val: number) => {
   pageSize.value = val
-  pageNumber.value = 1
-  await searchBlogs()
+  await searchFromStart()
 }
 
 const handleCurrentChange = async (val: number) => {
   pageNumber.value = val
   await searchBlogs()
 }
-
-const clearDatePicker = async () => {
-  dateTimeScope.value = ['', '']
-  pageNumber.value = 1
-  await searchBlogs()
-}
-
-useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
 </script>
 
 <template>
@@ -227,8 +178,8 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
         maxlength="20"
         size="large"
         class="search-input"
-        @clear="clearQueryBlogs"
-        @keyup.enter="searchBlogsAction"
+        @clear="searchFromStart"
+        @keyup.enter="searchFromStart"
       />
     </el-form-item>
     <el-form-item>
@@ -239,7 +190,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
         type="datetimerange"
         :single-panel="compact"
         popper-class="article-date-range"
-        @clear="clearDatePicker"
+        @clear="searchFromStart"
         :range-separator="t('admin.dateSeparator')"
         :start-placeholder="t('admin.startDate')"
         :end-placeholder="t('admin.endDate')"
@@ -251,7 +202,8 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
         clearable
         :placeholder="t('common.status')"
         size="large"
-        @clear="clearSelect"
+        :value-on-clear="''"
+        @clear="searchFromStart"
         style="width: 100px"
       >
         <el-option
@@ -266,17 +218,17 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
       <el-button
         :type="getButtonType(ButtonAuth.SYS_BLOG_SEARCH)"
         size="large"
-        @click="searchBlogsAction"
+        @click="searchFromStart"
         >{{ getButtonTitle(ButtonAuth.SYS_BLOG_SEARCH) }}</el-button
       >
     </el-form-item>
     <el-form-item v-if="checkButtonAuth(ButtonAuth.SYS_BLOG_BATCH_DEL)">
-      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="delBatch">
+      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="remove('selected')">
         <template #reference>
           <el-button
             :type="getButtonType(ButtonAuth.SYS_BLOG_BATCH_DEL)"
             size="large"
-            :disabled="delBtlStatus"
+            :disabled="deleting || !selectedIds.length"
             >{{ getButtonTitle(ButtonAuth.SYS_BLOG_BATCH_DEL) }}</el-button
           >
         </template>
@@ -302,7 +254,7 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
     border
     allow-drag-last-column
     stripe
-    @selection-change="handleSelectionChange"
+    @selection-change="selectRows"
     v-loading="loading"
   >
     <el-table-column type="selection" :fixed="fixSelection" />
@@ -419,11 +371,14 @@ useUniversalData('admin:blogs', fetchAdminBlogs, applyAdminBlogs, { loading })
           </template>
 
           <template v-if="checkButtonAuth(ButtonAuth.SYS_BLOG_DELETE)">
-            <el-popconfirm :title="t('common.deleteConfirm')" @confirm="handleDelete(scope.row)">
+            <el-popconfirm :title="t('common.deleteConfirm')" @confirm="remove(scope.row.id)">
               <template #reference>
-                <el-button size="small" :type="getButtonType(ButtonAuth.SYS_BLOG_DELETE)">{{
-                  getButtonTitle(ButtonAuth.SYS_BLOG_DELETE)
-                }}</el-button>
+                <el-button
+                  :disabled="deleting"
+                  size="small"
+                  :type="getButtonType(ButtonAuth.SYS_BLOG_DELETE)"
+                  >{{ getButtonTitle(ButtonAuth.SYS_BLOG_DELETE) }}</el-button
+                >
               </template>
             </el-popconfirm>
           </template>

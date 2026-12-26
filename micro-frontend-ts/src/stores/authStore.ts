@@ -1,3 +1,5 @@
+import type { UserInfo } from '@/type/entity'
+
 /**
  * Login state - tracks user login status
  */
@@ -36,4 +38,3 @@ export const authMarkStore = defineStore('authMarkStore', () => {
   const auth = ref(false)
   return { auth }
 })
-import type { UserInfo } from '@/type/entity'

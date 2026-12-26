@@ -1,49 +1,28 @@
-import { RoutesEnum, type Menu, type MenuNode, type Tab } from '@/type/entity'
+import { RoutesEnum, type Menu, type MenuNode } from '@/type/entity'
 
+// Navigation rows have scalar fields and one optional nested children array.
 export const diff = <T extends object>(oldArr: T[], newArr: T[]): boolean => {
-  if (oldArr.length !== newArr.length) {
-    return true
-  }
-
-  for (let i = 0; i < newArr.length; i++) {
-    const newObj = newArr[i]!
-    const oldObj = oldArr[i]!
-    const newRecord = newObj as Record<string, unknown>
-    const oldRecord = oldObj as Record<string, unknown>
-
-    for (const key of Object.keys(newObj)) {
-      if (key !== 'children' && newRecord[key] !== oldRecord[key]) {
-        return true
-      }
-    }
-
-    const newChildren = newRecord['children'] as T[]
-    const oldChildren = oldRecord['children'] as T[]
-
-    if (
-      'children' in newObj &&
-      'children' in oldObj &&
-      Array.isArray(newChildren) &&
-      Array.isArray(oldChildren)
-    ) {
-      if (diff(oldChildren, newChildren)) {
-        return true
-      }
-    } else if ('children' in newObj !== 'children' in oldObj || newChildren !== oldChildren) {
-      return true
-    }
-  }
-
-  return false
+  if (oldArr === newArr) return false
+  if (oldArr.length !== newArr.length) return true
+  return newArr.some((row, index) => {
+    const previous = oldArr[index]!
+    if (row === previous) return false
+    const keys = Object.keys(row) as (keyof T)[]
+    if (keys.length !== Object.keys(previous).length) return true
+    return keys.some((key) => {
+      if (!Object.hasOwn(previous, key)) return true
+      const before = previous[key]
+      const after = row[key]
+      return key === 'children' && Array.isArray(before) && Array.isArray(after)
+        ? diff(before, after)
+        : before !== after
+    })
+  })
 }
 
-const isRouteMenuNode = (node: MenuNode): node is Menu => node.type !== RoutesEnum.BUTTON
-
-export const findMenuByPath = (menus: MenuNode[], path: string): Menu | Tab | undefined => {
+export const findMenuByPath = (menus: MenuNode[], path: string): Menu | undefined => {
   for (const node of menus) {
-    if (!isRouteMenuNode(node)) {
-      continue
-    }
+    if (node.type === RoutesEnum.BUTTON) continue
     if (node.url === path) {
       return node
     }

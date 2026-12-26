@@ -1,7 +1,7 @@
 import type { EditForm, SensitiveItem, Status } from '@/type/entity'
 
-export const EDITOR_DRAFT_VERSION = 2
-export const EDITOR_DRAFT_DATABASE = 'megalith-editor-drafts-v1'
+const EDITOR_DRAFT_VERSION = 2
+const EDITOR_DRAFT_DATABASE = 'megalith-editor-drafts-v1'
 const EDITOR_DRAFT_STORE = 'metadata'
 
 export type EditorMetadataDraft = {

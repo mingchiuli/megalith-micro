@@ -1,7 +1,7 @@
 import type { FormRules } from 'element-plus'
 import { computed, reactive } from 'vue'
 import { Status } from '@/type/entity'
-import { useI18n } from 'vue-i18n'
+import { useRequiredRules } from './useRequiredRules'
 
 export type UserForm = {
   id?: number
@@ -15,89 +15,31 @@ export type UserForm = {
   roles: string[]
 }
 
+const emptyForm = (): UserForm => ({
+  id: undefined,
+  username: '',
+  nickname: '',
+  password: '',
+  avatar: '',
+  email: '',
+  phone: '',
+  status: Status.NORMAL,
+  roles: []
+})
 export const useUserEditor = () => {
-  const { t } = useI18n()
-  const form = reactive<UserForm>({
-    id: undefined,
-    username: '',
-    nickname: '',
-    password: '',
-    avatar: '',
-    email: '',
-    phone: '',
-    status: Status.NORMAL,
-    roles: []
-  })
+  const { enter, select } = useRequiredRules()
+  const form = reactive(emptyForm())
   const formRules = computed<FormRules<UserForm>>(() => ({
-    username: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('auth.username') }),
-        trigger: 'blur'
-      }
-    ],
-    nickname: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('auth.nickname') }),
-        trigger: 'blur'
-      }
-    ],
-    password: [
-      {
-        required: false,
-        message: t('validation.enter', { field: t('auth.password') }),
-        trigger: 'blur'
-      }
-    ],
-    avatar: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('auth.avatarUrl') }),
-        trigger: 'blur'
-      }
-    ],
-    email: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('auth.email') }),
-        trigger: 'blur'
-      }
-    ],
-    phone: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('auth.phone') }),
-        trigger: 'blur'
-      }
-    ],
-    roles: [
-      {
-        required: true,
-        message: t('validation.select', { field: t('auth.role') }),
-        trigger: 'blur'
-      }
-    ],
-    status: [
-      {
-        required: true,
-        message: t('validation.select', { field: t('common.status') }),
-        trigger: 'blur'
-      }
-    ]
+    username: enter('auth.username'),
+    nickname: enter('auth.nickname'),
+    password: form.id === undefined ? { ...enter('auth.password'), whitespace: true } : [],
+    avatar: enter('auth.avatarUrl'),
+    email: enter('auth.email'),
+    phone: enter('auth.phone'),
+    roles: select('auth.role'),
+    status: select('common.status')
   }))
-  const clearForm = () =>
-    Object.assign(form, {
-      id: undefined,
-      username: '',
-      nickname: '',
-      password: '',
-      avatar: '',
-      email: '',
-      phone: '',
-      status: Status.NORMAL,
-      roles: []
-    })
+  const clearForm = () => Object.assign(form, emptyForm())
 
   return { form, formRules, clearForm }
 }

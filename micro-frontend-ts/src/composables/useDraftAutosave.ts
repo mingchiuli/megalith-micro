@@ -80,7 +80,6 @@ export const useDraftAutosave = (
       .then((draft) => {
         if (owner !== generation) return
         form.draftRevision = draft.draftRevision
-        form.hasDraft = true
         acknowledge(sent)
       })
       .catch((error) => {

@@ -200,11 +200,9 @@ type QueryParamValue = string | number | boolean | null | undefined
 
 export const buildQueryUrl = (baseUrl: string, params: Record<string, QueryParamValue>): string => {
   const url = new URL(baseUrl, 'http://localhost')
-  Object.keys(params).forEach((key) => {
-    if (params[key] !== undefined && params[key] !== null && params[key] !== '') {
-      url.searchParams.append(key, String(params[key]))
-    }
-  })
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== '') url.searchParams.append(key, String(value))
+  }
   return url.pathname + url.search
 }
 

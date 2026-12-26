@@ -47,7 +47,7 @@ describe('utils/position#displayState', () => {
     }
     expect(state.fix.value).toBe('right')
     expect(state.fixSelection.value).toBe('left')
-    expect(state.moreItems.value).toBe(false)
+    expect(state.compact.value).toBe(false)
     wrapper.unmount()
   })
 
@@ -62,13 +62,13 @@ describe('utils/position#displayState', () => {
     wrapper.unmount()
   })
 
-  it('宽度大于 2000 时打开 moreItems', () => {
-    setWidth(2200)
+  it('宽度为 680 时使用紧凑分页', () => {
+    setWidth(680)
     const wrapper = mount(Host)
     const { state } = wrapper.vm as unknown as {
       state: ReturnType<typeof displayState>
     }
-    expect(state.moreItems.value).toBe(true)
+    expect(state.compact.value).toBe(true)
     wrapper.unmount()
   })
 

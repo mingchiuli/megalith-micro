@@ -70,7 +70,7 @@ export const createApiClient = ({ httpClient, longHttpClient, aiHttpClient }: Ht
     }
   }
 
-  return { GET, POST, DELETE, DOWNLOAD, UPLOAD, httpClient, longHttpClient, aiHttpClient }
+  return { GET, POST, DELETE, DOWNLOAD, UPLOAD, aiHttpClient }
 }
 
 export const useHttp = (): ApiClient => {

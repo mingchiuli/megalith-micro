@@ -2,15 +2,12 @@ import { createI18n } from 'vue-i18n'
 import { messages } from './messages'
 
 export type AppLocale = keyof typeof messages
-export const DEFAULT_LOCALE: AppLocale = 'zh-CN'
+const DEFAULT_LOCALE: AppLocale = 'zh-CN'
 const LOCALE_COOKIE = 'megalith_locale'
-export const supportedLocales: AppLocale[] = ['zh-CN', 'en-US']
 
 export const resolveAppLocale = (...candidates: Array<string | undefined>): AppLocale => {
   for (const candidate of candidates) {
-    if (candidate && supportedLocales.includes(candidate as AppLocale)) {
-      return candidate as AppLocale
-    }
+    if (candidate === 'zh-CN' || candidate === 'en-US') return candidate
   }
   return candidates.some((candidate) => candidate?.toLowerCase().startsWith('en'))
     ? 'en-US'

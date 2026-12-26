@@ -4,18 +4,7 @@ import type { RoleSys } from '@/type/entity'
 import { ButtonAuth, Status } from '@/type/entity'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 import { useI18n } from 'vue-i18n'
-
-type UserForm = {
-  id?: number
-  username: string
-  nickname: string
-  password: string
-  avatar: string
-  email: string
-  phone: string
-  status: Status
-  roles: string[]
-}
+import type { UserForm } from '@/composables/admin/useUserEditor'
 
 const props = defineProps<{
   visible: boolean

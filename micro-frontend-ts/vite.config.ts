@@ -95,7 +95,7 @@ export default defineConfig({
           functions: 75,
           branches: 70
         },
-        'src/composables/{useUniversalData,useLatestRequest}.ts': {
+        'src/composables/{useUniversalData,admin/useTableDelete}.ts': {
           lines: 80,
           statements: 80,
           functions: 75,

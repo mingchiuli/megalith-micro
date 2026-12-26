@@ -2,6 +2,7 @@ import { renderToString, type SSRContext } from '@vue/server-renderer'
 import { createHead } from '@unhead/vue/server'
 import { stringify } from 'devalue'
 import { createMegalithApp, type AppRequestContext } from './app'
+import type { PrefetchFailure } from './composables/useUniversalData'
 
 type RenderResult = {
   appHtml: string
@@ -16,7 +17,7 @@ type RenderResult = {
   redirect?: string
   modules: Set<string>
   setCookies: string[]
-  prefetchFailures: Array<{ key: string; reason: unknown }>
+  prefetchFailures: PrefetchFailure[]
 }
 
 export const render = async (url: string, request: AppRequestContext): Promise<RenderResult> => {
@@ -30,7 +31,7 @@ export const render = async (url: string, request: AppRequestContext): Promise<R
 
   await router.push(url)
   await router.isReady()
-  const context: SSRContext & { prefetchFailures?: Array<{ key: string; reason: unknown }> } = {}
+  const context: SSRContext & { prefetchFailures?: PrefetchFailure[] } = {}
   const appHtml = await renderToString(app, context)
   const renderedHead = head.render()
   const finalRoute = router.currentRoute.value

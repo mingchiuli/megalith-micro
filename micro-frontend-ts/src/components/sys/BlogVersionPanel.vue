@@ -58,11 +58,12 @@ const loadVersions = async () => {
   const request = ++versionRequest
   loading.value = true
   try {
-    const url = new URL(API_ENDPOINTS.BLOG_ADMIN.GET_VERSIONS(props.blogId), 'http://localhost')
-    url.searchParams.set('currentPage', String(page.value))
-    url.searchParams.set('size', String(pageSize))
-    if (keyword.value.trim()) url.searchParams.set('keywords', keyword.value.trim())
-    const data = await GET<PageAdapter<BlogVersionSummary>>(url.pathname + url.search)
+    const url = buildQueryUrl(API_ENDPOINTS.BLOG_ADMIN.GET_VERSIONS(props.blogId), {
+      currentPage: page.value,
+      size: pageSize,
+      keywords: keyword.value.trim()
+    })
+    const data = await GET<PageAdapter<BlogVersionSummary>>(url)
     if (request !== versionRequest) return
     versions.value = data.content
     total.value = data.totalElements

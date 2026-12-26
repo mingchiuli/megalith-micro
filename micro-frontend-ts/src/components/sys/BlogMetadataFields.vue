@@ -1,15 +1,15 @@
 <script lang="ts" setup>
 import type { ElInput, TagProps } from 'element-plus'
-import { SensitiveType, Status, type SensitiveExhibit, type SensitiveTrans } from '@/type/entity'
+import { SensitiveType, Status, type SensitiveExhibit, type SensitiveItem } from '@/type/entity'
 import { useI18n } from 'vue-i18n'
 
 defineProps<{
   manageMetadata: boolean
-  sensitiveTags: Array<{ element: SensitiveExhibit; type: TagProps['type'] }>
+  sensitiveTags: Array<SensitiveExhibit & { color: TagProps['type'] }>
 }>()
 
 const emit = defineEmits<{
-  sensitive: [payload: SensitiveTrans]
+  sensitive: [payload: SensitiveItem]
   removeSensitive: [type: SensitiveType, startIndex: number]
 }>()
 
@@ -71,18 +71,18 @@ const emitSelection = (input: HTMLInputElement | HTMLTextAreaElement, type: Sens
   <el-form-item v-if="status === Status.SENSITIVE_FILTER" :label="t('common.masked')">
     <el-popover
       v-for="tag in sensitiveTags"
-      :key="`${tag.element.type}-${tag.element.startIndex}`"
+      :key="`${tag.type}-${tag.startIndex}`"
       placement="top-start"
       trigger="hover"
-      :content="tag.element.content"
+      :content="tag.content"
     >
       <template #reference>
         <el-tag
           closable
-          :type="tag.type"
-          @close="emit('removeSensitive', tag.element.type, tag.element.startIndex)"
+          :type="tag.color"
+          @close="emit('removeSensitive', tag.type, tag.startIndex)"
         >
-          {{ tag.element.startIndex }}
+          {{ tag.startIndex }}
         </el-tag>
       </template>
     </el-popover>

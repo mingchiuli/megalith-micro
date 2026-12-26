@@ -4,6 +4,7 @@ import { buttonStore } from '@/stores'
 import { RoutesEnum, RoutesStatus, type Button, type Menu, type MenuNode } from '@/type/entity'
 import { cleanJsonResponse, diff, findMenuByPath } from '@/utils/common'
 import { render } from '@/utils/markdown'
+import { findOccurrences } from '@/utils/sensitive'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 
 const menuNode = (overrides: Partial<Menu> = {}): Menu => ({
@@ -52,7 +53,21 @@ describe('frontend utilities', () => {
     })
   })
 
+  it('matches literal sensitive text and preserves UTF-16 offsets and preview context', () => {
+    expect(findOccurrences('😀a+ba+b', 'a+b')).toEqual([
+      { startIndex: 2, endIndex: 5, content: 'a+b', startContent: '😀', endContent: 'a+b' },
+      { startIndex: 5, endIndex: 8, content: 'a+b', startContent: '😀a+b', endContent: '' }
+    ])
+    expect(findOccurrences('text', '')).toEqual([])
+    expect(findOccurrences('text', 'absent')).toEqual([])
+  })
+
   describe('diff', () => {
+    it('detects removed fields and ignores object key order', () => {
+      expect(diff<{ a: number; b?: number }>([{ a: 1, b: 2 }], [{ a: 1 }])).toBe(true)
+      expect(diff([{ a: 1, b: 2 }], [{ b: 2, a: 1 }])).toBe(false)
+    })
+
     it('长度不一致返回 true', () => {
       expect(diff([{ a: 1 }], [{ a: 1 }, { a: 2 }])).toBe(true)
     })

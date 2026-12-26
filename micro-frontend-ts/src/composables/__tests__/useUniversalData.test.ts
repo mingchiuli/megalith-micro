@@ -32,12 +32,10 @@ describe('useUniversalData', () => {
       .mockResolvedValueOnce({ title: 'second' })
     const apply = vi.fn()
     let refresh!: () => Promise<{ title: string }>
-    let invalidate!: () => void
     const component = defineComponent({
       setup() {
         const universalData = useUniversalData('page', loader, apply)
         refresh = universalData.refresh
-        invalidate = universalData.invalidate
         return () => null
       }
     })
@@ -46,11 +44,66 @@ describe('useUniversalData', () => {
 
     expect(apply).toHaveBeenLastCalledWith({ title: 'first' })
     await refresh()
-    ssrDataStore().set('page', { title: 'temporary' })
-    invalidate()
     expect(apply).toHaveBeenLastCalledWith({ title: 'second' })
     expect(ssrDataStore().has('page')).toBe(false)
     wrapper.unmount()
+  })
+
+  it('ignores a late first page without releasing the next page’s loading state', async () => {
+    const initial = Promise.withResolvers<string>()
+    const next = Promise.withResolvers<string>()
+    const apply = vi.fn()
+    const loading = ref(true)
+    let refresh!: () => Promise<string>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          const load = vi
+            .fn()
+            .mockReturnValueOnce(initial.promise)
+            .mockReturnValueOnce(next.promise)
+          refresh = useUniversalData('page', load, apply, { loading }).refresh
+          return () => null
+        }
+      })
+    )
+    const pending = refresh()
+    initial.resolve('old')
+    await flushPromises()
+    expect(apply).not.toHaveBeenCalled()
+    expect(loading.value).toBe(true)
+    next.resolve('new')
+    await pending
+    expect(apply).toHaveBeenCalledExactlyOnceWith('new')
+    expect(loading.value).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores stale errors and does not apply pending data after unmount', async () => {
+    const initial = Promise.withResolvers<string>()
+    const next = Promise.withResolvers<string>()
+    const apply = vi.fn()
+    let state!: ReturnType<typeof useUniversalData<string>>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          const load = vi
+            .fn()
+            .mockReturnValueOnce(initial.promise)
+            .mockReturnValueOnce(next.promise)
+          state = useUniversalData<string>('page', load, apply)
+          return () => null
+        }
+      })
+    )
+    const pending = state.refresh()
+    initial.reject(new Error('late'))
+    await flushPromises()
+    expect(state.error.value).toBeUndefined()
+    wrapper.unmount()
+    next.resolve('gone')
+    await pending
+    expect(apply).not.toHaveBeenCalled()
   })
 
   it('records initial loading failures and always releases loading state', async () => {

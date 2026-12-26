@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import type { FormInstance, FormRules, TagProps } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import { useRequiredRules } from '@/composables/admin/useRequiredRules'
 import { useHttp } from '@/http/http'
 import {
   type BlogEdit,
@@ -7,9 +8,7 @@ import {
   ButtonAuth,
   Status,
   type EditForm,
-  type SensitiveExhibit,
   type SensitiveItem,
-  type SensitiveTrans,
   SensitiveType
 } from '@/type/entity'
 import EditorLoadingItem from '@/components/sys/EditorLoadingItem.vue'
@@ -113,56 +112,22 @@ const permissions = ref<BlogPermissions>({
   manageAssets: false
 })
 
-type SensitiveTagsItem = {
-  element: SensitiveExhibit
-  type: TagProps['type']
-}
-
-const sensitiveTags = computed(() => {
-  const arr: SensitiveTagsItem[] = []
-  form.sensitiveContentList.forEach((item) => {
-    const str = getSensitiveText(item.type, form)
-    const element: SensitiveExhibit = {
-      content: str.substring(item.startIndex, item.endIndex),
-      startIndex: item.startIndex,
-      type: item.type
-    }
-    const type = getSensitiveTagType(item.type)
-    arr.push({ element: element, type: type })
-  })
-  return arr
-})
+const sensitiveTags = computed(() =>
+  form.sensitiveContentList.map(({ type, startIndex, endIndex }) => ({
+    type,
+    startIndex,
+    content: getSensitiveText(type, form).substring(startIndex, endIndex),
+    color: getSensitiveTagType(type)
+  }))
+)
 
 const formRef = ref<FormInstance>()
+const { enter, select } = useRequiredRules()
 const formRules = computed<FormRules<EditForm>>(() => ({
-  title: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('common.title') }),
-      trigger: 'blur'
-    }
-  ],
-  description: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('common.description') }),
-      trigger: 'blur'
-    }
-  ],
-  content: [
-    {
-      required: true,
-      message: t('validation.enter', { field: t('common.content') }),
-      trigger: 'blur'
-    }
-  ],
-  status: [
-    {
-      required: true,
-      message: t('validation.select', { field: t('common.status') }),
-      trigger: 'blur'
-    }
-  ]
+  title: enter('common.title'),
+  description: enter('common.description'),
+  content: enter('common.content'),
+  status: select('common.status')
 }))
 
 const handleAiGenerate = async () => {
@@ -281,28 +246,17 @@ const publish = async (ref: FormInstance) => {
 
 const handleTagClose = (type: SensitiveType, startIndex: number) => {
   form.sensitiveContentList = form.sensitiveContentList.filter(
-    (item) => item.type !== type || (item.startIndex !== startIndex && item.type === type)
+    (item) => item.type !== type || item.startIndex !== startIndex
   )
 }
 
-const dealSensitive = (payload: SensitiveTrans) => {
-  let flag = true
-  form.sensitiveContentList.forEach((item) => {
-    if (
-      (item.endIndex === payload.endIndex || item.startIndex === payload.startIndex) &&
-      item.type === payload.type
-    ) {
-      flag = false
-    }
-  })
-  if (flag) {
-    const element: SensitiveItem = {
-      endIndex: payload.endIndex,
-      startIndex: payload.startIndex,
-      type: payload.type
-    }
-    form.sensitiveContentList.push(element)
-  }
+const dealSensitive = (payload: SensitiveItem) => {
+  const duplicate = form.sensitiveContentList.some(
+    (item) =>
+      item.type === payload.type &&
+      (item.startIndex === payload.startIndex || item.endIndex === payload.endIndex)
+  )
+  if (!duplicate) form.sensitiveContentList.push(payload)
 }
 
 const CustomEditorItem = defineAsyncComponent({
@@ -376,10 +330,6 @@ const applyEditContent = (data: BlogEdit) => {
   form.status = data.status
   form.collaborationEpoch = data.collaborationEpoch
   form.draftRevision = data.draftRevision
-  form.basePublishedRevisionId = data.basePublishedRevisionId
-  form.publishedRevisionId = data.publishedRevisionId
-  form.hasDraft = data.hasDraft
-  form.draftNewer = data.draftNewer
   form.id = data.id
   form.userId = data.userId
   form.sensitiveContentList = data.sensitiveContentList

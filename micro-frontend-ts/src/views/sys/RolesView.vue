@@ -9,7 +9,8 @@ import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissi
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS, buildCommonUrls } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
+import { useTableDelete } from '@/composables/admin/useTableDelete'
 import { useRoleEditor, type RoleMenuForm } from '@/composables/admin/useRoleEditor'
 
 const { t } = useI18n()
@@ -19,10 +20,6 @@ const list = adminListsStore().lists.roles
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fixSelection, fix, compact } = displayState(tableRef)
 const dialogVisible = ref(false)
-const delBtlStatus = ref(true)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
-const multipleSelection = ref<RoleSys[]>([])
 const menuDialogVisible = ref(false)
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
@@ -75,8 +72,7 @@ const submitForm = async (ref: FormInstance) => {
         type: 'success'
       })
       if (!form.id) pageNumber.value = 1
-      clearForm()
-      dialogVisible.value = false
+      handleClose()
       await queryRoles()
     }
   })
@@ -137,21 +133,6 @@ const submitDataPermission = async () => {
   await queryRoles()
 }
 
-const delBatch = async () => {
-  const args: number[] = []
-  multipleSelection.value.forEach((item) => {
-    args.push(item.id)
-  })
-  await POST<null>(API_ENDPOINTS.ROLE_ADMIN.DELETE_ROLES, args)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.batchDeleteSuccess'),
-    type: 'success'
-  })
-  multipleSelection.value.splice(0)
-  await queryRoles()
-}
-
 const fetchRoles = async () => {
   const url = buildCommonUrls.roleQuery({
     currentPage: pageNumber.value,
@@ -165,9 +146,11 @@ const applyRoles = (data: PageAdapter<RoleSys>) => {
   totalElements.value = data.totalElements
 }
 
-const queryRoles = async () => {
-  await runLatest(fetchRoles, applyRoles)
-}
+const { loading, refresh: queryRoles } = useUniversalData('admin:roles', fetchRoles, applyRoles)
+const { selectedIds, selectRows, deleting, remove } = useTableDelete(
+  API_ENDPOINTS.ROLE_ADMIN.DELETE_ROLES,
+  queryRoles
+)
 
 const handleSizeChange = async (val: number) => {
   pageSize.value = val
@@ -175,47 +158,10 @@ const handleSizeChange = async (val: number) => {
   await queryRoles()
 }
 
-const handleSelectionChange = (val: RoleSys[]) => {
-  multipleSelection.value = val
-  delBtlStatus.value = val.length === 0
-}
-
 const handleCurrentChange = async (pageNo: number) => {
   pageNumber.value = pageNo
   await queryRoles()
 }
-
-const getCheckKeys = (menuForms: RoleMenuForm[]): Array<number> => {
-  const ids: Array<number> = []
-  getKeysIds(menuForms, ids)
-  return ids
-}
-
-const getKeysIds = (menuForms: RoleMenuForm[], ids: Array<number>) => {
-  menuForms.forEach((item) => {
-    // Only leaf keys are restored so parent state is derived instead of selecting all descendants.
-    if (item.check && item.children.length === 0) {
-      ids.push(item.menuId)
-    }
-    if (item.children.length) {
-      getKeysIds(item.children, ids)
-    }
-  })
-}
-
-const handleDelete = async (row: RoleSys) => {
-  const id: number[] = []
-  id.push(row.id)
-  await POST<null>('/sys/role/delete', id)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.deleteSuccess'),
-    type: 'success'
-  })
-  await queryRoles()
-}
-
-useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
 </script>
 
 <template>
@@ -229,12 +175,12 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
       >
     </el-form-item>
     <el-form-item v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_BATCH_DEL)">
-      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="delBatch">
+      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="remove('selected')">
         <template #reference>
           <el-button
             :type="getButtonType(ButtonAuth.SYS_ROLE_BATCH_DEL)"
             size="large"
-            :disabled="delBtlStatus"
+            :disabled="deleting || !selectedIds.length"
             >{{ getButtonTitle(ButtonAuth.SYS_ROLE_BATCH_DEL) }}</el-button
           >
         </template>
@@ -259,7 +205,7 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
     :style="{ width: '100%' }"
     border
     stripe
-    @selection-change="handleSelectionChange"
+    @selection-change="selectRows"
     v-loading="loading"
   >
     <el-table-column type="selection" :fixed="fixSelection" />
@@ -340,11 +286,14 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
         </template>
 
         <template v-if="checkButtonAuth(ButtonAuth.SYS_ROLE_DELETE)">
-          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="handleDelete(scope.row)">
+          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="remove(scope.row.id)">
             <template #reference>
-              <el-button size="small" :type="getButtonType(ButtonAuth.SYS_ROLE_DELETE)">{{
-                getButtonTitle(ButtonAuth.SYS_ROLE_DELETE)
-              }}</el-button>
+              <el-button
+                :disabled="deleting"
+                size="small"
+                :type="getButtonType(ButtonAuth.SYS_ROLE_DELETE)"
+                >{{ getButtonTitle(ButtonAuth.SYS_ROLE_DELETE) }}</el-button
+              >
             </template>
           </el-popconfirm>
         </template>
@@ -373,7 +322,6 @@ useUniversalData('admin:roles', fetchRoles, applyRoles, { loading })
     :rules="formRules"
     :menus="menuTreeData"
     :permission-options="dataPermissionOptions"
-    :checked-menu-keys="getCheckKeys"
     @close-editor="handleClose"
     @close-menu="menuHandleClose"
     @close-permission="dataPermissionHandleClose"

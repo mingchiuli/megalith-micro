@@ -9,7 +9,8 @@ import { checkButtonAuth, getButtonType, getButtonTitle } from '@/utils/permissi
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS, buildCommonUrls, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
+import { useTableDelete } from '@/composables/admin/useTableDelete'
 import { useUserEditor } from '@/composables/admin/useUserEditor'
 
 const { t } = useI18n()
@@ -18,11 +19,7 @@ const { GET, POST, DOWNLOAD } = useHttp()
 const list = adminListsStore().lists.users
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fixSelection, fix, compact } = displayState(tableRef)
-const multipleSelection = ref<UserSys[]>([])
 const dialogVisible = ref(false)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
-const delBtlStatus = ref(true)
 type RoleOption = Pick<RoleSys, 'code' | 'name'>
 const roleList = ref<RoleOption[]>([])
 const uploadPercentage = ref(0)
@@ -43,56 +40,12 @@ const download = async () => {
   )
 }
 
-const delBatch = async () => {
-  const args: number[] = []
-  multipleSelection.value.forEach((item) => {
-    args.push(item.id)
-  })
-  await POST<null>(API_ENDPOINTS.USER_ADMIN.DELETE_USERS, args)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.batchDeleteSuccess'),
-    type: 'success'
-  })
-  multipleSelection.value = []
-  await queryUsers()
-}
-
-const handleDelete = async (row: UserSys) => {
-  const id: number[] = []
-  id.push(row.id)
-  await POST<null>(API_ENDPOINTS.USER_ADMIN.DELETE_USERS, id)
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.deleteSuccess'),
-    type: 'success'
-  })
-  queryUsers()
-}
-
 const handleEdit = async (row: UserSys) => {
-  const data = await GET<UserSys>(API_ENDPOINTS.USER_ADMIN.GET_USER_INFO(row.id))
-  Object.assign(form, data)
+  const { id, username, nickname, avatar, email, phone, status, roles } = await GET<UserSys>(
+    API_ENDPOINTS.USER_ADMIN.GET_USER_INFO(row.id)
+  )
+  Object.assign(form, { id, username, nickname, avatar, email, phone, status, roles, password: '' })
   dialogVisible.value = true
-}
-
-const handleSelectionChange = (val: UserSys[]) => {
-  multipleSelection.value = val
-  delBtlStatus.value = val.length === 0
-}
-
-const fetchUsers = async () => {
-  const url = buildCommonUrls.userQuery(pageNumber.value, { size: pageSize.value })
-  return GET<PageAdapter<UserSys>>(url)
-}
-
-const applyUsers = (data: PageAdapter<UserSys>) => {
-  content.value = data.content
-  totalElements.value = data.totalElements
-}
-
-const queryUsers = async () => {
-  await runLatest(fetchUsers, applyUsers)
 }
 
 const handleClose = () => {
@@ -110,8 +63,7 @@ const submitForm = async (ref: FormInstance) => {
         type: 'success'
       })
       if (!form.id) pageNumber.value = 1
-      clearForm()
-      dialogVisible.value = false
+      handleClose()
       await queryUsers()
     }
   })
@@ -145,23 +97,34 @@ const getRegisterLink = async (username: string) => {
   })
 }
 
-type UsersInitialData = { users: PageAdapter<UserSys>; roles: RoleOption[] }
-useUniversalData<UsersInitialData>(
+type UserListing = { users: PageAdapter<UserSys>; roles?: RoleOption[] }
+const { loading, refresh: queryUsers } = useUniversalData<UserListing>(
   'admin:users',
   async () => {
     const url = buildCommonUrls.userQuery(pageNumber.value, {
       size: pageSize.value,
       bootstrap: true
     })
-    const data = await GET<UsersInitialData | PageAdapter<UserSys>>(url)
+    const data = await GET<UserListing | PageAdapter<UserSys>>(url)
     if ('users' in data) return data
     return { users: data, roles: await GET<RoleOption[]>(API_ENDPOINTS.ROLE_ADMIN.GET_VALID_ROLES) }
   },
   ({ users, roles }) => {
-    applyUsers(users)
-    roleList.value = roles
+    content.value = users.content
+    totalElements.value = users.totalElements
+    if (roles) roleList.value = roles
   },
-  { loading }
+  {
+    reload: async () => ({
+      users: await GET<PageAdapter<UserSys>>(
+        buildCommonUrls.userQuery(pageNumber.value, { size: pageSize.value })
+      )
+    })
+  }
+)
+const { selectedIds, selectRows, deleting, remove } = useTableDelete(
+  API_ENDPOINTS.USER_ADMIN.DELETE_USERS,
+  queryUsers
 )
 </script>
 
@@ -176,12 +139,12 @@ useUniversalData<UsersInitialData>(
       >
     </el-form-item>
     <el-form-item v-if="checkButtonAuth(ButtonAuth.SYS_USER_BATCH_DEL)">
-      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="delBatch">
+      <el-popconfirm :title="t('common.batchDeleteConfirm')" @confirm="remove('selected')">
         <template #reference>
           <el-button
             :type="getButtonType(ButtonAuth.SYS_USER_BATCH_DEL)"
             size="large"
-            :disabled="delBtlStatus"
+            :disabled="deleting || !selectedIds.length"
             >{{ getButtonTitle(ButtonAuth.SYS_USER_BATCH_DEL) }}</el-button
           >
         </template>
@@ -214,7 +177,7 @@ useUniversalData<UsersInitialData>(
     :style="{ width: '100%' }"
     border
     stripe
-    @selection-change="handleSelectionChange"
+    @selection-change="selectRows"
     v-loading="loading"
   >
     <el-table-column type="selection" :fixed="fixSelection" />
@@ -280,11 +243,14 @@ useUniversalData<UsersInitialData>(
         </template>
 
         <template v-if="checkButtonAuth(ButtonAuth.SYS_USER_DELETE)">
-          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="handleDelete(scope.row)">
+          <el-popconfirm :title="t('common.deleteConfirm')" @confirm="remove(scope.row.id)">
             <template #reference>
-              <el-button size="small" :type="getButtonType(ButtonAuth.SYS_USER_DELETE)">{{
-                getButtonTitle(ButtonAuth.SYS_USER_DELETE)
-              }}</el-button>
+              <el-button
+                :disabled="deleting"
+                size="small"
+                :type="getButtonType(ButtonAuth.SYS_USER_DELETE)"
+                >{{ getButtonTitle(ButtonAuth.SYS_USER_DELETE) }}</el-button
+              >
             </template>
           </el-popconfirm>
         </template>

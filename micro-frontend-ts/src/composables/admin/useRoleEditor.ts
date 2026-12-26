@@ -2,6 +2,7 @@ import type { FormRules } from 'element-plus'
 import { computed, reactive } from 'vue'
 import { DataPermission, Status } from '@/type/entity'
 import { useI18n } from 'vue-i18n'
+import { useRequiredRules } from './useRequiredRules'
 
 export type RoleForm = {
   id?: number
@@ -18,44 +19,22 @@ export type RoleMenuForm = {
   children: RoleMenuForm[]
 }
 
+const emptyForm = (): RoleForm => ({
+  id: undefined,
+  name: '',
+  code: '',
+  remark: '',
+  status: Status.NORMAL
+})
 export const useRoleEditor = () => {
   const { t } = useI18n()
-  const form = reactive<RoleForm>({
-    id: undefined,
-    name: '',
-    code: '',
-    remark: '',
-    status: Status.NORMAL
-  })
+  const { enter, select } = useRequiredRules()
+  const form = reactive(emptyForm())
   const formRules = computed<FormRules<RoleForm>>(() => ({
-    name: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('admin.name') }),
-        trigger: 'blur'
-      }
-    ],
-    code: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('admin.uniqueCode') }),
-        trigger: 'blur'
-      }
-    ],
-    remark: [
-      {
-        required: true,
-        message: t('validation.enter', { field: t('admin.remark') }),
-        trigger: 'blur'
-      }
-    ],
-    status: [
-      {
-        required: true,
-        message: t('validation.select', { field: t('common.status') }),
-        trigger: 'blur'
-      }
-    ]
+    name: enter('admin.name'),
+    code: enter('admin.uniqueCode'),
+    remark: enter('admin.remark'),
+    status: select('common.status')
   }))
   const dataPermissionOptions = computed(() => [
     { value: DataPermission.BLOG_VIEW_ALL, label: t('admin.blogViewAll') },
@@ -65,8 +44,7 @@ export const useRoleEditor = () => {
   ])
   const dataPermissionLabel = (permission: DataPermission) =>
     dataPermissionOptions.value.find((item) => item.value === permission)?.label ?? permission
-  const clearForm = () =>
-    Object.assign(form, { id: undefined, name: '', code: '', remark: '', status: Status.NORMAL })
+  const clearForm = () => Object.assign(form, emptyForm())
 
   return { form, formRules, dataPermissionOptions, dataPermissionLabel, clearForm }
 }

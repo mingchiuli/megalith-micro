@@ -4,11 +4,10 @@ import type { TableInstance } from 'element-plus'
 import { useHttp } from '@/http/http'
 import type { BlogDelSys, PageAdapter } from '@/type/entity'
 import { ButtonAuth } from '@/type/entity'
-import { render } from '@/utils/markdown'
 import { displayState } from '@/utils/position'
 import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import { useI18n } from 'vue-i18n'
-import { useLatestRequest, useUniversalData } from '@/composables'
+import { useUniversalData } from '@/composables'
 
 const { t } = useI18n()
 const { GET, POST } = useHttp()
@@ -16,18 +15,10 @@ const { GET, POST } = useHttp()
 const list = adminListsStore().lists.deleted
 const tableRef = useTemplateRef<TableInstance>('tableRef')
 const { fix, compact } = displayState(tableRef)
-const loading = ref(true)
-const { runLatest } = useLatestRequest(loading)
-const multipleSelection = ref<BlogDelSys[]>([])
-const delBtlStatus = ref(false)
+const restoring = ref(false)
 const content = ref<BlogDelSys[]>([])
 const totalElements = ref(0)
 const { pageSize, pageNumber } = toRefs(list)
-
-const handleSelectionChange = (val: BlogDelSys[]) => {
-  multipleSelection.value = val
-  delBtlStatus.value = val.length === 0
-}
 
 const fetchDeletedBlogs = async () => {
   const url = buildQueryUrl(API_ENDPOINTS.BLOG_ADMIN.GET_DELETED_BLOGS, {
@@ -42,37 +33,38 @@ const applyDeletedBlogs = (data: PageAdapter<BlogDelSys>) => {
   totalElements.value = data.totalElements
 }
 
-const queryDelBLogs = async () => {
-  await runLatest(fetchDeletedBlogs, applyDeletedBlogs)
-}
+const { loading, refresh } = useUniversalData(
+  'admin:deleted-blogs',
+  fetchDeletedBlogs,
+  applyDeletedBlogs
+)
 
 const handleCurrentChange = async (pageNo: number) => {
   pageNumber.value = pageNo
-  await queryDelBLogs()
+  await refresh()
 }
 
 const handleSizeChange = async (val: number) => {
   pageSize.value = val
   pageNumber.value = 1
-  await queryDelBLogs()
+  await refresh()
 }
 
 const handleResume = async (row: BlogDelSys) => {
-  loading.value = true
+  if (restoring.value) return
+  restoring.value = true
   try {
     await POST<null>(API_ENDPOINTS.BLOG_ADMIN.RECOVER_BLOG(row.recoveryId), {})
+    ElNotification({
+      title: t('common.operationSuccess'),
+      message: t('common.restoreSuccess'),
+      type: 'success'
+    })
+    await refresh()
   } finally {
-    loading.value = false
+    restoring.value = false
   }
-  ElNotification({
-    title: t('common.operationSuccess'),
-    message: t('common.restoreSuccess'),
-    type: 'success'
-  })
-  await queryDelBLogs()
 }
-
-useUniversalData('admin:deleted-blogs', fetchDeletedBlogs, applyDeletedBlogs, { loading })
 </script>
 
 <template>
@@ -82,48 +74,18 @@ useUniversalData('admin:deleted-blogs', fetchDeletedBlogs, applyDeletedBlogs, { 
     :style="{ width: '100%' }"
     border
     stripe
-    @selection-change="handleSelectionChange"
-    v-loading="loading"
+    v-loading="loading || restoring"
   >
     <el-table-column :label="t('common.title')" align="center" prop="title" min-width="180" />
     <el-table-column :label="t('common.description')" align="center" min-width="200">
       <template #default="scope">
-        <el-popover effect="light" trigger="hover" placement="top" width="auto">
-          <template #default>
-            <span> {{ scope.row.description }}</span>
-          </template>
-          <template #reference>
-            <span>{{
-              scope.row.description.length > 20
-                ? scope.row.description.substring(0, 20) + '...'
-                : scope.row.description
-            }}</span>
-          </template>
-        </el-popover>
+        <BlogTextPreview :text="scope.row.description" :max-length="20" />
       </template>
     </el-table-column>
 
     <el-table-column :label="t('common.content')" align="center" min-width="200">
       <template #default="scope">
-        <el-popover
-          effect="light"
-          trigger="hover"
-          placement="bottom"
-          width="min(500px, calc(100vw - 32px))"
-          :show-after="1000"
-          popper-style="max-height: min(300px, 60dvh); overflow: auto;"
-        >
-          <template #default>
-            <span v-html="render(scope.row.content)"></span>
-          </template>
-          <template #reference>
-            <span>{{
-              scope.row.content.length > 30
-                ? scope.row.content.substring(0, 30) + '...'
-                : scope.row.content
-            }}</span>
-          </template>
-        </el-popover>
+        <BlogTextPreview :text="scope.row.content" :max-length="30" markdown />
       </template>
     </el-table-column>
 

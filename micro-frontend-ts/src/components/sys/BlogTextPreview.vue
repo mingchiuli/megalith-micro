@@ -14,10 +14,13 @@ const props = withDefaults(
 
 const { GET } = useHttp()
 const preview = computed(() => {
-  const chars = Array.from(props.text)
-  return chars.length > props.maxLength
-    ? `${chars.slice(0, props.maxLength).join('')}...`
-    : props.text
+  let count = 0
+  let length = 0
+  for (const char of props.text) {
+    if (count++ === props.maxLength) return `${props.text.slice(0, length)}...`
+    length += char.length
+  }
+  return props.text
 })
 // The row key includes the article, projection revision and draft/publication selection.
 const body = shallowRef<string>()

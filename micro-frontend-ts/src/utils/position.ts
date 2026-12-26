@@ -2,22 +2,18 @@ import type { TableInstance } from 'element-plus'
 import type { ShallowRef } from 'vue'
 
 export const displayState = (tableRef: Readonly<ShallowRef<TableInstance | null>>) => {
-  const fix = ref<'right' | false>(false)
-  const moreItems = ref(false)
+  const wide = ref(false)
   const compact = ref(false)
-  const fixSelection = ref<'left' | false>(false)
+  const fix = computed<'right' | false>(() => (wide.value ? 'right' : false))
+  const fixSelection = computed<'left' | false>(() => (wide.value ? 'left' : false))
 
   const resize = () => {
     const width = document.body.clientWidth
-    const nextFix = width > 900 ? 'right' : false
-    const nextFixSelection = width > 900 ? 'left' : false
-    const fixedColumnsChanged = fix.value !== nextFix || fixSelection.value !== nextFixSelection
-
-    fix.value = nextFix
-    moreItems.value = width > 2000
     compact.value = width <= 680
-    fixSelection.value = nextFixSelection
-    if (fixedColumnsChanged) void nextTick(() => tableRef.value?.doLayout())
+    const nextWide = width > 900
+    if (wide.value === nextWide) return
+    wide.value = nextWide
+    void nextTick(() => tableRef.value?.doLayout())
   }
 
   onMounted(() => {
@@ -26,5 +22,5 @@ export const displayState = (tableRef: Readonly<ShallowRef<TableInstance | null>
   })
   onUnmounted(() => window.removeEventListener('resize', resize))
 
-  return { fix, moreItems, fixSelection, compact }
+  return { fix, fixSelection, compact }
 }

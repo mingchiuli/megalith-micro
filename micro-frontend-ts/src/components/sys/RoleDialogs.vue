@@ -3,20 +3,8 @@ import type { ElTree, FormInstance, FormRules } from 'element-plus'
 import { ButtonAuth, DataPermission, Status } from '@/type/entity'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 import { useI18n } from 'vue-i18n'
+import type { RoleForm, RoleMenuForm } from '@/composables/admin/useRoleEditor'
 
-type RoleForm = {
-  id?: number
-  name: string
-  code: string
-  remark: string
-  status: Status
-}
-type MenuForm = {
-  menuId: number
-  title: string
-  check: boolean
-  children: MenuForm[]
-}
 type PermissionOption = { value: DataPermission; label: string }
 
 const props = defineProps<{
@@ -25,9 +13,8 @@ const props = defineProps<{
   permissionVisible: boolean
   form: RoleForm
   rules: FormRules<RoleForm>
-  menus: MenuForm[]
+  menus: RoleMenuForm[]
   permissionOptions: PermissionOption[]
-  checkedMenuKeys: (menus: MenuForm[]) => number[]
 }>()
 const emit = defineEmits<{
   'update:editorVisible': [visible: boolean]
@@ -46,6 +33,12 @@ const formRef = ref<FormInstance>()
 const menuTreeRef = useTemplateRef<InstanceType<typeof ElTree>>('menuTreeRef')
 const formModel = reactive(props.form)
 const treeProps = { children: 'children', label: 'title' }
+// Element Plus derives parent state from the checked leaves.
+const checkedLeaves = (menus: RoleMenuForm[]): number[] =>
+  menus.flatMap((item) =>
+    item.children.length ? checkedLeaves(item.children) : item.check ? [item.menuId] : []
+  )
+const checkedMenuKeys = computed(() => checkedLeaves(props.menus))
 </script>
 
 <template>
@@ -99,7 +92,7 @@ const treeProps = { children: 'children', label: 'title' }
         ref="menuTreeRef"
         :data="menus"
         :props="treeProps"
-        :default-checked-keys="checkedMenuKeys(menus)"
+        :default-checked-keys="checkedMenuKeys"
         show-checkbox
         default-expand-all
         node-key="menuId"

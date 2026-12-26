@@ -1,23 +1,9 @@
 <script lang="ts" setup>
 import type { FormInstance, FormRules, TreeNodeData } from 'element-plus'
-import type { MenuSys } from '@/type/entity'
-import { ButtonAuth, RoutesEnum, RoutesStatus, Status } from '@/type/entity'
+import type { MenuSys, MenuForm, MenuAuthority } from '@/type/entity'
+import { ButtonAuth, RoutesEnum, RoutesStatus } from '@/type/entity'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 import { useI18n } from 'vue-i18n'
-
-type MenuForm = {
-  id?: number
-  parentId: number
-  title: string
-  name: string
-  url: string
-  component: string
-  type: RoutesEnum
-  icon: string
-  orderNum: number
-  status: RoutesStatus
-}
-type AuthorityForm = { authorityId: number; code: string; check: boolean }
 
 const props = defineProps<{
   editorVisible: boolean
@@ -25,7 +11,7 @@ const props = defineProps<{
   form: MenuForm
   rules: FormRules<MenuForm>
   menus: MenuSys[]
-  authorities: AuthorityForm[]
+  authorities: MenuAuthority[]
   treeProps: {
     label: string
     value: string
@@ -43,7 +29,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const formRef = ref<FormInstance>()
 const formModel = reactive(props.form)
-const authorities = computed(() => props.authorities)
 </script>
 
 <template>
@@ -87,8 +72,8 @@ const authorities = computed(() => props.authorities)
       </el-form-item>
       <el-form-item :label="t('common.status')" prop="status">
         <el-radio-group v-model="formModel.status">
-          <el-radio :value="Status.NORMAL">{{ t('common.active') }}</el-radio>
-          <el-radio :value="Status.BLOCK">{{ t('common.disabled') }}</el-radio>
+          <el-radio :value="RoutesStatus.NORMAL">{{ t('common.active') }}</el-radio>
+          <el-radio :value="RoutesStatus.BLOCK">{{ t('common.disabled') }}</el-radio>
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('admin.order')" prop="orderNum">
