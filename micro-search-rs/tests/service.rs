@@ -289,7 +289,7 @@ async fn contracts_events_cursors_and_rebuild() -> Result<()> {
     let ch = rabbit.create_channel().await?;
     ch.confirm_select(Default::default()).await?;
     verify_public_search_and_cursor(&f, &ch, &faults).await?;
-    verify_admin_and_versions(&f, &ch).await?;
+    verify_admin_and_versions(&f, &ch, &faults).await?;
     verify_retry_delivery(&ch).await?;
     assert_eq!(
         f.http
@@ -437,6 +437,7 @@ async fn verify_warmup(f: &Fixture, cursor: &str, faults: &EngineFaults) -> Resu
 
 #[derive(Clone, Default)]
 struct EngineFaults {
+    history_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     fail_fetch: std::sync::Arc<std::sync::atomic::AtomicBool>,
     count_fetches: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     failed: std::sync::Arc<tokio::sync::Notify>,
@@ -453,9 +454,15 @@ async fn engine_proxy(
         response::IntoResponse,
     };
     let engine = f.meili.clone();
+    let history = f.versions.clone();
     let key = f.key.clone();
     let client = f.http.clone();
     let proxy = Router::new().fallback(move |method: Method, uri: Uri, body: Bytes| {
+        if uri.to_string().contains(&history) {
+            faults
+                .history_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let (client, engine, key, faults) =
             (client.clone(), engine.clone(), key.clone(), faults.clone());
         async move {
@@ -725,6 +732,34 @@ async fn verify_public_search_and_cursor(
         before + 1,
         "neither export nor a hit should fetch counts"
     );
+    let prefix = format!("megalith:search:{}", f.public);
+    let epoch_key = format!("{prefix}:public-epoch");
+    let epoch: String = redis.get(&epoch_key).await?;
+    let original = format!("{prefix}:counts:{epoch}");
+    assert!(redis.pexpire::<_, bool>(&original, 60_000).await?);
+    for (id, count, expected) in [(2, 8, 150), (1, 160, 160)] {
+        f.post(
+            "/inner/blog/views/batch",
+            json!([{"blogId":id,"readCount":count}]),
+        )
+        .await?;
+        let after_sync = fetches();
+        let refreshed = f.post("/inner/blog/admin/search", query.clone()).await?;
+        assert_eq!(refreshed["content"][0]["readCount"], expected);
+        assert_eq!(
+            fetches(),
+            after_sync,
+            "count sync should not cool the admin page"
+        );
+    }
+    let current: String = redis.get(&epoch_key).await?;
+    assert_ne!(current, epoch);
+    assert!(!redis.exists::<_, bool>(&original).await?);
+    let ttl: i64 = redis.pttl(format!("{prefix}:counts:{current}")).await?;
+    assert!(
+        (1..=60_000).contains(&ttl),
+        "count updates must not extend expiry"
+    );
     publish(
         ch,
         false,
@@ -772,7 +807,11 @@ async fn verify_public_search_and_cursor(
     Ok(())
 }
 
-async fn verify_admin_and_versions(f: &Fixture, ch: &lapin::Channel) -> Result<()> {
+async fn verify_admin_and_versions(
+    f: &Fixture,
+    ch: &lapin::Channel,
+    faults: &EngineFaults,
+) -> Result<()> {
     publish(ch, true, admin_row(1)).await?;
     f.await_doc(&f.admin, 1, "adminRevision", 8.into()).await?;
     let query = json!({"userId":42,"allData":false,"page":1,"pageSize":5,"draftOnly":true,"keywords":"草稿"});
@@ -907,9 +946,24 @@ async fn verify_admin_and_versions(f: &Fixture, ch: &lapin::Channel) -> Result<(
     recovered["blog"]["historyGeneration"] = 50.into();
     recovered["blog"]["publishedRevisionId"] = 50.into();
     recovered["publishedRevision"]["id"] = 50.into();
-    publish(ch, true, recovered).await?;
+    publish(ch, true, recovered.clone()).await?;
     f.await_doc(&f.admin, 1, "historyGeneration", 50.into())
         .await?;
+    wait_article_unlock(f, 1).await?;
+    let history_calls = || {
+        faults
+            .history_calls
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = history_calls();
+    recovered["operation"] = "DRAFT_UPSERT".into();
+    recovered["blog"]["adminRevision"] = 9.into();
+    recovered["draft"]["title"] = "changed draft".into();
+    publish(ch, true, recovered).await?;
+    let updated = f.await_doc(&f.admin, 1, "adminRevision", 9.into()).await?;
+    assert_eq!(updated["draftTitle"], "changed draft");
+    assert_eq!(updated["publishedContent"], "a".repeat(25000));
+    assert_eq!(history_calls(), before);
 
     let mut delete = admin_row(1);
     delete["operation"] = "DELETE".into();

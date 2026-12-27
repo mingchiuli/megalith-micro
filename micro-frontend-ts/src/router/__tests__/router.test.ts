@@ -45,6 +45,19 @@ describe('authentication routing', () => {
     setActivePinia(pinia)
   })
 
+  it('uses the hydrated menu once and refreshes on the next private navigation', async () => {
+    const GET = vi.fn().mockResolvedValue(backendMenu)
+    loginStateStore().login = true
+    loginStateStore().user = user
+    menuStore().menuTree = backendMenu
+    authMarkStore().auth = true
+    const router = createAppRouter({ server: false, api: apiWithGet(GET), pinia })
+    await router.push('/backend')
+    expect(GET).not.toHaveBeenCalled()
+    await router.push('/backend?view=roles')
+    expect(GET).toHaveBeenCalledExactlyOnceWith(API_ENDPOINTS.AUTH.MENU_NAV)
+  })
+
   it('keeps an invalid cookie session on the login route', async () => {
     const GET = vi.fn().mockRejectedValue(new Error('expired session'))
     const router = createAppRouter({ server: true, api: apiWithGet(GET), pinia })

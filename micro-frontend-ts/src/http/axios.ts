@@ -98,6 +98,7 @@ export const createHttpClients = (options: HttpClientOptions = {}): HttpClients 
     const config = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined
     if (
       error.response?.status === 401 &&
+      error.response.headers['www-authenticate'] === 'Bearer error="invalid_token"' &&
       config &&
       !config._retried &&
       config.url !== API_ENDPOINTS.AUTH.LOGIN &&

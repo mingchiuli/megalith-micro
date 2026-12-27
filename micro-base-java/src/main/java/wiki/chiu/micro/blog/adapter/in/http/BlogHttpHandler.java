@@ -129,13 +129,10 @@ public class BlogHttpHandler {
     public ServerResponse publish(ServerRequest request) throws Exception {
         Long blogId = v.positive(pathVariable(request, "blogId", Long::valueOf), "blogId");
         PublishBlogReq body = request.body(PublishBlogReq.class);
-        v.positive(body.revisionId(), "revisionId");
-        if (body.accessMode() != null) {
-            v.range(body.accessMode(), 0, 1, "accessMode");
-        }
+        var expected = BlogRequestConvertor.validatePublish(body);
         AuthPrincipal authInfo = authPrincipal(request);
         var published = blogService.publish(
-            blogId, body.revisionId(), body.accessMode(), authInfo.userId(), authInfo.dataPermissions());
+            blogId, body.revisionId(), body.accessMode(), expected, authInfo.userId(), authInfo.dataPermissions());
         // Match the authorized GET against the committed command, not the query hint.
         if (includes(request, authInfo, "/sys/blog/" + blogId + "/versions/" + body.revisionId())) {
             return ok(Result.success(BlogViewConvertor.toVo(published)));

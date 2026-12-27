@@ -17,6 +17,10 @@ Public blog lists, blog detail, statistics, registration checks, and initial adm
 
 User and authority lists request `bootstrap=true` to include their independently authorized directory in the same SSR response. Hydration consumes the combined result once. Legacy responses still use the separate directory GET.
 
+Initial browser navigation reuses the SSR menu. Assigning a new article ID within the same
+editor does not refresh it either. Subsequent private navigations refresh in the background.
+The AI model directory loads on opening the model selector, not on mounting the editor shell.
+
 The server renders the editor shell only. After mount, the browser requests the editor snapshot and initial WebSocket ticket together. The ticket stays in the editor instance until first use; it never enters Pinia, SSR HTML or local drafts. A legacy ticket-only response still requires the editor GET. CodeMirror, Yjs, AI model discovery and third-party comments remain client-only.
 
 ## Authentication
@@ -24,6 +28,10 @@ The server renders the editor shell only. After mount, the browser requests the 
 `micro-auth-rs` issues `megalith_access_token` and `megalith_refresh_token` as HttpOnly cookies. For browser HTTP requests, the gateway derives the internal Bearer credential exclusively from the access cookie. The frontend forwards cookies during SSR, captures refreshed `Set-Cookie` headers, and sends them back with the HTML response.
 
 Login and refresh responses contain no token data. Access and refresh tokens are transported only through HttpOnly cookies and are never persisted in `localStorage`.
+
+Only the gateway's `401` challenge `Bearer error="invalid_token"` permits one refresh and replay.
+Business denials and rejected read codes do not trigger a session refresh. An SSR article access
+denial hydrates as `null`, not an exception or credentials. Transient failures can retry on mount.
 
 Cookie-authenticated requests are checked against the configured frontend origin at the gateway. Production cookies default to `Secure` and `SameSite=Strict`; local HTTP development must set `MEGALITH_AUTH_COOKIE_SECURE=false` for `micro-auth-rs`.
 
@@ -73,3 +81,7 @@ recovery copies remain in memory until the editor is closed.
 
 Autosaves update the server working draft even when its title, description, or content is still
 empty. Explicit version saves and publication require all three fields to be nonblank.
+Publish reuses the mounted editor's last successful version only when the article, epoch,
+draft revision and full edit snapshot match. Explicit saves still create versions. Each new
+ticket replaces the previous renewal timer. A healthy tab returning to the foreground with
+more than 15 seconds remaining keeps its connection and original deadline.

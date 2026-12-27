@@ -11,14 +11,19 @@ defineProps<{
   manageMetadata: boolean
 }>()
 
-const emit = defineEmits<{ generate: [] }>()
+const emit = defineEmits<{ generate: []; openModels: [] }>()
 const model = defineModel<string>('model', { required: true })
 const { t } = useI18n()
 </script>
 
 <template>
   <div class="ai-actions">
-    <el-select v-model="model" :placeholder="t('ai.model')" :disabled="loading">
+    <el-select
+      v-model="model"
+      :placeholder="t('ai.model')"
+      :disabled="loading"
+      @visible-change="(visible: boolean) => visible && !models.length && emit('openModels')"
+    >
       <el-option v-for="item in models" :key="item.name" :label="item.name" :value="item.model" />
     </el-select>
     <el-button

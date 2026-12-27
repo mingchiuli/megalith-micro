@@ -32,6 +32,7 @@ import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogOwnership;
 import wiki.chiu.micro.blog.application.model.BlogPublishCommand;
 import wiki.chiu.micro.blog.application.model.BlogWriteState;
+import wiki.chiu.micro.blog.application.model.DraftExpectation;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringWriter;
 import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
@@ -311,7 +312,7 @@ class BlogServiceImplTest {
                 reader,
                 writer);
 
-        service.publish(7L, 11L, null, 42L, List.of());
+        service.publish(7L, 11L, null, null, 42L, List.of());
 
         ArgumentCaptor<BlogPublishCommand> command =
             ArgumentCaptor.forClass(BlogPublishCommand.class);
@@ -330,7 +331,7 @@ class BlogServiceImplTest {
             mock(BlogWrapper.class), mock(BlogSearchGateway.class), new BlogAccessPolicy(), reader, writer);
 
         var error = Assertions.assertThrows(IllegalArgumentException.class,
-            () -> service.publish(7L, version.id(), null, 42L, List.of()));
+            () -> service.publish(7L, version.id(), null, null, 42L, List.of()));
 
         assertEquals(field + " must not be blank", error.getMessage());
         Mockito.verifyNoInteractions(writer);
@@ -346,6 +347,29 @@ class BlogServiceImplTest {
                     field.equals("content") ? value : "content",
                     "", BlogRenderMode.NORMAL, null, 42L,
                     LocalDateTime.of(2026, 11, 1, 10, 0), List.of()))));
+    }
+
+    @Test
+    void editorPublishChecksTheSavedDraftBeforeWriting() {
+        var reader = mock(BlogAuthoringReader.class);
+        var writer = mock(BlogAuthoringWriter.class);
+        var service = new BlogServiceImpl(mock(BlogQueryStore.class), mock(BlogRuntimeStore.class),
+            mock(BlogWrapper.class), mock(BlogSearchGateway.class), new BlogAccessPolicy(), reader, writer);
+        var identity = identity(7L, 4L);
+        var now = LocalDateTime.now();
+        var draft = new BlogWorkingDraft(1L, 7L, 3L, 1L, "title", "desc", "text", "",
+            BlogRenderMode.NORMAL, 42L, now, List.of());
+        var version = new BlogVersion(9L, 7L, 2L, BlogRevisionOrigin.DRAFT, 1L,
+            "title", "desc", "text", "", BlogRenderMode.NORMAL, null, 42L, now, List.of());
+        when(reader.findWriteState(7L, 9L)).thenReturn(Optional.of(new BlogWriteState(identity, draft, version, 2)));
+        var expected = new DraftExpectation(3, identity.collaborationEpoch());
+        for (var stale : List.of(new DraftExpectation(2, identity.collaborationEpoch()),
+                new DraftExpectation(3, "other"))) {
+            Assertions.assertThrows(BaseException.class, () -> service.publish(7L, 9L, 0, stale, 42L, List.of()));
+        }
+        Mockito.verifyNoInteractions(writer);
+        service.publish(7L, 9L, 0, expected, 42L, List.of());
+        verify(writer).publish(argThat(c -> c.revision().id().equals(9L) && c.archivedDraft() == null));
     }
 
     @Test

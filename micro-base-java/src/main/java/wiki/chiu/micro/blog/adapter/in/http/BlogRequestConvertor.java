@@ -13,6 +13,7 @@ import org.springframework.web.servlet.function.ServerRequest;
 import wiki.chiu.micro.blog.application.model.BlogDownloadQuery;
 import wiki.chiu.micro.blog.application.model.BlogDraft;
 import wiki.chiu.micro.blog.application.model.BlogQuery;
+import wiki.chiu.micro.blog.application.model.DraftExpectation;
 import wiki.chiu.micro.blog.application.model.SensitiveContentDraft;
 import wiki.chiu.micro.common.enums.SensitiveTypeEnum;
 import wiki.chiu.micro.common.web.ValidatedRequest;
@@ -49,6 +50,19 @@ public final class BlogRequestConvertor {
             nullableParam(request, "createEnd", LocalDateTime::parse));
         v.dateRange(filters.createStart(), filters.createEnd(), "createStart", "createEnd");
         return filters;
+    }
+
+    public static DraftExpectation validatePublish(PublishBlogReq body) {
+        v.positive(body.revisionId(), "revisionId");
+        if (body.accessMode() != null) {
+            v.range(body.accessMode(), 0, 1, "accessMode");
+        }
+        if (body.draftRevision() == null && body.collaborationEpoch() == null) {
+            return null;
+        }
+        v.positive(body.draftRevision(), "draftRevision");
+        UUID.fromString(v.notBlank(body.collaborationEpoch(), "collaborationEpoch"));
+        return new DraftExpectation(body.draftRevision(), body.collaborationEpoch());
     }
 
     public static BlogEntityReq toBlogEntityReq(ServerRequest request) throws Exception {

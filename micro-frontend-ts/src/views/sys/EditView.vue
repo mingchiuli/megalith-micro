@@ -34,7 +34,7 @@ import { loginStateStore } from '@/stores'
 import { logger } from '@/utils/logger'
 import { getSensitiveTagType, getSensitiveText } from '@/utils/sensitive'
 import { draftPayload, useDraftAutosave } from '@/composables/useDraftAutosave'
-import { saveBlogVersion } from '@/utils/blogVersion'
+import { createVersionSaver } from '@/utils/blogVersion'
 
 const { t } = useI18n()
 const { POST } = useHttp()
@@ -154,17 +154,18 @@ const onCollaborationReady = () => {
   reconnecting.value = false
 }
 
-const saveDraft = async () => {
+const saveOrReuseVersion = createVersionSaver(POST)
+const saveDraft = async (publishing = false) => {
   const epoch = form.collaborationEpoch
   await autosave.beforeManualSave()
   if (!canCommit.value || !form.id || !epoch || epoch !== form.collaborationEpoch || editorDisposed)
     return
   const sent = autosave.snapshot.value
-  const saved = await saveBlogVersion(POST, form.id, draftPayload(form))
+  const saved = await saveOrReuseVersion(form.id, epoch, draftPayload(form), sent, publishing)
   if (editorDisposed || epoch !== form.collaborationEpoch) return
   form.draftRevision = saved.draftRevision
   autosave.acknowledge(sent)
-  return saved.version
+  return saved
 }
 
 const clearLocalDraftAfterSave = async (published: boolean) => {
@@ -212,7 +213,7 @@ const publish = async (ref: FormInstance) => {
     if (!valid || submitLoading.value || !canCommit.value) return
     try {
       submitLoading.value = true
-      const version = await saveDraft()
+      const version = await saveDraft(true)
       if (!version || !canCommit.value) return
       if (autosave.dirty.value) {
         ElMessage.warning(t('admin.changedDuringSave'))
@@ -220,7 +221,9 @@ const publish = async (ref: FormInstance) => {
       }
       const epoch = form.collaborationEpoch
       await POST<null>(API_ENDPOINTS.BLOG_ADMIN.PUBLISH(form.id!), {
-        revisionId: version.id,
+        revisionId: version.revisionId,
+        draftRevision: version.draftRevision,
+        collaborationEpoch: version.epoch,
         accessMode: form.status === Status.BLOCK ? 1 : 0
       })
       if (editorDisposed || epoch !== form.collaborationEpoch) return
@@ -420,7 +423,6 @@ watch(sessionExpired, (expired) => {
 })
 
 onMounted(() => {
-  void loadAiModels()
   window.addEventListener('keydown', saveShortcut)
   window.addEventListener('pagehide', flushMetadata)
 })
@@ -483,6 +485,7 @@ onBeforeUnmount(() => {
       >
         <template #description-actions>
           <BlogAiActions
+            @open-models="loadAiModels"
             v-model:model="aiModel"
             :models="aiModels"
             :loading="aiLoading"

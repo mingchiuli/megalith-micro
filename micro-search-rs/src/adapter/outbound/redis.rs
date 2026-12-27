@@ -1,4 +1,4 @@
-use crate::application::ports::SearchState;
+use crate::application::{feed::cards_key, ports::SearchState, search::counts_key};
 use anyhow::{Context, Result, ensure};
 use redis::{
     AsyncCommands, Script,
@@ -144,20 +144,34 @@ impl SearchState for Store {
         )))
     }
 
-    async fn retain_ranking(&self, previous: &str, current: &str) -> Result<()> {
-        // COPY preserves the absolute expiry. Copy only the two pointers, never their lists.
-        redis::pipe()
-            .atomic()
-            .cmd("COPY")
-            .arg(previous)
-            .arg(current)
-            .ignore()
-            .cmd("COPY")
-            .arg(format!("{previous}:next"))
-            .arg(format!("{current}:next"))
-            .ignore()
-            .query_async::<()>(&mut self.0.clone())
+    async fn publish_counts(
+        &self,
+        index: &str,
+        previous: Option<Uuid>,
+        changes: &[(i64, i64)],
+        ttl: Duration,
+    ) -> Result<()> {
+        let current = Uuid::new_v4();
+        let script = Script::new(include_str!("redis/scripts/publish_counts.lua"));
+        let mut command = script.key(Self::epoch_key(index));
+        command.key(counts_key(index, current));
+        if let Some(previous) = previous {
+            let old = cards_key(index, previous);
+            let new = cards_key(index, current);
+            command
+                .key(counts_key(index, previous))
+                .key(&old)
+                .key(&new)
+                .key(format!("{old}:next"))
+                .key(format!("{new}:next"));
+        }
+        let published: i32 = command
+            .arg(current.to_string())
+            .arg(ttl.as_millis() as u64)
+            .arg(changes)
+            .invoke_async(&mut self.0.clone())
             .await?;
+        ensure!(published == 1, "public epoch changed during count update");
         Ok(())
     }
 
@@ -199,6 +213,7 @@ impl SearchState for Store {
                 .cmd("PEXPIRE")
                 .arg(key)
                 .arg(ttl.as_millis() as u64)
+                .arg("NX")
                 .ignore()
                 .query_async::<()>(&mut self.0.clone())
                 .await?;

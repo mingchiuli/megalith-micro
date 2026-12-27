@@ -65,11 +65,11 @@ and verify the query budget and ordering against MariaDB.
 | Public keyword submission | 0–1 | Reuse the exact full first page from the suggestion request for five seconds, including a pending request. Other terms and pages query independently. |
 | Navigation / profile | 0 warm or 1 cold / 1 | Auth selects the principal's roles from the shared navigation directory. Profile data stays fresh. |
 | Open existing editor / renew collaboration ticket | 2 / 2 including ticket authorization | One live grant snapshot plus one editor or renewal projection. Renewals omit bodies and spans; a missing room adds one full editor read. |
-| Save, publish, change visibility | 1 per command before writing | Saving a version and publishing it are separate commits. A failed publish must leave the saved version available. |
+| Save, publish, change visibility | 1 per command before writing | Publishing reuses an unchanged version saved by this editor. Otherwise save and publish are separate commits. A failed publish must leave the saved version available. |
 | Version preview or comparison / read token / asset ownership | 1 each | Load only the requested revisions, or just ownership and link. |
 | Version list | 1 plain / 2 with keywords | A single MariaDB statement returns ownership, totals and summaries. Keyword search uses the live identity plus one article- and generation-filtered Meilisearch query. |
 | Public recommendations | 0 on a hit | A miss fetches batches of 256 cards. Missing epochs also require an index task check and possibly a wait. |
-| Admin article list | 1 on count hit | `compact=true` returns short previews. A full count hit skips the public writer lock. On a miss Search rechecks under the lock and batch-fetches missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
+| Admin article list | 1 on count hit | `compact=true` returns short previews. Count-only updates preserve unaffected cached counts. A full hit skips the public writer lock. On a miss Search rechecks under the lock and batch-fetches missing counts once. Base falls back to one scoped SQL query for unresolved IDs, not for zero. |
 | Admin body hover | 0–1 | Complete short bodies and already opened previews need no query. Otherwise read the selected draft or publication at the listed admin revision. |
 | Restore a version | 1 before writing | Reuse the preview or include the authorized version in the publish response. A legacy response can require a separate GET after success, never another publish. |
 | Article export | 2 per page | Request matching IDs only, then read authorized articles, versions and spans together, preserving search order. |
@@ -313,7 +313,10 @@ with its original expiry (default two minutes), not the list. A content change o
 pointer restarts pagination rather than serving the retired list to an old cursor.
 Never retry an ambiguous swap automatically.
 
-Admin read counts are keyed by public epoch. A complete Redis hit is usable only if the same
+Admin read counts are keyed by public epoch. After a count-only Meilisearch change succeeds,
+Search atomically moves the old Redis hash, updates only changed IDs and publishes the new epoch
+last. Neither a partial fill nor the move extends the original TTL. Content mutations and swaps
+never carry the hash forward. A complete Redis hit is usable only if the same
 epoch is still active after the batch read. Partial hits, retired epochs and missing epochs use
 the locked path; missing epochs require a task drain before any new count cache can be filled.
 
@@ -324,6 +327,11 @@ Redis promotes the staged pointer atomically only after the original deadline. C
 carry both pointers forward without extending their lifetime. Content changes retire both.
 No idle scans or maintenance warmups run. A failed refresh leaves the original expiry intact;
 a cold miss still uses the ordinary locked build. Allow room in Redis for an additional list.
+
+For `DRAFT_UPSERT` and `DRAFT_DELETE`, a published snapshot matching the current article,
+history generation and publication ID need not rewrite version history. A new generation,
+unseen publication or explicit revision still takes the history path. Old messages missing a
+publication payload still read the previous publication fields from the admin document.
 
 The admin index stores 121 Unicode characters per draft/publication preview (the last character
 indicates overflow). Full bodies remain searchable. The browser opts in with `compact=true`;
@@ -624,6 +632,12 @@ authentication, caching, observability, failure behavior, and deployment details
   OpenTelemetry traces, metrics, and logs to the monitoring infrastructure.
 
 ### Collaboration compatibility and search rebuilds
+
+Deploy Base and Gateway before the frontend. Editor publication sends `draftRevision` and
+`collaborationEpoch` together. Base validates both against the live write snapshot and rejects
+stale versions with HTTP 409; a history restore or legacy request omits both. Gateway marks
+pre-forwarding authentication failures with `WWW-Authenticate: Bearer error="invalid_token"`.
+Keep that response header intact through nginx so session renewal works.
 
 Changes to ticket payloads, authorization deadlines, room names, or draft-write contracts require
 a coordinated maintenance window when old and new replicas are incompatible:

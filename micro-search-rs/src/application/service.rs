@@ -107,34 +107,19 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
         self.store
             .locked(format!("megalith:search:{admin}:{id}:lock"), false, async {
                 self.engine.drain(admin).await?;
-                if event.operation == "DELETE"
-                    || event.revision.is_some()
-                    || event.published_revision.is_some()
-                {
-                    self.engine.drain(rev).await?;
-                }
-                // Draft fields are replaced from the event, not merged from the old document.
-                let old = self
-                    .engine
-                    .doc(
-                        admin,
-                        id,
-                        &[
-                            "historyGeneration",
-                            "adminRevision",
-                            "deleted",
-                            "publishedRevisionId",
-                            "renderMode",
-                            "publishedTitle",
-                            "publishedDescription",
-                            "publishedContent",
-                            "publishedLink",
-                        ],
-                    )
-                    .await?;
+                let old = self.engine.doc(admin, id, event.previous_fields()).await?;
                 let generation = domain::history_generation(&event.blog)?;
                 let update =
                     domain::admin_update(&old, generation, number(&event.blog, "adminRevision")?)?;
+                let previous = if generation == domain::history_generation(&old)? {
+                    &old
+                } else {
+                    &Value::Null
+                };
+                let updates_history = event.updates_history(previous);
+                if updates_history {
+                    self.engine.drain(rev).await?;
+                }
                 if event.operation == "DELETE" && update != AdminUpdate::MergeVersions {
                     // Even a delayed delete must clean up its own history after recovery.
                     self.engine.delete_history(rev, id, generation).await?;
@@ -142,7 +127,7 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                 if update == AdminUpdate::Ignore {
                     return Ok(());
                 }
-                if event.operation != "DELETE" {
+                if event.operation != "DELETE" && updates_history {
                     let mut versions = BTreeMap::new();
                     for row in [event.revision.as_ref(), event.published_revision.as_ref()]
                         .into_iter()
@@ -173,11 +158,6 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                 if update == AdminUpdate::MergeVersions {
                     return Ok(());
                 }
-                let previous = if generation == domain::history_generation(&old)? {
-                    &old
-                } else {
-                    &Value::Null
-                };
                 self.engine
                     .write(admin, vec![domain::admin_document(&event, previous)?])
                     .await
@@ -203,24 +183,20 @@ impl<I: SearchIndexes, S: SearchState, Q: SearchQueues> Search<I, S, Q> {
                     let id = number(row, "id")?;
                     let count = *requested.get(&id).context("unexpected document id")?;
                     if count > row["readCount"].as_i64().unwrap_or(0) {
-                        updates.push(json!({"id": id, "readCount": count}));
+                        updates.push((id, count));
                     }
                 }
                 if !updates.is_empty() {
                     let previous = self.store.public_epoch(index).await?;
                     self.store.invalidate_public(index).await?;
-                    self.engine.update_read_counts(index, updates).await?;
-                    let current = self.store.start_public_epoch(index).await?;
-                    // Counts never change visibility. Keep the current ranking until its original
-                    // expiry, but let admin count lookups use the new epoch immediately.
-                    if let Some(previous) = previous {
-                        self.store
-                            .retain_ranking(
-                                &super::feed::cards_key(index, previous),
-                                &super::feed::cards_key(index, current),
-                            )
-                            .await?;
-                    }
+                    let documents = updates
+                        .iter()
+                        .map(|(id, count)| json!({"id":id,"readCount":count}))
+                        .collect();
+                    self.engine.update_read_counts(index, documents).await?;
+                    self.store
+                        .publish_counts(index, previous, &updates, self.cfg.snapshot_ttl)
+                        .await?;
                 }
                 Ok(())
             })

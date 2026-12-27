@@ -137,11 +137,16 @@ const assertFirstPaintStyles = async (base: string, route: string, html: string)
 
 const sessionReads: string[] = []
 const adminReads: string[] = []
+const deniedReads: string[] = []
 const gateway = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
   fetch(request) {
     const url = new URL(request.url)
+    if (url.pathname === '/public/blog/info/restricted' || url.pathname === '/token/refresh') {
+      deniedReads.push(url.pathname)
+      return Response.json({ code: 10, msg: 'restricted fixture' }, { status: 401 })
+    }
     if (url.pathname === '/public/blog/stat') {
       return Response.json({
         msg: 'OK',
@@ -249,6 +254,9 @@ try {
   const blog = await fetch(`${baseUrl}/blog/standalone-smoke`)
   assert.equal(blog.status, 200)
   assert.match(await blog.text(), /<title>Standalone SSR blog<\/title>/)
+  const denied = await fetch(`${baseUrl}/blog/restricted`)
+  assert.match(await denied.text(), /没有权限阅读这篇文章/)
+  assert.deepEqual(deniedReads, ['/public/blog/info/restricted'])
 
   sessionReads.length = 0
   for (const path of ['/', '/blogs', '/blog/standalone-smoke']) {

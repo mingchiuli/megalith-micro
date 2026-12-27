@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { isAxiosError } from 'axios'
 import { useHttp } from '@/http/http'
 import type { BlogExhibit } from '@/type/entity'
 import Catalogue from '@/components/CatalogueItem.vue'
@@ -15,6 +16,7 @@ const { GET } = useHttp()
 const blogId = route.params.id as string
 const historyFeed = blogsStore()
 const loading = ref(true)
+const denied = ref(false)
 const loadingCatalogue = ref(true)
 
 // 主题管理
@@ -51,10 +53,26 @@ const renderCatalogue = async (html: string) => {
 onMounted(() => theme.initTheme())
 
 const fetchBlog = async () => {
-  return GET<BlogExhibit>(API_ENDPOINTS.BLOG_PUBLIC.GET_BLOG_INFO(blogId))
+  try {
+    return await GET<BlogExhibit>(API_ENDPOINTS.BLOG_PUBLIC.GET_BLOG_INFO(blogId))
+  } catch (error) {
+    // Hydrate a definitive denial, never the Axios error (which can contain cookies).
+    if (
+      isAxiosError(error) &&
+      (error.response?.status === 403 ||
+        (error.response?.status === 401 && error.response.data?.code === 10))
+    )
+      return null
+    throw error
+  }
 }
 
-const applyBlog = (data: BlogExhibit) => {
+const applyBlog = (data: BlogExhibit | null) => {
+  if (!data) {
+    denied.value = true
+    loading.value = false
+    return
+  }
   blog.title = data.title
   blog.description = data.description
   blog.avatar = data.avatar
@@ -88,7 +106,11 @@ useHead(() => ({
 </script>
 
 <template>
-  <div class="front">
+  <div v-if="denied" class="front" role="alert">
+    <p>{{ $t('blog.accessDenied') }}</p>
+    <router-link to="/blogs">{{ $t('common.back') }}</router-link>
+  </div>
+  <div v-else class="front">
     <div class="exhibit-title">{{ blog.title }}</div>
     <div class="byline">
       <el-avatar class="exhibit-avatar" :src="blog.avatar" />

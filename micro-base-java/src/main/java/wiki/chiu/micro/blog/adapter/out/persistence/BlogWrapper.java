@@ -12,10 +12,8 @@ import wiki.chiu.micro.blog.adapter.out.persistence.convertor.BlogPersistenceCon
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
@@ -38,8 +36,7 @@ public class BlogWrapper implements BlogWriter {
     private final BlogRepository blogs;
     private final BlogRevisionRepository revisions;
     private final BlogDraftRepository drafts;
-    private final BlogDraftSensitiveContentRepository draftSensitive;
-    private final BlogRevisionSensitiveContentRepository revisionSensitive;
+    private final BlogSpanWriter spans;
     private final OutboxEvents outbox;
     private final BlogMaintenanceMode maintenance;
 
@@ -47,15 +44,13 @@ public class BlogWrapper implements BlogWriter {
         BlogRepository blogs,
         BlogRevisionRepository revisions,
         BlogDraftRepository drafts,
-        BlogDraftSensitiveContentRepository draftSensitive,
-        BlogRevisionSensitiveContentRepository revisionSensitive,
+        BlogSpanWriter spans,
         OutboxEvents outbox,
         BlogMaintenanceMode maintenance) {
         this.blogs = blogs;
         this.revisions = revisions;
         this.drafts = drafts;
-        this.draftSensitive = draftSensitive;
-        this.revisionSensitive = revisionSensitive;
+        this.spans = spans;
         this.outbox = outbox;
         this.maintenance = maintenance;
     }
@@ -100,21 +95,14 @@ public class BlogWrapper implements BlogWriter {
             enqueue(BlogIndexConvertor.snapshot(identity, revision, blog.sensitiveContent()),
                 event, recoveredAdminRevision);
         }
-        revisionSensitive.saveAll(
-            blog.sensitiveContent().stream()
-                .distinct()
-                .map(
-                    span ->
-                        BlogPersistenceConvertor.toRevisionSpanEntity(revision.getId(), span))
-                .toList());
+        spans.insertRevision(revision.getId(), blog.sensitiveContent());
         BlogWorkingDraft restoredDraft = null;
         var extra = blog.recovery() == null ? null : blog.recovery().workingDraft();
         if (blog.draftOnly() || extra != null) {
             var draft = drafts.save(BlogPersistenceConvertor.recoveredDraft(blog, identity.getPublishedRevisionId(), now));
-            var spans = blog.draftOnly() ? blog.sensitiveContent() : extra.sensitiveContent();
-            draftSensitive.saveAll(spans.stream().distinct()
-                .map(span -> BlogPersistenceConvertor.toDraftSpanEntity(blog.id(), span)).toList());
-            restoredDraft = BlogPersistenceConvertor.toDraft(draft, spans);
+            var draftSpans = blog.draftOnly() ? blog.sensitiveContent() : extra.sensitiveContent();
+            spans.replaceDraft(blog.id(), null, draftSpans);
+            restoredDraft = BlogPersistenceConvertor.toDraft(draft, draftSpans);
         }
         enqueueAdminRecovery(blog, revision, BlogPersistenceConvertor.toIdentity(identity), restoredDraft);
     }
@@ -139,9 +127,9 @@ public class BlogWrapper implements BlogWriter {
             }
         }
         var ids = batch.stream().map(target -> target.identity().id()).toList();
-        revisionSensitive.deleteByBlogIds(ids);
+        spans.deleteRevisions(ids);
         revisions.deleteByBlogIds(ids);
-        draftSensitive.deleteByBlogIds(ids);
+        spans.deleteDrafts(ids);
         drafts.deleteByBlogIds(ids);
         var deletedAt = LocalDateTime.now();
         for (var target : batch) {

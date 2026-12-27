@@ -91,21 +91,88 @@ class BlogIndexQueriesIntegrationTest {
     }
 
     @Test
+    void spanWritesAreBoundedSkipUnchangedSetsAndRollBackWithTheDraft() {
+        try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
+            var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+            var jdbc = new JdbcTemplate(context.getBean(DataSource.class));
+            var blogs = context.getBean(BlogRepository.class);
+            var reader = context.getBean(BlogAuthoringReader.class);
+            var outbox = context.getBean(OutboxEventRepository.class);
+            var writer = new JpaBlogAuthoringAdapter(blogs, context.getBean(BlogRevisionRepository.class),
+                context.getBean(BlogDraftRepository.class), context.getBean(BlogSpanWriter.class),
+                new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}), event -> "{}"),
+                new BlogMaintenanceMode(false));
+            var id = blogs.save(blog(0, 0)).getId();
+            var all = java.util.stream.IntStream.range(0, 257)
+                .mapToObj(i -> new BlogSensitiveSpan(i, i + 1, 3)).toList();
+            var hundred = all.subList(0, 100);
+            var reordered = new ArrayList<>(hundred.reversed());
+            reordered.add(hundred.getFirst());
+            record Step(List<BlogSensitiveSpan> spans, boolean version, int writes) {}
+            for (var step : List.of(
+                    new Step(List.of(), false, 3), new Step(hundred, false, 4),
+                    new Step(reordered, false, 3), new Step(hundred, true, 5),
+                    new Step(all.subList(1, 101), false, 5), new Step(hundred, true, 7),
+                    new Step(all, true, 9),
+                    new Step(List.of(), false, 4))) {
+                var state = oneSelect(context, () -> reader.findWriteState(id, null)).orElseThrow();
+                var command = new BlogDraftWriteCommand(state.identity(), state.draft(),
+                    new BlogContentCommand("title", "desc", "x".repeat(300), "", BlogRenderMode.SENSITIVE_FILTER,
+                        step.spans()), null, 42L, LocalDateTime.now());
+                var versionId = tx.execute(status -> {
+                    long before = writes(jdbc);
+                    Long version = null;
+                    if (step.version()) {
+                        version = writer.saveDraftVersion(command, state.latestVersionNo() + 1).version().id();
+                    } else {
+                        writer.saveDraft(command);
+                    }
+                    assertThat(writes(jdbc) - before).as("spans=%s version=%s", step.spans().size(), step.version())
+                        .isEqualTo(step.writes());
+                    return version;
+                });
+                var stored = reader.findWriteState(id, versionId).orElseThrow();
+                var expected = step.spans().stream().distinct().toList();
+                assertThat(stored.draft().sensitiveContent()).containsExactlyInAnyOrderElementsOf(expected);
+                if (step.version()) {
+                    assertThat(stored.revision().sensitiveContent()).containsExactlyInAnyOrderElementsOf(expected);
+                }
+            }
+            var before = reader.findWriteState(id, null).orElseThrow();
+            long events = outbox.count();
+            tx.executeWithoutResult(status -> {
+                writer.saveDraftVersion(new BlogDraftWriteCommand(before.identity(), before.draft(),
+                    new BlogContentCommand("dirty", "desc", "x".repeat(300), "", BlogRenderMode.SENSITIVE_FILTER, all),
+                    null, 42L, LocalDateTime.now()), before.latestVersionNo() + 1);
+                status.setRollbackOnly();
+            });
+            assertThat(reader.findWriteState(id, null)).contains(before);
+            assertThat(outbox.count()).isEqualTo(events);
+        }
+    }
+
+    // Hibernate's statement inspector cannot see JDBC inserts. Count both on the same connection.
+    private static long writes(JdbcTemplate jdbc) {
+        return jdbc.query("SHOW SESSION STATUS WHERE Variable_name IN "
+                + "('Com_insert','Com_update','Com_update_multi','Com_delete','Com_delete_multi')",
+            (row, index) -> row.getLong(2)).stream().mapToLong(Long::longValue).sum();
+    }
+
+    @Test
     void longDraftSurvivesVersionSaveDeletionAndRecoveryWithoutPublication() {
         try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
             var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             var blogs = context.getBean(BlogRepository.class);
             var revisions = context.getBean(BlogRevisionRepository.class);
             var drafts = context.getBean(BlogDraftRepository.class);
-            var draftSpans = context.getBean(BlogDraftSensitiveContentRepository.class);
-            var revisionSpans = context.getBean(BlogRevisionSensitiveContentRepository.class);
+            var spanWriter = context.getBean(BlogSpanWriter.class);
             var outbox = context.getBean(OutboxEventRepository.class);
             var json = JsonMapper.builder().build();
             var events = new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}),
                 new JacksonOutboxEventSerializer(json));
             var mode = new BlogMaintenanceMode(false);
-            var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, revisionSpans, draftSpans, events, mode);
-            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans, revisionSpans, events, mode);
+            var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, spanWriter, events, mode);
+            var writer = new BlogWrapper(blogs, revisions, drafts, spanWriter, events, mode);
             var reader = context.getBean(BlogAuthoringReader.class);
             var queries = queryAdapter(context);
             var id = blogs.save(blog(0, 0)).getId();
@@ -157,8 +224,8 @@ class BlogIndexQueriesIntegrationTest {
             var json = JsonMapper.builder().build();
             var events = new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}),
                 new JacksonOutboxEventSerializer(json));
-            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans,
-                context.getBean(BlogRevisionSensitiveContentRepository.class), events, new BlogMaintenanceMode(false));
+            var writer = new BlogWrapper(blogs, revisions, drafts, context.getBean(BlogSpanWriter.class),
+                events, new BlogMaintenanceMode(false));
             var publishedAt = LocalDateTime.of(2026, 9, 1, 12, 0);
             var offlineAt = publishedAt.plusDays(1);
             var id = tx.execute(t -> {
@@ -436,8 +503,7 @@ class BlogIndexQueriesIntegrationTest {
             var selected = state.revision();
             var events = new OutboxServiceImpl(new OutboxStoreAdapter(context.getBean(OutboxEventRepository.class), ignored -> {}), event -> "{}");
             var writer = new JpaBlogAuthoringAdapter(blogs, revisions, context.getBean(BlogDraftRepository.class),
-                context.getBean(BlogRevisionSensitiveContentRepository.class),
-                context.getBean(BlogDraftSensitiveContentRepository.class), events, new BlogMaintenanceMode(false));
+                context.getBean(BlogSpanWriter.class), events, new BlogMaintenanceMode(false));
             SQL.clear();
             transaction.executeWithoutResult(status -> writer.publish(
                 new BlogPublishCommand(
@@ -538,8 +604,7 @@ class BlogIndexQueriesIntegrationTest {
             var blogs = context.getBean(BlogRepository.class);
             var outbox = context.getBean(OutboxEventRepository.class);
             var writer = new BlogWrapper(blogs, context.getBean(BlogRevisionRepository.class),
-                context.getBean(BlogDraftRepository.class), context.getBean(BlogDraftSensitiveContentRepository.class),
-                context.getBean(BlogRevisionSensitiveContentRepository.class),
+                context.getBean(BlogDraftRepository.class), context.getBean(BlogSpanWriter.class),
                 new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}), event -> "{}"),
                 new BlogMaintenanceMode(false));
             List<Long> ids = new ArrayList<>();
@@ -582,7 +647,8 @@ class BlogIndexQueriesIntegrationTest {
                 return result;
             });
             var reader = context.getBean(BlogAuthoringReader.class);
-            var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, revisionSpans, draftSpans, events, new BlogMaintenanceMode(false));
+            var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, context.getBean(BlogSpanWriter.class),
+                events, new BlogMaintenanceMode(false));
             var state = reader.findWriteState(ids.getFirst(), null).orElseThrow();
             var identity = state.identity();
             var draft = state.draft();
@@ -598,7 +664,7 @@ class BlogIndexQueriesIntegrationTest {
             var targets = queryAdapter(context).findDeletionTargetsByIds(ids);
             transaction.executeWithoutResult(status -> blogs.bumpAdminRevision(ids.getLast(), 0L, reader.findIdentity(ids.getLast()).orElseThrow().collaborationEpoch()));
             long eventCount = outbox.count();
-            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans, revisionSpans, events,
+            var writer = new BlogWrapper(blogs, revisions, drafts, context.getBean(BlogSpanWriter.class), events,
                 new BlogMaintenanceMode(false));
             var event = new BlogEventContext(BlogOperateEnum.REMOVE, 42L);
             SQL.clear();
@@ -632,7 +698,7 @@ class BlogIndexQueriesIntegrationTest {
             var revisions = context.getBean(BlogRevisionRepository.class);
             var drafts = context.getBean(BlogDraftRepository.class);
             var draftSpans = context.getBean(BlogDraftSensitiveContentRepository.class);
-            var revisionSpans = context.getBean(BlogRevisionSensitiveContentRepository.class);
+            var spanWriter = context.getBean(BlogSpanWriter.class);
             var outbox = context.getBean(OutboxEventRepository.class);
             var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             var events = new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}), event -> "{}");
@@ -659,8 +725,8 @@ class BlogIndexQueriesIntegrationTest {
                 return result;
             });
             var authoring = new JpaBlogAuthoringAdapter(blogs, revisions, pausingDrafts,
-                revisionSpans, draftSpans, events, new BlogMaintenanceMode(false));
-            var writer = new BlogWrapper(blogs, revisions, drafts, draftSpans, revisionSpans,
+                spanWriter, events, new BlogMaintenanceMode(false));
+            var writer = new BlogWrapper(blogs, revisions, drafts, spanWriter,
                 events, new BlogMaintenanceMode(false));
             var jdbc = new JdbcTemplate(context.getBean(DataSource.class));
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -706,11 +772,10 @@ class BlogIndexQueriesIntegrationTest {
         try (var context = new AnnotationConfigApplicationContext(PersistenceConfiguration.class)) {
             var blogs = context.getBean(BlogRepository.class);
             var revisions = context.getBean(BlogRevisionRepository.class);
-            var spans = context.getBean(BlogRevisionSensitiveContentRepository.class);
             var outbox = context.getBean(OutboxEventRepository.class);
             var transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
             var writer = new BlogWrapper(blogs, revisions, context.getBean(BlogDraftRepository.class),
-                context.getBean(BlogDraftSensitiveContentRepository.class), spans,
+                context.getBean(BlogSpanWriter.class),
                 new OutboxServiceImpl(new OutboxStoreAdapter(outbox, ignored -> {}), event -> "{}"),
                 new BlogMaintenanceMode(false));
             var date = LocalDateTime.of(2026, 8, 1, 12, 0);
@@ -742,7 +807,7 @@ class BlogIndexQueriesIntegrationTest {
                 .isInstanceOf(wiki.chiu.micro.common.exception.BaseException.class)
                 .hasMessage("blog already restored: 700");
             assertThat(revisions.count()).isEqualTo(1);
-            assertThat(spans.count()).isEqualTo(1);
+            assertThat(context.getBean(BlogRevisionSensitiveContentRepository.class).count()).isEqualTo(1);
             assertThat(outbox.count()).isEqualTo(2);
         }
     }
@@ -826,7 +891,7 @@ class BlogIndexQueriesIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
-    @Import({JpaBlogAuthoringReader.class, BlogSnapshotQuery.class})
+    @Import({JpaBlogAuthoringReader.class, BlogSnapshotQuery.class, BlogSpanWriter.class})
     @EnableJpaRepositories(basePackageClasses = {BlogRepository.class, OutboxEventRepository.class})
     static class PersistenceConfiguration {
 

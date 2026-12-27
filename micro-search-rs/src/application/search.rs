@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-fn counts_key(index: &str, epoch: uuid::Uuid) -> String {
+pub(crate) fn counts_key(index: &str, epoch: uuid::Uuid) -> String {
     format!("megalith:search:{index}:counts:{epoch}")
 }
 

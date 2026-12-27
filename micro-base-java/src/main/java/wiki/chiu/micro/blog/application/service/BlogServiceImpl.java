@@ -29,6 +29,7 @@ import wiki.chiu.micro.blog.application.model.BlogWriteState;
 import wiki.chiu.micro.blog.application.model.DeletedBlogEntry;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
 import wiki.chiu.micro.blog.application.model.DeletedBlogPage;
+import wiki.chiu.micro.blog.application.model.DraftExpectation;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.application.port.in.BlogService;
 import wiki.chiu.micro.blog.application.port.out.BlogAuthoringReader;
@@ -144,9 +145,15 @@ public class BlogServiceImpl implements BlogService {
         Long blogId,
         Long revisionId,
         Integer accessMode,
+        DraftExpectation expected,
         Long userId,
         List<DataPermissionEnum> dataPermissions) {
         BlogWriteState prepared = prepareWrite(blogId, revisionId, userId, dataPermissions);
+        BlogWorkingDraft draft = prepared.draft();
+        if (expected != null) {
+            requireEpoch(prepared.identity(), expected.collaborationEpoch());
+            requireDraftRevision(blogId, expected.draftRevision(), draft);
+        }
         BlogVersion selected = prepared.revision();
         if (selected == null || !selected.id().equals(revisionId)) {
             throw new MissException(NO_FOUND.getMsg());
@@ -155,14 +162,15 @@ public class BlogServiceImpl implements BlogService {
         requireNotBlank(selected.title(), "title");
         requireNotBlank(selected.description(), "description");
         requireNotBlank(selected.content(), "content");
-        if (selected.firstPublishedAt() == null
-            && selected.origin() == BlogRevisionOrigin.DRAFT
-            && selected.versionNo() != prepared.latestVersionNo()) {
+        boolean unpublishedDraft = selected.firstPublishedAt() == null && selected.origin() == BlogRevisionOrigin.DRAFT;
+        if ((expected != null || unpublishedDraft) && selected.versionNo() != prepared.latestVersionNo()) {
             throw conflict(blogId);
         }
-        BlogWorkingDraft draft = prepared.draft();
         BlogWorkingDraft archived =
             draft != null && !same(draft, selected) ? draft : null;
+        if (expected != null && archived != null) {
+            throw conflict(blogId);
+        }
         return authoringWriter.publish(
             new BlogPublishCommand(
                 prepared.identity(),

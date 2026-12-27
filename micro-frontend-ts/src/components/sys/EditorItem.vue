@@ -140,6 +140,7 @@ let recoveryPromise: Promise<void> | undefined
 let recoveryRequested = false
 let recoveryForceTicketRequested = false
 let recoveryRestartRequested = false
+const TICKET_RENEWAL_LEAD_MS = 15_000
 let ticketRefreshTask: number | undefined
 let ticketRenewalFailures = 0
 let initialSyncTimeoutTask: number | undefined
@@ -185,7 +186,7 @@ const acquireCollaborationTicket = (
   if (!ticketRefreshPromise) {
     ticketRefreshPromise = issueCollaborationTicket()
       .then((ticket) => {
-        if (disposed) return ticket
+        if (disposed || authorizationPaused.value || sessionExpired.value) return ticket
         if (ticket.collaborationEpoch !== collaborationEpoch) {
           pauseAuthorization()
           emit('epochChanged')
@@ -194,6 +195,9 @@ const acquireCollaborationTicket = (
         if (ticket.expiresAt <= Date.now()) throw new Error('Collaboration authorization expired')
         activeTicket = ticket
         collaborationTicketIssuedAt = Date.now()
+        ticketRenewalFailures = 0
+        stopTicketRefresh()
+        if (collaborationSession) startTicketRefresh()
         if (leaseExpiryTask !== undefined) window.clearTimeout(leaseExpiryTask)
         leaseExpiryTask = window.setTimeout(pauseAuthorization, ticket.expiresAt - Date.now())
         return ticket
@@ -224,10 +228,8 @@ const startTicketRefresh = () => {
     if (disposed || sessionExpired.value || authorizationPaused.value) return
     void acquireCollaborationTicket(0)
       .then((ticket) => {
-        ticketRenewalFailures = 0
         if (ticket && !disposed && !authorizationPaused.value)
           collaborationSession?.restart(ticket.ticket)
-        startTicketRefresh()
       })
       .catch((error) => {
         logger.warn('Failed to renew collaboration authorization:', error)
@@ -239,7 +241,7 @@ const startTicketRefresh = () => {
   }
   ticketRefreshTask = window.setTimeout(
     renew,
-    Math.max(1000, activeTicket.expiresAt - Date.now() - 15_000)
+    Math.max(1000, activeTicket.expiresAt - Date.now() - TICKET_RENEWAL_LEAD_MS)
   )
 }
 
@@ -553,7 +555,14 @@ const handleVisibilityChange = () => {
     authorizationPaused.value
   )
     return
-  void recoverCollaboration(true, true).finally(armInitialSyncTimeout)
+  if (activeTicket && activeTicket.expiresAt <= Date.now()) {
+    pauseAuthorization()
+    return
+  }
+  if (ticketRefreshPromise || recoveryPromise || initializationPromise) return
+  const nearExpiry = !activeTicket || activeTicket.expiresAt - Date.now() <= TICKET_RENEWAL_LEAD_MS
+  if (collaborationPhase.value === 'ready' && !nearExpiry) return
+  void recoverCollaboration(nearExpiry, true).finally(armInitialSyncTimeout)
 }
 
 const onUploadImg = async (files: File[], callback: (urls: string[]) => void) => {

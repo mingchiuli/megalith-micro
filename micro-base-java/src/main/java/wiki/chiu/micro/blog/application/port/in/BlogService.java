@@ -9,6 +9,7 @@ import wiki.chiu.micro.blog.application.model.BlogQuery;
 import wiki.chiu.micro.blog.application.model.BlogVersionComparison;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
+import wiki.chiu.micro.blog.application.model.DraftExpectation;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.blog.domain.BlogVersion;
@@ -32,6 +33,7 @@ public interface BlogService {
         Long blogId,
         Long revisionId,
         Integer accessMode,
+        DraftExpectation expected,
         Long userId,
         List<DataPermissionEnum> dataPermissions);
 

@@ -202,26 +202,6 @@ public final class BlogPersistenceConvertor {
             command.now());
     }
 
-    public static BlogDraftSensitiveContentEntity toDraftSpanEntity(Long blogId, BlogSensitiveSpan span) {
-        return new BlogDraftSensitiveContentEntity(
-            null,
-            blogId,
-            span.startIndex(),
-            span.endIndex(),
-            span.type());
-    }
-
-    public static BlogRevisionSensitiveContentEntity toRevisionSpanEntity(
-        Long revisionId,
-        BlogSensitiveSpan span) {
-        return new BlogRevisionSensitiveContentEntity(
-            null,
-            revisionId,
-            span.startIndex(),
-            span.endIndex(),
-            span.type());
-    }
-
     public static BlogIdentity toPublishedIdentity(
         BlogIdentity original,
         Long revisionId,

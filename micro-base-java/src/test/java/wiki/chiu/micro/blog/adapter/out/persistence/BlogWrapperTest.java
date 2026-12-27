@@ -19,10 +19,8 @@ import org.mockito.Mockito;
 
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
 import wiki.chiu.micro.blog.application.model.BlogDeletionTarget;
 import wiki.chiu.micro.blog.application.model.BlogEventContext;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
@@ -44,10 +42,7 @@ class BlogWrapperTest {
     private final BlogRepository blogs = Mockito.mock(BlogRepository.class);
     private final BlogRevisionRepository revisions = Mockito.mock(BlogRevisionRepository.class);
     private final BlogDraftRepository drafts = Mockito.mock(BlogDraftRepository.class);
-    private final BlogDraftSensitiveContentRepository draftSensitive =
-        Mockito.mock(BlogDraftSensitiveContentRepository.class);
-    private final BlogRevisionSensitiveContentRepository revisionSensitive =
-        Mockito.mock(BlogRevisionSensitiveContentRepository.class);
+    private final BlogSpanWriter spans = Mockito.mock(BlogSpanWriter.class);
     private final OutboxEvents outbox = Mockito.mock(OutboxEvents.class);
 
     @Test
@@ -62,7 +57,7 @@ class BlogWrapperTest {
             BaseException.class,
             () -> readOnly.deleteByIds(
                 List.of(new BlogDeletionTarget(blog(), identity())), event));
-        verifyNoInteractions(blogs, revisions, drafts, draftSensitive, revisionSensitive, outbox);
+        verifyNoInteractions(blogs, revisions, drafts, spans, outbox);
 
         readOnly.incrementViews(7L, 3L);
         verify(blogs).incrementViews(7L, 3L);
@@ -203,14 +198,14 @@ class BlogWrapperTest {
             List.of(new BlogDeletionTarget(secondBlog, second), new BlogDeletionTarget(blog(), first)),
             new BlogEventContext(BlogOperateEnum.REMOVE, 42L));
 
-        var order = Mockito.inOrder(blogs, drafts, draftSensitive, revisions, revisionSensitive);
+        var order = Mockito.inOrder(blogs, drafts, spans, revisions);
         var ids = List.of(7L, 8L);
         for (long id : ids) {
             order.verify(blogs).reserveDeletion(id, 2L, 2L, first.collaborationEpoch());
         }
-        order.verify(revisionSensitive).deleteByBlogIds(ids);
+        order.verify(spans).deleteRevisions(ids);
         order.verify(revisions).deleteByBlogIds(ids);
-        order.verify(draftSensitive).deleteByBlogIds(ids);
+        order.verify(spans).deleteDrafts(ids);
         order.verify(drafts).deleteByBlogIds(ids);
         for (long id : ids) {
             order.verify(blogs).deleteByIdAndRevisions(id, 2L, 3L, first.collaborationEpoch());
@@ -223,7 +218,7 @@ class BlogWrapperTest {
             List.of(new BlogDeletionTarget(blog(), identity())),
             new BlogEventContext(BlogOperateEnum.REMOVE, 42L)));
 
-        verifyNoInteractions(drafts, draftSensitive, revisions, revisionSensitive, outbox);
+        verifyNoInteractions(drafts, spans, revisions, outbox);
     }
 
     private List<Object> captureEvents() {
@@ -248,8 +243,7 @@ class BlogWrapperTest {
             blogs,
             revisions,
             drafts,
-            draftSensitive,
-            revisionSensitive,
+            spans,
             outbox,
             mode);
     }

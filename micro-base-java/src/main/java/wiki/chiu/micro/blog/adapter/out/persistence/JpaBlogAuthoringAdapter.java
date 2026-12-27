@@ -12,10 +12,8 @@ import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogDraftEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.entity.BlogRevisionEntity;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
 import wiki.chiu.micro.blog.application.model.BlogContentCommand;
 import wiki.chiu.micro.blog.application.model.BlogDraftDeleteCommand;
 import wiki.chiu.micro.blog.application.model.BlogDraftWriteCommand;
@@ -31,7 +29,6 @@ import wiki.chiu.micro.common.enums.BlogAccessMode;
 import wiki.chiu.micro.common.enums.BlogOperateEnum;
 import wiki.chiu.micro.common.error.CommonErrorCode;
 import wiki.chiu.micro.common.exception.BaseException;
-import wiki.chiu.micro.common.model.BlogSensitiveSpan;
 import wiki.chiu.micro.common.model.BlogSnapshot;
 import wiki.chiu.micro.common.outbox.application.port.in.OutboxEvents;
 import wiki.chiu.micro.common.outbox.domain.OutboxProducer;
@@ -42,8 +39,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
     private final BlogRepository blogs;
     private final BlogRevisionRepository revisions;
     private final BlogDraftRepository drafts;
-    private final BlogRevisionSensitiveContentRepository revisionSensitive;
-    private final BlogDraftSensitiveContentRepository draftSensitive;
+    private final BlogSpanWriter spans;
     private final OutboxEvents outbox;
     private final BlogMaintenanceMode maintenance;
 
@@ -51,14 +47,12 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
         BlogRepository blogs,
         BlogRevisionRepository revisions,
         BlogDraftRepository drafts,
-        BlogRevisionSensitiveContentRepository revisionSensitive,
-        BlogDraftSensitiveContentRepository draftSensitive,
+        BlogSpanWriter spans,
         OutboxEvents outbox, BlogMaintenanceMode maintenance) {
         this.blogs = blogs;
         this.revisions = revisions;
         this.drafts = drafts;
-        this.revisionSensitive = revisionSensitive;
-        this.draftSensitive = draftSensitive;
+        this.spans = spans;
         this.outbox = outbox;
         this.maintenance = maintenance;
     }
@@ -105,7 +99,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 content.renderMode(), command.userId(), command.now()) != 1) {
             throw conflict(original.id());
         }
-        replaceDraftSensitive(original.id(), content.sensitiveContent());
+        spans.replaceDraft(original.id(), current, content.sensitiveContent());
         return BlogPersistenceConvertor.draftResult(command);
     }
 
@@ -118,10 +112,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
         if (blogs.rotateEpoch(original.id(), original.collaborationEpoch(), UUID.randomUUID().toString()) != 1) {
             throw conflict(original.id());
         }
-        if (command.draft() != null) {
-            drafts.deleteByBlogIds(List.of(original.id()));
-        }
-        draftSensitive.deleteByBlogIds(List.of(original.id()));
+        removeDraft(command.draft());
         enqueueAdmin(changed, null, null, command.publishedRevision(), "DRAFT_DELETE");
     }
 
@@ -133,7 +124,7 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
         BlogWorkingDraft draft = writeDraft(command);
         BlogRevisionEntity savedRevision =
             revisions.save(BlogPersistenceConvertor.toDraftRevisionEntity(command, nextVersion));
-        insertRevisionSensitive(savedRevision.getId(), command.content().sensitiveContent());
+        spans.insertRevision(savedRevision.getId(), command.content().sensitiveContent());
 
         BlogVersion version =
             BlogPersistenceConvertor.toVersion(savedRevision, command.content().sensitiveContent());
@@ -175,13 +166,12 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
                 BlogRevisionEntity archived =
                     revisions.save(
                         BlogPersistenceConvertor.toArchivedRevisionEntity(command));
-                insertRevisionSensitive(
+                spans.insertRevision(
                     archived.getId(), command.archivedDraft().sensitiveContent());
                 archivedVersion =
                     BlogPersistenceConvertor.toVersion(archived, command.archivedDraft().sensitiveContent());
             }
-            drafts.deleteByBlogIds(List.of(original.id()));
-            draftSensitive.deleteByBlogIds(List.of(original.id()));
+            removeDraft(command.currentDraft());
         }
 
         BlogVersion published =
@@ -254,27 +244,15 @@ public class JpaBlogAuthoringAdapter implements BlogAuthoringWriter {
             command.online() ? "ONLINE" : "OFFLINE");
     }
 
-    private void replaceDraftSensitive(
-        Long blogId, List<BlogSensitiveSpan> spans) {
-        draftSensitive.deleteByBlogIds(List.of(blogId));
-        draftSensitive.saveAll(
-            spans.stream()
-                .distinct()
-                .map(
-                    span ->
-                        BlogPersistenceConvertor.toDraftSpanEntity(blogId, span))
-                .toList());
-    }
-
-    private void insertRevisionSensitive(
-        Long revisionId, List<BlogSensitiveSpan> spans) {
-        revisionSensitive.saveAll(
-            spans.stream()
-                .distinct()
-                .map(
-                    span ->
-                        BlogPersistenceConvertor.toRevisionSpanEntity(revisionId, span))
-                .toList());
+    private void removeDraft(BlogWorkingDraft draft) {
+        if (draft == null) {
+            return;
+        }
+        var ids = List.of(draft.blogId());
+        if (!draft.sensitiveContent().isEmpty()) {
+            spans.deleteDrafts(ids);
+        }
+        drafts.deleteByBlogIds(ids);
     }
 
     private void enqueueAdmin(

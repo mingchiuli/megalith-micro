@@ -24,7 +24,11 @@ const response = (
 
 const unauthorized = (config: AxiosRequestConfig) => {
   const result = {
-    ...response(config, { msg: 'unauthorized' }),
+    ...response(
+      config,
+      { msg: 'unauthorized' },
+      { 'www-authenticate': 'Bearer error="invalid_token"' }
+    ),
     status: 401,
     statusText: 'Unauthorized'
   }
@@ -102,6 +106,24 @@ describe('createHttpClients SSR context', () => {
     const { httpClient } = createHttpClients({})
     await expect(httpClient.post('/login', {})).rejects.toMatchObject({ response: { status: 401 } })
     expect(adapter).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['/public/blog/info/7', 10],
+    ['/public/blog/secret/7', 8]
+  ] as const)('never retries a business rejection from %s', async (url, code) => {
+    const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+      const denied = { ...response(config, { code, msg: 'denied' }), status: 401 }
+      throw new AxiosError('Unauthorized', AxiosError.ERR_BAD_REQUEST, config, undefined, denied)
+    })
+    axios.defaults.adapter = adapter
+    const onUnauthorized = vi.fn()
+    const { httpClient } = createHttpClients({ onUnauthorized })
+    await expect(
+      httpClient.request({ url, method: code === 8 ? 'POST' : 'GET' })
+    ).rejects.toMatchObject({ response: { status: 401 } })
+    expect(adapter).toHaveBeenCalledOnce()
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
   it('refreshes once, retries with the new cookie, and exposes Set-Cookie', async () => {

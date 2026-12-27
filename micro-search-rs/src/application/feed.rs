@@ -61,7 +61,7 @@ fn page(
         restart,
     })
 }
-pub(super) fn cards_key(index: &str, epoch: Uuid) -> String {
+pub(crate) fn cards_key(index: &str, epoch: Uuid) -> String {
     format!("megalith:search:{index}:cards:{epoch}")
 }
 

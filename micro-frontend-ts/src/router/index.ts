@@ -2,6 +2,7 @@ import {
   createMemoryHistory,
   createRouter,
   createWebHistory,
+  START_LOCATION,
   type RouteLocationNormalized,
   type RouteRecordRaw,
   type Router
@@ -102,7 +103,7 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
       .catch(() => undefined)
   }
 
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     const privateRoute = to.path.startsWith('/sys') || to.path.startsWith('/backend')
     const loginState = loginStateStore(pinia)
     const isRouteRematch = rematchingPath === to.fullPath
@@ -129,7 +130,12 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
       loginState.login = true
       authMarkStore(pinia).auth = true
       if (to.path.startsWith('/login')) return { name: 'blogs' }
-      if (privateRoute && restoredSession && !isRouteRematch) refreshNavigation()
+      // SSR has just restored this session; assigning a new draft ID also stays in the same editor.
+      const hydrating = !server && from === START_LOCATION
+      const assigningDraft =
+        from.name === 'system-edit' && to.name === from.name && !from.query.id && to.query.id
+      if (privateRoute && restoredSession && !isRouteRematch && !hydrating && !assigningDraft)
+        refreshNavigation()
       if (addedRoute && (!to.name || to.name === 'not-found')) {
         rematchingPath = to.fullPath
         return to.fullPath

@@ -122,6 +122,59 @@ pub struct AdminChange {
     pub published_revision: Option<Value>,
 }
 
+impl AdminChange {
+    // Older producers may omit the publication payload. Only those messages need
+    // the previous document's full publication fields.
+    pub fn previous_fields(&self) -> &'static [&'static str] {
+        if self.blog["publishedRevisionId"]
+            .as_i64()
+            .is_some_and(|id| self.publication(id).is_some())
+        {
+            &[
+                "historyGeneration",
+                "adminRevision",
+                "deleted",
+                "publishedRevisionId",
+            ]
+        } else {
+            &[
+                "historyGeneration",
+                "adminRevision",
+                "deleted",
+                "publishedRevisionId",
+                "renderMode",
+                "publishedTitle",
+                "publishedDescription",
+                "publishedContent",
+                "publishedLink",
+            ]
+        }
+    }
+
+    fn publication(&self, id: i64) -> Option<&Value> {
+        [self.published_revision.as_ref(), self.revision.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|row| row["id"].as_i64() == Some(id))
+    }
+
+    pub fn updates_history(&self, previous: &Value) -> bool {
+        if self.operation == "DELETE" || self.revision.is_some() {
+            return true;
+        }
+        let Some(publication) = &self.published_revision else {
+            return false;
+        };
+        // The same publication is already indexed. In a new generation or on
+        // out-of-order delivery, retain the normal history repair path.
+        !matches!(self.operation.as_str(), "DRAFT_UPSERT" | "DRAFT_DELETE")
+            || publication["id"].as_i64().is_none()
+            || publication["blogId"] != self.blog["id"]
+            || publication["id"] != self.blog["publishedRevisionId"]
+            || publication["id"] != previous["publishedRevisionId"]
+    }
+}
+
 // Messages written before the history migration belong to the original article.
 pub fn history_generation(doc: &Value) -> Result<i64> {
     match doc.get("historyGeneration") {
@@ -209,10 +262,7 @@ pub fn admin_document(change: &AdminChange, current: &Value) -> Result<Value> {
     let published = blog["publishedRevisionId"]
         .as_i64()
         .or(current["publishedRevisionId"].as_i64());
-    let revision = [change.published_revision.as_ref(), change.revision.as_ref()]
-        .into_iter()
-        .flatten()
-        .find(|r| published.is_some() && r["id"].as_i64() == published);
+    let revision = published.and_then(|id| change.publication(id));
     doc["publishedRevisionId"] = json!(published);
     doc["created"] = blog["createdAt"].clone();
     if let Some(time) = doc["created"].as_str() {
@@ -497,6 +547,26 @@ mod tests {
             public_tombstone(1, 4),
             json!({"id":1,"revision":4,"deleted":true})
         );
+    }
+
+    #[test]
+    fn draft_events_only_skip_history_for_an_already_indexed_publication() {
+        let mut change: AdminChange = serde_json::from_value(json!({
+            "operation":"DRAFT_UPSERT", "blog":{"id":7, "publishedRevisionId":11},
+            "publishedRevision":{"id":11, "blogId":7}
+        }))
+        .unwrap();
+        let old = json!({"publishedRevisionId":11});
+        assert!(!change.previous_fields().contains(&"publishedContent"));
+        assert!(!change.updates_history(&old));
+        assert!(change.updates_history(&Value::Null));
+        assert!(change.updates_history(&json!({"publishedRevisionId":12})));
+        change.operation = "DRAFT_DELETE".into();
+        assert!(!change.updates_history(&old));
+        change.revision = Some(json!({"id":12,"blogId":7}));
+        assert!(change.updates_history(&old));
+        change.published_revision = None;
+        assert!(change.previous_fields().contains(&"publishedContent"));
     }
 
     #[test]

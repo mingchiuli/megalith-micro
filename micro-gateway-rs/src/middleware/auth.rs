@@ -1,12 +1,13 @@
 use axum::{
     extract::{Request, State},
+    http::{StatusCode, header},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use tracing::Instrument;
 
 use crate::client::GatewayState;
-use crate::exception::HandlerError;
+use crate::exception::{ClientError, HandlerError};
 use crate::proxy::{extract_token, prepare_route_request, validate_cookie_origin};
 
 pub async fn process(
@@ -33,10 +34,43 @@ pub async fn process(
         let token = extract_token(&request);
         let route_request =
             prepare_route_request(request.method(), request.headers(), request.uri());
-        let route = state.auth.authorize(route_request, &token).await?;
+        let route = match state.auth.authorize(route_request, &token).await {
+            Ok(route) => route,
+            Err(error) => return Ok(authorization_failure(error)),
+        };
         request.extensions_mut().insert(route);
         Ok(next.run(request).await)
     }
     .instrument(span)
     .await
+}
+
+// Only a rejection before forwarding is safe to retry. A downstream 401 may be
+// a rejected one-time read code rather than an expired session.
+fn authorization_failure(error: ClientError) -> Response {
+    let mut response = HandlerError::from(error).into_response();
+    if response.status() == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            header::HeaderValue::from_static("Bearer error=\"invalid_token\""),
+        );
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_authentication_failures_challenge_the_session() {
+        for status in [401, 403, 503] {
+            let res = authorization_failure(ClientError::Status(status, "rejected".into()));
+            assert_eq!(res.status(), status);
+            assert_eq!(
+                res.headers().contains_key(header::WWW_AUTHENTICATE),
+                status == 401
+            );
+        }
+    }
 }

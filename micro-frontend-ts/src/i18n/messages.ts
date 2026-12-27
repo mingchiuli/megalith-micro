@@ -90,6 +90,7 @@ export const messages = {
       loadingMore: '正在加载...',
       loadMoreFailed: '加载失败，请重试',
       retry: '重试',
+      accessDenied: '没有权限阅读这篇文章。',
       noMore: '已经到底了',
       noRecommendations: '暂无推荐内容',
       noSearchResults: '未找到相关文章'
@@ -313,6 +314,7 @@ export const messages = {
       loadingMore: 'Loading...',
       loadMoreFailed: 'Failed to load. Try again.',
       retry: 'Retry',
+      accessDenied: 'You do not have permission to read this article.',
       noMore: "You're all caught up",
       noRecommendations: 'No recommendations yet',
       noSearchResults: 'No matching articles'

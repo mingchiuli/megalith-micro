@@ -48,6 +48,7 @@ import wiki.chiu.micro.blog.application.model.BlogExportRow;
 import wiki.chiu.micro.blog.application.model.BlogListItem;
 import wiki.chiu.micro.blog.application.model.BlogVersionSummary;
 import wiki.chiu.micro.blog.application.model.DeletedBlogItem;
+import wiki.chiu.micro.blog.application.model.DraftExpectation;
 import wiki.chiu.micro.blog.application.model.SavedBlogVersion;
 import wiki.chiu.micro.blog.application.port.in.BlogAssetService;
 import wiki.chiu.micro.blog.application.port.in.BlogCollaborationService;
@@ -271,6 +272,7 @@ class BlogControllerTest {
                 eq(7L),
                 eq(9L),
                 isNull(),
+                isNull(),
                 anyLong(),
                 anyList());
     }
@@ -282,7 +284,22 @@ class BlogControllerTest {
                 .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(principal))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"revisionId\":9}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data").doesNotExist());
-        verify(blogService).publish(7L, 9L, null, 1L, List.of());
+        verify(blogService).publish(7L, 9L, null, null, 1L, List.of());
+    }
+
+    @Test
+    void editorPublishRequiresBothPartsOfTheDraftExpectation() throws Exception {
+        String epoch = "00000000-0000-0000-0000-000000000001";
+        for (String part : List.of("\"draftRevision\":3", "\"collaborationEpoch\":\"" + epoch + "\"")) {
+            mockMvc.perform(post("/sys/blog/7/publish").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"revisionId\":9," + part + "}"))
+                .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post("/sys/blog/7/publish").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"revisionId\":9,\"draftRevision\":3,\"collaborationEpoch\":\"" + epoch + "\"}"))
+            .andExpect(status().isOk());
+        verify(blogService).publish(eq(7L), eq(9L), isNull(),
+            eq(new DraftExpectation(3L, epoch)), anyLong(), anyList());
     }
 
     @Test

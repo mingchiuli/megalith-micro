@@ -14,10 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogDraftSensitiveContentRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRepository;
 import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionRepository;
-import wiki.chiu.micro.blog.adapter.out.persistence.repository.BlogRevisionSensitiveContentRepository;
 import wiki.chiu.micro.blog.application.model.BlogContentCommand;
 import wiki.chiu.micro.blog.application.model.BlogDraftWriteCommand;
 import wiki.chiu.micro.blog.application.model.BlogMaintenanceMode;
@@ -32,14 +30,11 @@ class JpaBlogAuthoringAdapterTest {
     private final BlogRepository blogs = mock(BlogRepository.class);
     private final BlogRevisionRepository revisions = mock(BlogRevisionRepository.class);
     private final BlogDraftRepository drafts = mock(BlogDraftRepository.class);
-    private final BlogRevisionSensitiveContentRepository revisionSensitive =
-        mock(BlogRevisionSensitiveContentRepository.class);
-    private final BlogDraftSensitiveContentRepository draftSensitive =
-        mock(BlogDraftSensitiveContentRepository.class);
+    private final BlogSpanWriter spans = mock(BlogSpanWriter.class);
     private final OutboxEvents outbox = mock(OutboxEvents.class);
     private final JpaBlogAuthoringAdapter writer =
         new JpaBlogAuthoringAdapter(
-            blogs, revisions, drafts, revisionSensitive, draftSensitive, outbox, new BlogMaintenanceMode(false));
+            blogs, revisions, drafts, spans, outbox, new BlogMaintenanceMode(false));
 
     @Test
     void draftWriteUsesConditionalRevisionUpdateAndDoesNotReadInsideTheWriter() {
@@ -68,15 +63,14 @@ class JpaBlogAuthoringAdapterTest {
 
     @Test
     void maintenanceRejectsEveryContentWriterBeforeAnyDatabaseOperation() {
-        var readOnly = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, revisionSensitive,
-            draftSensitive, outbox, new BlogMaintenanceMode(true));
+        var readOnly = new JpaBlogAuthoringAdapter(blogs, revisions, drafts, spans, outbox, new BlogMaintenanceMode(true));
         Assertions.assertThrows(BaseException.class, () -> readOnly.createIdentity(42L));
         Assertions.assertThrows(BaseException.class, () -> readOnly.saveDraft(null));
         Assertions.assertThrows(BaseException.class, () -> readOnly.saveDraftVersion(null, 1));
         Assertions.assertThrows(BaseException.class, () -> readOnly.deleteDraft(null));
         Assertions.assertThrows(BaseException.class, () -> readOnly.publish(null));
         Assertions.assertThrows(BaseException.class, () -> readOnly.changeStatus(null));
-        Mockito.verifyNoInteractions(blogs, revisions, drafts, revisionSensitive, draftSensitive, outbox);
+        Mockito.verifyNoInteractions(blogs, revisions, drafts, spans, outbox);
     }
 
     @Test
@@ -86,7 +80,7 @@ class JpaBlogAuthoringAdapterTest {
             null, 42L, LocalDateTime.now());
         Assertions.assertThrows(BaseException.class, () -> writer.saveDraft(command));
         Assertions.assertThrows(BaseException.class, () -> writer.saveDraftVersion(command, 1));
-        Mockito.verifyNoInteractions(drafts, revisionSensitive, draftSensitive, revisions, outbox);
+        Mockito.verifyNoInteractions(drafts, spans, revisions, outbox);
     }
 
     private static BlogIdentity identity(long adminRevision) {

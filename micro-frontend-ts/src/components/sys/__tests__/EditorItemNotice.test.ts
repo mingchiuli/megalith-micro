@@ -92,6 +92,57 @@ describe('collaborative editor connection notices', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
+    vi.restoreAllMocks()
+  })
+
+  it('keeps a healthy session on visibility and replaces the old timer on recovery', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = await mountEditor()
+    emitCollaborationEvent({ type: 'synced', content: 'content' })
+    await vi.advanceTimersByTimeAsync(31_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(mocks.POST).toHaveBeenCalledOnce()
+    expect(sessionStub.restart).not.toHaveBeenCalled()
+
+    emitCollaborationEvent({ type: 'connection-closed', code: 4401, reason: 'expired' })
+    await flushPromises()
+    expect(mocks.POST).toHaveBeenCalledTimes(2)
+    emitCollaborationEvent({ type: 'synced', content: 'content' })
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(mocks.POST).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(mocks.POST).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('pauses on foregrounding after the deadline even if background timers were suspended', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = await mountEditor()
+    emitCollaborationEvent({ type: 'synced', content: 'content' })
+    vi.setSystemTime(Date.now() + 61_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(mocks.POST).toHaveBeenCalledOnce()
+    expect(wrapper.emitted('authorizationPaused')).toHaveLength(1)
+    expect(sessionStub.disconnect).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('reuses a young ticket when a disconnected tab becomes visible', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const wrapper = await mountEditor()
+    emitCollaborationEvent({ type: 'synced', content: 'content' })
+    emitCollaborationEvent({ type: 'disconnected' })
+    await flushPromises()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(mocks.POST).toHaveBeenCalledOnce()
+    expect(sessionStub.restart).toHaveBeenCalledExactlyOnceWith('ticket')
+    wrapper.unmount()
   })
 
   it('keeps a reconnect that heals itself silent instead of warning about the drop', async () => {
