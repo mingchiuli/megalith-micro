@@ -48,10 +48,11 @@ class CacheRuntimeHints implements RuntimeHintsRegistrar {
                     MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
                     MemberCategory.INVOKE_DECLARED_METHODS);
 
-            hints
-                .reflection()
-                .registerType(
-                    TypeReference.of("com.github.benmanes.caffeine.cache.PSAMS"),
+            // Variable entry expiry and access-based lock expiry select different node factories.
+            hints.reflection()
+                .registerType(TypeReference.of("com.github.benmanes.caffeine.cache.PSWMS"),
+                    MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)
+                .registerType(TypeReference.of("com.github.benmanes.caffeine.cache.PSAMS"),
                     MemberCategory.INVOKE_DECLARED_CONSTRUCTORS);
 
             // Caffeine selects this factory dynamically for both local cache configurations.

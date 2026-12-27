@@ -1,7 +1,10 @@
 package wiki.chiu.micro.blog;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import com.rabbitmq.client.AMQP;
+import com.rabbitmq.client.ConnectionFactory;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
@@ -13,7 +16,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -34,6 +36,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.GenericContainer;
@@ -45,6 +49,8 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.common.auth.web.AuthPrincipalCodec;
+import wiki.chiu.micro.common.constant.Const;
+import wiki.chiu.micro.common.message.UserLoggedInMessage;
 import wiki.chiu.micro.common.outbox.adapter.out.messaging.OutboxEventPublisher;
 import wiki.chiu.micro.common.scheduling.RedisTaskLock;
 import wiki.chiu.micro.common.security.AuthPrincipal;
@@ -129,7 +135,7 @@ class BlogApplicationStartupIntegrationTest {
                 try {
                     assertThat(probe.waitFor(60, TimeUnit.SECONDS)).isTrue();
                     assertThat(probe.exitValue()).isZero();
-                    awaitLoginTime(context.getBean(DataSource.class));
+                    awaitLoginTime(new JdbcTemplate(context.getBean(DataSource.class)), 101L);
                 } finally {
                     if (probe.isAlive()) {
                         probe.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
@@ -160,20 +166,11 @@ class BlogApplicationStartupIntegrationTest {
         }
     }
 
-    private static void awaitLoginTime(DataSource dataSource) throws Exception {
+    private static void awaitLoginTime(JdbcTemplate jdbc, long userId) {
         var expected = LocalDateTime.ofInstant(Instant.ofEpochMilli(1_800_000_000_000L), ZoneId.systemDefault());
-        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        try (var db = dataSource.getConnection(); var query = db.createStatement()) {
-            do {
-                try (var rows = query.executeQuery("SELECT last_login FROM m_user WHERE id = 101")) {
-                    if (rows.next() && expected.equals(rows.getObject(1, LocalDateTime.class))) {
-                        return;
-                    }
-                }
-                Thread.sleep(100);
-            } while (System.nanoTime() < deadline);
-        }
-        throw new AssertionError("Rust login event did not reach MariaDB through RabbitMQ");
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+            assertThat(jdbc.queryForObject("SELECT last_login FROM m_user WHERE id = ?", LocalDateTime.class, userId))
+                .isEqualTo(expected));
     }
 
     private int awaitNativePort(Process process, Path output) throws Exception {
@@ -203,13 +200,11 @@ class BlogApplicationStartupIntegrationTest {
             .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(health.statusCode()).isEqualTo(200);
         String principal = AuthPrincipalCodec.encode(new AuthPrincipal(42L, List.of("user"), List.of()));
-        try (var connection = DriverManager.getConnection(databaseUrl(), "root", "test-password");
-            var statement = connection.createStatement()) {
-            statement.executeUpdate("""
-                INSERT INTO m_user (id, username, nickname, avatar) VALUES (42, 'author', 'writer', 'image')
-                ON DUPLICATE KEY UPDATE nickname = 'writer', avatar = 'image'
-                """);
-        }
+        var jdbc = new JdbcTemplate(new DriverManagerDataSource(databaseUrl(), "root", "test-password"));
+        jdbc.update("""
+            INSERT INTO m_user (id, username, nickname, avatar) VALUES (42, 'author', 'writer', 'image')
+            ON DUPLICATE KEY UPDATE nickname = 'writer', avatar = 'image', last_login = NULL
+            """);
         verifyMenuHierarchy(base, principal);
         var created = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/draft/new"))
             .header(InternalHttpHeaders.PRINCIPAL, principal)
@@ -270,6 +265,27 @@ class BlogApplicationStartupIntegrationTest {
         verifyDraftRoundTrip(base, principal, blogId, epoch);
         verifySearchAndDownload(base, principal, downstream);
         verifyRecycleRoundTrip(base, principal, blogId);
+        verifyUserEvents(base, principal, blogId, jdbc);
+    }
+
+    private void verifyUserEvents(String base, String principal, long blogId, JdbcTemplate jdbc) throws Exception {
+        var factory = new ConnectionFactory();
+        factory.setHost(RABBIT.getHost());
+        factory.setPort(RABBIT.getMappedPort(5672));
+        factory.setUsername("test");
+        factory.setPassword("test-password");
+        try (var connection = factory.newConnection(); var channel = connection.createChannel()) {
+            var login = new UserLoggedInMessage(UUID.randomUUID().toString(), 42L, "PASSWORD", 1_800_000_000_000L);
+            var properties = new AMQP.BasicProperties.Builder().contentType("application/json").build();
+            channel.basicPublish(Const.USER_LOGGED_IN_FANOUT_EXCHANGE, "", properties, json.writeValueAsBytes(login));
+            awaitLoginTime(jdbc, login.userId());
+        }
+
+        // User deletion serializes through the outbox; only the blog listener removes the restored article.
+        var deletion = postJson(base + "/sys/user/delete", principal, List.of(42L));
+        assertThat(deletion.statusCode()).as(deletion.body()).isEqualTo(200);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM m_blog WHERE id = ?", Long.class, blogId)).isZero());
     }
 
     private void verifyMenuHierarchy(String base, String principal) throws Exception {

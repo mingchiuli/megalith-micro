@@ -14,12 +14,12 @@ import org.springframework.web.service.registry.ImportHttpServices;
 import wiki.chiu.micro.base.MicroBaseApplication;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.message.AuthCacheEvictMessage;
-import wiki.chiu.micro.common.message.UserDeletedMessage;
 import wiki.chiu.micro.common.message.UserLoggedInMessage;
 import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.common.result.Result;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityInternalHttpHandler;
+import wiki.chiu.micro.user.adapter.in.http.AuthorityListingVo;
 import wiki.chiu.micro.user.adapter.in.http.AuthorityVo;
 import wiki.chiu.micro.user.adapter.in.http.MenuAuthorityVo;
 import wiki.chiu.micro.user.adapter.in.http.MenuDisplayVo;
@@ -30,10 +30,13 @@ import wiki.chiu.micro.user.adapter.in.http.RegisterImageDeleteReq;
 import wiki.chiu.micro.user.adapter.in.http.RoleEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.RoleEntityVo;
 import wiki.chiu.micro.user.adapter.in.http.RoleMenuVo;
+import wiki.chiu.micro.user.adapter.in.http.RouteServiceReq;
+import wiki.chiu.micro.user.adapter.in.http.RouteServiceVo;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityRegisterReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityReq;
 import wiki.chiu.micro.user.adapter.in.http.UserEntityVo;
 import wiki.chiu.micro.user.adapter.in.http.UserInternalHttpHandler;
+import wiki.chiu.micro.user.adapter.in.http.UserListingVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorityRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.AuthorizationSnapshotRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.LoginSnapshotRpcVo;
@@ -41,6 +44,8 @@ import wiki.chiu.micro.user.adapter.in.http.contract.MenuRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.RoleAuthorizationRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserAccessRpcVo;
 import wiki.chiu.micro.user.adapter.in.http.contract.UserEntityRpcVo;
+import wiki.chiu.micro.user.adapter.in.messaging.UserLoggedInMessageListener;
+import wiki.chiu.micro.user.application.model.UserListing;
 
 class CustomRuntimeHintsTest {
 
@@ -72,6 +77,14 @@ class CustomRuntimeHintsTest {
     }
 
     @Test
+    void rabbitListenerCoversLoginMessageBinding() {
+        RuntimeHints hints = new RuntimeHints();
+        new ReflectiveRuntimeHintsRegistrar().registerRuntimeHints(hints, UserLoggedInMessageListener.class);
+
+        assertBinding(hints, UserLoggedInMessage.class);
+    }
+
+    @Test
     void retainsBindingsForFunctionalRoutesAndManualSerialization() {
         RuntimeHints hints = new RuntimeHints();
         new CustomRuntimeHints().registerHints(hints, getClass().getClassLoader());
@@ -84,6 +97,11 @@ class CustomRuntimeHintsTest {
             RoleEntityReq.class,
             MenuEntityReq.class,
             AuthorityEntityReq.class,
+            RouteServiceReq.class,
+            RouteServiceVo.class,
+            AuthorityListingVo.class,
+            UserListingVo.class,
+            UserListing.RoleOption.class,
             UserEntityVo.class,
             RoleEntityVo.class,
             RoleMenuVo.class,
@@ -91,9 +109,7 @@ class CustomRuntimeHintsTest {
             MenuDisplayVo.class,
             MenuAuthorityVo.class,
             AuthorityVo.class,
-            AuthCacheEvictMessage.class,
-            UserDeletedMessage.class,
-            UserLoggedInMessage.class)) {
+            AuthCacheEvictMessage.class)) {
             assertBinding(hints, type);
         }
     }

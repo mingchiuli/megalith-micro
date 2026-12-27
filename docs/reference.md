@@ -430,9 +430,10 @@ validators. `common-arch-java` owns
 layer rules instead of one hand-written rule set per service.
 
 `common-native-hints-java` owns `wiki.chiu.micro.common.nativehints`. The cache starter and
-`micro-base-java` bring it onto the runtime classpath so Redisson's Netty
-transport receives the same native hints. It does not pull Netty into applications that do not use
-it. Caffeine and cache serialization hints stay in `cache-java`; HTTP payloads and service resources
+`micro-base-java` bring it onto the runtime classpath for Netty's leak-detector method lookup.
+Redisson brings in Netty in both modules; Base also resolves it through Lettuce and the RabbitMQ
+client. The hints library does not pull Netty into applications that do not use it.
+Caffeine and cache serialization hints stay in `cache-java`; HTTP payloads and service resources
 stay in each service's registrar. The native-hints artifact is published alongside the cache starter
 with the same `cache-v` release version.
 

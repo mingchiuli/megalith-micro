@@ -16,6 +16,7 @@ class CacheRuntimeHintsTest {
         RuntimeHints hints = new RuntimeHints();
         new CacheRuntimeHints().registerHints(hints, getClass().getClassLoader());
 
+        assertThat(hasDeclaredConstructors("com.github.benmanes.caffeine.cache.PSWMS", hints)).isTrue();
         assertThat(hasDeclaredConstructors("com.github.benmanes.caffeine.cache.PSAMS", hints)).isTrue();
         TypeHint factory = hints.reflection()
             .getTypeHint(TypeReference.of("com.github.benmanes.caffeine.cache.SSMSA"));

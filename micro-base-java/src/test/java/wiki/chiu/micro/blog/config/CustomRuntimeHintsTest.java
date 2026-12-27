@@ -24,6 +24,7 @@ import wiki.chiu.micro.blog.adapter.in.http.BlogVersionComparisonVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionSaveVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionSummaryVo;
 import wiki.chiu.micro.blog.adapter.in.http.BlogVersionVo;
+import wiki.chiu.micro.blog.adapter.in.http.EditorBootstrapVo;
 import wiki.chiu.micro.blog.adapter.in.http.OssDeleteReq;
 import wiki.chiu.micro.blog.adapter.in.http.PublishBlogReq;
 import wiki.chiu.micro.blog.adapter.in.http.SensitiveContentReq;
@@ -32,17 +33,19 @@ import wiki.chiu.micro.blog.adapter.in.http.contract.BlogIndexSourceStatus;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationContentRpcVo;
 import wiki.chiu.micro.blog.adapter.in.http.contract.BlogPublicationRpcVo;
 import wiki.chiu.micro.blog.adapter.in.messaging.BlogRecycleMessageListener;
+import wiki.chiu.micro.blog.adapter.in.messaging.UserDeletedMessageListener;
+import wiki.chiu.micro.blog.application.model.CollaborationTicket;
 import wiki.chiu.micro.blog.domain.Blog;
 import wiki.chiu.micro.blog.domain.BlogWorkingDraft;
 import wiki.chiu.micro.common.message.BlogAdminIndexMessage;
 import wiki.chiu.micro.common.message.BlogChangedMessage;
+import wiki.chiu.micro.common.message.UserDeletedMessage;
 import wiki.chiu.micro.common.model.BlogAdminIndexSnapshot;
 import wiki.chiu.micro.common.model.BlogAdminSnapshot;
 import wiki.chiu.micro.common.model.BlogDraftSnapshot;
 import wiki.chiu.micro.common.model.BlogRevisionSnapshot;
 import wiki.chiu.micro.common.model.BlogSensitiveSpan;
 import wiki.chiu.micro.common.model.BlogSnapshot;
-import wiki.chiu.micro.common.page.PageAdapter;
 import wiki.chiu.micro.common.result.Result;
 
 class CustomRuntimeHintsTest {
@@ -78,9 +81,11 @@ class CustomRuntimeHintsTest {
     @Test
     void rabbitListenerCoversRemovedMessageBindings() {
         RuntimeHints hints = new RuntimeHints();
-        new ReflectiveRuntimeHintsRegistrar().registerRuntimeHints(hints, BlogRecycleMessageListener.class);
+        new ReflectiveRuntimeHintsRegistrar().registerRuntimeHints(
+            hints, BlogRecycleMessageListener.class, UserDeletedMessageListener.class);
 
         assertBinding(hints, BlogChangedMessage.class);
+        assertBinding(hints, UserDeletedMessage.class);
     }
 
     @Test
@@ -89,7 +94,8 @@ class CustomRuntimeHintsTest {
         new CustomRuntimeHints().registerHints(hints, getClass().getClassLoader());
 
         for (Class<?> type : List.of(
-            PageAdapter.class,
+            EditorBootstrapVo.class,
+            CollaborationTicket.class,
             BlogEntityReq.class,
             BlogIdVo.class,
             SensitiveContentReq.class,
@@ -104,6 +110,7 @@ class CustomRuntimeHintsTest {
             BlogVersionComparisonVo.class,
             BlogPermissionsVo.class,
             BlogWorkingDraft.class,
+            Blog.Recovery.class,
             Blog.class,
             BlogAdminIndexMessage.class)) {
             assertBinding(hints, type);
