@@ -27,6 +27,9 @@ import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import type { Footers, ToolbarNames, ExposeParam } from 'md-editor-v3'
 import { MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
+import '@/utils/highlight'
+import MarkdownPreview from '@/components/MarkdownPreview.vue'
+import { previewFeatures } from '@/utils/markdown'
 import { ExportPDF, Emoji } from '@vavt/v3-extension'
 import { themeStore } from '@/stores'
 import { loginStateStore } from '@/stores'
@@ -100,6 +103,17 @@ const { formStatus, manageAssets, blogId, collaborationEpoch, takeInitialTicket 
 }>()
 
 const content = defineModel<string>('content', { default: '' })
+const features = computed(() => previewFeatures(content.value))
+// MdEditor mounts its plugin loaders even with the preview closed. For math
+// and diagrams mount only the preview, never re-key the live CodeMirror/Y.Doc.
+const richPreview = defineComponent({
+  inheritAttrs: false,
+  setup: () => () => h(MarkdownPreview, { id: 'md-editor-live', content: content.value })
+})
+const previewComponent = computed(() => {
+  const { noKatex, noMermaid, noEcharts } = features.value
+  return noKatex && noMermaid && noEcharts ? undefined : richPreview
+})
 
 const uploadPercentage = ref(0)
 const showPercentage = ref(false)
@@ -677,6 +691,11 @@ onBeforeUnmount(() => {
 
   <MdEditor
     v-model="content"
+    no-mermaid
+    no-katex
+    no-echarts
+    :preview-component="previewComponent"
+    :no-upload-img="!manageAssets"
     @mouseup="selectSensitiveText"
     :preview="false"
     :toolbars="toolbars"
@@ -690,7 +709,7 @@ onBeforeUnmount(() => {
     id="md-editor"
   >
     <template #defToolbars>
-      <ExportPDF v-model="content" />
+      <ExportPDF v-model="content" :sanitize="sanitizeHtml" v-bind="features" />
       <Emoji />
     </template>
     <template #defFooters>

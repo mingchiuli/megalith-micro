@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeHighlight, sanitizeHtml } from '../sanitize'
+import { mount } from '@vue/test-utils'
+import SearchHighlight from '@/components/SearchHighlight'
+import { sanitizeHtml } from '../sanitize'
 
 describe('universal HTML sanitizer', () => {
   it('preserves the safe markup used by rendered markdown', () => {
@@ -24,6 +26,15 @@ describe('universal HTML sanitizer', () => {
     expect(clean).not.toContain('ontoggle')
   })
 
+  it('keeps numeric math metrics but drops unrelated styles and URLs', () => {
+    const clean = sanitizeHtml(
+      '<span style="top:-3.2em;height:1em;position:fixed;background:url(https://example.test);margin-left:var(--x)">x</span>'
+    )
+    expect(clean).toContain('top:-3.2em')
+    expect(clean).toContain('height:1em')
+    expect(clean).not.toMatch(/fixed|url|var|example/)
+  })
+
   it('removes executable and untrusted markup', () => {
     const clean = sanitizeHtml(
       '<script>alert(1)</script><style>body{display:none}</style>' +
@@ -36,10 +47,16 @@ describe('universal HTML sanitizer', () => {
   })
 
   it('preserves surrounding text and restricts highlights to inline emphasis', () => {
-    const clean = sanitizeHighlight(
-      'Title: <em class="result">match</em> &amp; text<p>nested block</p><script>x</script>'
-    )
-
-    expect(clean).toBe('Title: <em>match</em> &amp; textnested block')
+    const wrapper = mount(SearchHighlight, {
+      props: {
+        text:
+          'Title: <em class="result">match</em> &amp; text<p>nested block</p><script>x</script>' +
+          `<b style='color:red'>hit</b>&lt;img&gt;`
+      }
+    })
+    expect(wrapper.text()).toBe('Title: match & textnested blockhit<img>')
+    expect(wrapper.get('em').attributes()).toEqual({})
+    expect(wrapper.get('b').attributes()).toEqual({})
+    expect(wrapper.find('script, img, p').exists()).toBe(false)
   })
 })

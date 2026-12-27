@@ -1,11 +1,19 @@
 <script lang="ts" setup>
 const value = ref(new Date())
+const route = useRoute()
+const retry = () => window.location.reload()
 </script>
 
 <template>
   <div class="front">
-    <el-card class="hint" shadow="never"> 404 NOT FOUND </el-card>
-    <el-calendar class="calendar" v-model="value" />
+    <el-card v-if="route.meta.status === 503" class="hint" shadow="never">
+      {{ $t('auth.serviceUnavailable') }}
+      <el-button @click="retry">{{ $t('blog.retry') }}</el-button>
+    </el-card>
+    <template v-else>
+      <el-card class="hint" shadow="never"> 404 NOT FOUND </el-card>
+      <el-calendar class="calendar" v-model="value" />
+    </template>
   </div>
 </template>
 

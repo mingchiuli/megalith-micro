@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { AxiosError } from 'axios'
 import { createAppRouter } from '@/router'
 import { authMarkStore, loginStateStore, menuStore } from '@/stores'
 import { RoutesEnum, RoutesStatus, type Menu, type UserInfo } from '@/type/entity'
@@ -198,6 +199,17 @@ describe('authentication routing', () => {
     expect(router.currentRoute.value.name).toBe('system')
     expect(loginStateStore().login).toBe(true)
     expect(menuStore().menuTree).toEqual(backendMenu)
+  })
+
+  it('does not clear a cookie hint or enter a private view on a network error', async () => {
+    const GET = vi.fn().mockRejectedValue(new AxiosError('unavailable', 'ERR_NETWORK'))
+    const router = createAppRouter({ server: true, api: apiWithGet(GET), pinia })
+    loginStateStore().login = true
+    await router.push('/backend')
+    expect(router.currentRoute.value.meta.status).toBe(503)
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(loginStateStore().login).toBe(true)
+    expect(authMarkStore().auth).toBeFalsy()
   })
 
   it('redirects a private route only after session restoration fails', async () => {

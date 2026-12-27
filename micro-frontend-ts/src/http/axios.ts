@@ -22,6 +22,11 @@ export type HttpClients = {
   aiHttpClient: AxiosInstance
 }
 
+export const sessionRejected = (error: unknown) =>
+  axios.isAxiosError(error) &&
+  (error.response?.status === 401 ||
+    (error.response?.status === 403 && error.response.data?.code === 51))
+
 const setCookieValues = (headers: AxiosResponse['headers']): string[] => {
   const value = headers['set-cookie']
   if (!value) return []
@@ -87,6 +92,12 @@ export const createHttpClients = (options: HttpClientOptions = {}): HttpClients 
         })
         .then(captureCookies)
         .then(() => undefined)
+        .catch((cause: unknown) => {
+          // Notify once per shared refresh, not once per waiting request.
+          if (sessionRejected(cause)) options.onUnauthorized?.()
+          else if (axios.isAxiosError(cause) && !axios.isCancel(cause)) options.onError?.(cause)
+          throw cause
+        })
         .finally(() => {
           refreshPromise = null
         })
@@ -100,18 +111,15 @@ export const createHttpClients = (options: HttpClientOptions = {}): HttpClients 
       error.response?.status === 401 &&
       error.response.headers['www-authenticate'] === 'Bearer error="invalid_token"' &&
       config &&
+      !config.signal?.aborted &&
       !config._retried &&
       config.url !== API_ENDPOINTS.AUTH.LOGIN &&
       config.url !== API_ENDPOINTS.AUTH.TOKEN_REFRESH
     ) {
       config._retried = true
-      try {
-        await refresh()
-        if (!browser && cookie) config.headers.Cookie = cookie
-        return httpClient.request(config)
-      } catch {
-        options.onUnauthorized?.()
-      }
+      await refresh()
+      if (!browser && cookie) config.headers.Cookie = cookie
+      return httpClient.request(config)
     }
 
     if (!axios.isCancel(error)) options.onError?.(error)

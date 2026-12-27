@@ -99,12 +99,53 @@ export const loadEditorRecoveryDrafts = async (
   blogId: string,
   currentKey: string
 ) => {
-  const drafts = await draftTransaction<EditorMetadataDraft[]>('readonly', (store) =>
-    store.getAll()
-  )
   const prefix = `megalith:editor:metadata:v2:${userId}:${blogId}:`
-  const legacy = `megalith:editor:metadata:v1:${userId}:${blogId}`
-  return drafts.filter(
-    (draft) => draft.key !== currentKey && (draft.key.startsWith(prefix) || draft.key === legacy)
-  )
+  const [drafts, legacy] = await Promise.all([
+    draftTransaction<EditorMetadataDraft[]>('readonly', (store) =>
+      store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))
+    ),
+    loadEditorMetadataDraft(`megalith:editor:metadata:v1:${userId}:${blogId}`)
+  ])
+  if (legacy) drafts.push(legacy)
+  return drafts.filter((draft) => draft.key !== currentKey)
+}
+
+// y-indexeddb writes the current state during initialization. Recovery must
+// only replay its "updates" log, never attach a live persistence provider.
+export const readPersistedYjsDraft = async (key: string): Promise<string> => {
+  if (!hasIndexedDb()) return ''
+  if (indexedDB.databases && !(await indexedDB.databases()).some((db) => db.name === key)) return ''
+  const updates = await new Promise<Uint8Array[]>((resolve, reject) => {
+    const request = indexedDB.open(key)
+    let missing = false
+    // Also handles browsers without databases() and concurrent deletion.
+    request.onupgradeneeded = () => {
+      missing = true
+      request.transaction?.abort()
+    }
+    request.onerror = () => (missing ? resolve([]) : reject(request.error))
+    request.onblocked = () => reject(new Error('Recovery database is blocked'))
+    request.onsuccess = () => {
+      const db = request.result
+      try {
+        const tx = db.transaction('updates', 'readonly')
+        const rows = tx.objectStore('updates').getAll()
+        tx.oncomplete = () => resolve(rows.result)
+        tx.onabort = () => reject(tx.error)
+      } catch (error) {
+        reject(error)
+      } finally {
+        db.close()
+      }
+    }
+  })
+  if (!updates.length) return ''
+  const Y = await import('yjs')
+  const doc = new Y.Doc()
+  try {
+    for (const update of updates) Y.applyUpdate(doc, update)
+    return doc.getText().toString()
+  } finally {
+    doc.destroy()
+  }
 }

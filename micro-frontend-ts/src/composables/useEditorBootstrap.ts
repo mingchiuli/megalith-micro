@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { isAxiosError } from 'axios'
 import { API_ENDPOINTS, buildQueryUrl } from '@/config/apiConfig'
 import { useHttp } from '@/http/http'
 import type { BlogEdit, CollaborationTicket } from '@/type/entity'
@@ -35,6 +36,13 @@ export const useEditorBootstrap = (
         const url = buildQueryUrl(API_ENDPOINTS.COLLABORATION.TICKET, { blogId, bootstrap: true })
         opened = await POST<EditorBootstrap | CollaborationTicket>(url, {})
       } catch (error) {
+        if (
+          isAxiosError(error) &&
+          (error.config?.url === API_ENDPOINTS.AUTH.TOKEN_REFRESH ||
+            error.response?.status === 401 ||
+            error.response?.status === 403)
+        )
+          throw error
         // Let the editor's normal retry and authorization handling own a failed ticket.
         initial = { error }
       }

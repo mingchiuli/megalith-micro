@@ -72,6 +72,7 @@ export const messages = {
       readCode: '阅读码',
       readCodePlaceholder: '请输入阅读码',
       sessionExpiredTitle: '登录已过期',
+      serviceUnavailable: '暂时无法确认登录状态，请稍后重试。',
       sessionExpiredMessage: '登录状态已过期，请重新登录后继续编辑。当前草稿已保留。',
       loginAgain: '重新登录'
     },
@@ -128,6 +129,9 @@ export const messages = {
       offlineDraft: '离线，暂时无法保存到服务端',
       draftCreationFailed: '无法创建草稿',
       editorLoadFailed: '无法加载文章，请重试',
+      editorModuleFailed: '编辑器加载失败，请重试。若仍无法加载，请刷新页面。',
+      diffLimited: '差异过大，已改为展示两个版本的原文。',
+      diffPage: '差异分页',
       previewUnavailable: '无法预览此版本，请刷新列表后重试',
       recoveryCopies: '恢复副本（仅供查看和复制）',
       versionHistory: '版本历史',
@@ -218,6 +222,8 @@ export const messages = {
       skippedExistingCover: '已有封面，已跳过',
       skippedUnavailableModel: '图片模型不可用，已跳过',
       generationFailed: '{step}生成失败，请重试',
+      cancel: '停止生成',
+      changed: '文章已修改，已停止生成并保留你的修改。',
       contentGeneration: 'AI 内容'
     },
     error: { request: '请求错误' }
@@ -295,6 +301,7 @@ export const messages = {
       readCode: 'Access code',
       readCodePlaceholder: 'Enter access code',
       sessionExpiredTitle: 'Session expired',
+      serviceUnavailable: 'Unable to verify your session right now. Please try again.',
       sessionExpiredMessage:
         'Your session has expired. Log in again to continue editing. Your draft is preserved.',
       loginAgain: 'Log in again'
@@ -354,6 +361,9 @@ export const messages = {
       offlineDraft: 'Offline — server saves paused',
       draftCreationFailed: 'Could not create draft',
       editorLoadFailed: 'Could not load the article. Try again.',
+      editorModuleFailed: 'Editor failed to load. Try again or refresh the page.',
+      diffLimited: 'This comparison is too large. Showing the original versions instead.',
+      diffPage: 'Diff pages',
       previewUnavailable: 'Preview unavailable. Refresh the list and try again.',
       recoveryCopies: 'Recovery copies (view and copy only)',
       versionHistory: 'Version history',
@@ -444,6 +454,8 @@ export const messages = {
       skippedExistingCover: 'Skipped because a cover already exists',
       skippedUnavailableModel: 'Skipped because the image model is unavailable',
       generationFailed: 'Failed to generate {step}. Please retry',
+      cancel: 'Stop generating',
+      changed: 'Generation stopped because the article changed. Your edits were kept.',
       contentGeneration: 'AI content'
     },
     error: { request: 'Request error' }

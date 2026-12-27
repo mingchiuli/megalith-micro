@@ -48,6 +48,48 @@ describe('BlogVersionPanel', () => {
 
   afterEach(() => vi.restoreAllMocks())
 
+  it('discards stale previews and cancels comparisons on drawer close', async () => {
+    const page = versionPage(11)
+    mocks.GET.mockResolvedValueOnce(page)
+    const wrapper = mount(BlogVersionPanel, {
+      props: { blogId: 11, visible: true },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    const state = (
+      wrapper.vm as unknown as {
+        $: {
+          setupState: {
+            viewVersion: (version: BlogVersionSummary) => Promise<void>
+            compareWithPrevious: (version: BlogVersionSummary) => Promise<void>
+            selectedVersion?: BlogVersion
+            comparison?: unknown
+          }
+        }
+      }
+    ).$.setupState
+    const old = Promise.withResolvers<BlogVersionSummary>()
+    const first = page.content[0]!
+    const next = { ...first, id: 111, versionNo: 2 }
+    mocks.GET.mockReturnValueOnce(old.promise).mockResolvedValueOnce(next)
+    const pending = state.viewVersion(first)
+    await state.viewVersion(next)
+    old.resolve(first)
+    await pending
+    expect(mocks.GET.mock.calls[1]![1].signal.aborted).toBe(true)
+    expect(state.selectedVersion?.id).toBe(next.id)
+
+    const compare = Promise.withResolvers<unknown>()
+    mocks.GET.mockReturnValueOnce(compare.promise)
+    const loading = state.compareWithPrevious(next)
+    await setPanelProps(wrapper, { visible: false })
+    expect(mocks.GET.mock.calls[3]![1].signal.aborted).toBe(true)
+    compare.resolve({ previous: first, current: next })
+    await loading
+    expect(state.comparison).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('loads versions when opened and reloads when the article changes', async () => {
     mocks.GET.mockImplementation((url: string) => {
       const blogId = url.includes('/blog/11/') ? 11 : 12

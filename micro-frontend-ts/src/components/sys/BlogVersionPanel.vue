@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { diffLines } from 'diff'
+import { compareVersions } from '@/utils/compareVersions'
+import type { DiffLine } from '@/utils/versionDiff'
 import { getCurrentInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useHttp } from '@/http/http'
@@ -45,13 +46,33 @@ const restoringVersionId = ref<number>()
 const mode = ref<'split' | 'unified'>('split')
 let versionRequest = 0
 
-type DiffLine = {
-  left: string
-  right: string
-  leftType: 'same' | 'removed' | 'empty'
-  rightType: 'same' | 'added' | 'empty'
-  number: number
-}
+let previewRequest: AbortController | undefined
+let compareRequest: AbortController | undefined
+const lines = shallowRef<DiffLine[] | null>([])
+const diffPage = ref(1)
+const linesPerPage = 200
+const offset = computed(() => (diffPage.value - 1) * linesPerPage)
+const pageLines = computed(() => lines.value?.slice(offset.value, offset.value + linesPerPage))
+
+watch(
+  viewVisible,
+  (open) => {
+    if (!open) previewRequest?.abort()
+  },
+  { flush: 'sync' }
+)
+watch(
+  compareVisible,
+  (open) => {
+    if (!open) compareRequest?.abort()
+  },
+  { flush: 'sync' }
+)
+onBeforeUnmount(() => {
+  versionRequest++
+  previewRequest?.abort()
+  compareRequest?.abort()
+})
 
 const loadVersions = async () => {
   if (!props.blogId) return
@@ -77,30 +98,48 @@ const loadVersions = async () => {
 }
 
 const compareWithPrevious = async (version: BlogVersionSummary) => {
+  compareRequest?.abort()
+  compareRequest = new AbortController()
+  const { signal } = compareRequest
+  comparison.value = undefined
+  lines.value = []
+  diffPage.value = 1
   compareLoading.value = true
   compareVisible.value = true
   try {
-    comparison.value = await GET<BlogVersionComparison>(
-      API_ENDPOINTS.BLOG_ADMIN.COMPARE_VERSION(props.blogId, version.id)
+    const result = await GET<BlogVersionComparison>(
+      API_ENDPOINTS.BLOG_ADMIN.COMPARE_VERSION(props.blogId, version.id),
+      { signal }
     )
+    if (signal.aborted) return
+    const rows = await compareVersions(result.previous.content, result.current.content, signal)
+    if (signal.aborted) return
+    comparison.value = result
+    lines.value = rows
   } catch {
-    compareVisible.value = false
+    if (!signal.aborted) compareVisible.value = false
   } finally {
-    compareLoading.value = false
+    if (!signal.aborted) compareLoading.value = false
   }
 }
 
 const viewVersion = async (version: BlogVersionSummary) => {
+  previewRequest?.abort()
+  previewRequest = new AbortController()
+  const { signal } = previewRequest
+  selectedVersion.value = undefined
   viewLoading.value = true
   viewVisible.value = true
   try {
-    selectedVersion.value = await GET<BlogVersion>(
-      API_ENDPOINTS.BLOG_ADMIN.GET_VERSION(props.blogId, version.id)
+    const result = await GET<BlogVersion>(
+      API_ENDPOINTS.BLOG_ADMIN.GET_VERSION(props.blogId, version.id),
+      { signal }
     )
+    if (!signal.aborted) selectedVersion.value = result
   } catch {
-    viewVisible.value = false
+    if (!signal.aborted) viewVisible.value = false
   } finally {
-    viewLoading.value = false
+    if (!signal.aborted) viewLoading.value = false
   }
 }
 
@@ -153,48 +192,6 @@ const restoreVersion = async (version: BlogVersionSummary) => {
   }
 }
 
-const splitLines = computed<DiffLine[]>(() => {
-  if (!comparison.value) return []
-  const changes = diffLines(comparison.value.previous.content, comparison.value.current.content)
-  const rows: DiffLine[] = []
-  let number = 1
-  for (const change of changes) {
-    const lines = change.value.replace(/\n$/, '').split('\n')
-    if (change.removed) {
-      lines.forEach((line) => {
-        rows.push({
-          left: line,
-          right: '',
-          leftType: 'removed',
-          rightType: 'empty',
-          number: number++
-        })
-      })
-    } else if (change.added) {
-      lines.forEach((line) => {
-        rows.push({
-          left: '',
-          right: line,
-          leftType: 'empty',
-          rightType: 'added',
-          number: number++
-        })
-      })
-    } else {
-      lines.forEach((line) => {
-        rows.push({
-          left: line,
-          right: line,
-          leftType: 'same',
-          rightType: 'same',
-          number: number++
-        })
-      })
-    }
-  }
-  return rows
-})
-
 const changedFields = computed(() => {
   if (!comparison.value) return []
   const { previous, current } = comparison.value
@@ -212,6 +209,8 @@ const searchVersions = () => {
 }
 
 const resetPanel = () => {
+  versionRequest++
+  lines.value = []
   keyword.value = ''
   page.value = 1
   total.value = 0
@@ -222,18 +221,15 @@ const resetPanel = () => {
   viewVisible.value = false
   viewLoading.value = false
   selectedVersion.value = undefined
-  restoringVersionId.value = undefined
   mode.value = 'split'
 }
 
 watch(
   [visible, () => props.blogId],
   ([isVisible, blogId], [wasVisible, previousBlogId]) => {
-    if (!isVisible) return
-    if (!wasVisible || blogId !== previousBlogId) {
-      resetPanel()
-      void loadVersions()
-    }
+    if (isVisible && wasVisible && blogId === previousBlogId) return
+    resetPanel()
+    if (isVisible) void loadVersions()
   },
   { immediate: true }
 )
@@ -356,7 +352,7 @@ watch(
   >
     <el-skeleton :loading="compareLoading" animated :rows="12">
       <template #default>
-        <el-radio-group v-model="mode" class="compare-mode">
+        <el-radio-group v-if="lines" v-model="mode" class="compare-mode">
           <el-radio-button value="split">{{ t('admin.splitDiff') }}</el-radio-button>
           <el-radio-button value="unified">{{ t('admin.unifiedDiff') }}</el-radio-button>
         </el-radio-group>
@@ -372,33 +368,42 @@ watch(
           </el-descriptions-item>
         </el-descriptions>
 
-        <div v-if="mode === 'split'" class="diff-grid">
+        <template v-if="!lines && comparison">
+          <el-alert type="info" :closable="false" :title="t('admin.diffLimited')" />
+          <h4>{{ t('admin.previousVersion') }}</h4>
+          <pre class="version-content">{{ comparison.previous.content }}</pre>
+          <h4>{{ t('admin.currentVersion') }}</h4>
+          <pre class="version-content">{{ comparison.current.content }}</pre>
+        </template>
+        <div v-else-if="mode === 'split'" :key="diffPage" class="diff-grid">
           <div class="diff-header">{{ t('admin.previousVersion') }}</div>
           <div class="diff-header">{{ t('admin.currentVersion') }}</div>
-          <template v-for="line in splitLines" :key="`${line.number}-${line.left}-${line.right}`">
-            <div :class="['diff-line', line.leftType]">
-              <span class="line-number">{{ line.number }}</span
-              >{{ line.left }}
+          <template v-for="(line, index) in pageLines" :key="index">
+            <div :class="['diff-line', line.kind === 'added' ? 'empty' : line.kind]">
+              <span class="line-number">{{ offset + index + 1 }}</span
+              >{{ line.kind === 'added' ? '' : line.text }}
             </div>
-            <div :class="['diff-line', line.rightType]">
-              <span class="line-number">{{ line.number }}</span
-              >{{ line.right }}
+            <div :class="['diff-line', line.kind === 'removed' ? 'empty' : line.kind]">
+              <span class="line-number">{{ offset + index + 1 }}</span
+              >{{ line.kind === 'removed' ? '' : line.text }}
             </div>
           </template>
         </div>
 
-        <div v-else class="diff-unified">
-          <template v-for="line in splitLines" :key="`${line.number}-${line.left}-${line.right}`">
-            <div v-if="line.leftType !== 'empty'" :class="['diff-line', line.leftType]">
-              <span class="line-number">{{ line.number }}</span
-              >- {{ line.left }}
-            </div>
-            <div v-if="line.rightType !== 'empty'" :class="['diff-line', line.rightType]">
-              <span class="line-number">{{ line.number }}</span
-              >+ {{ line.right }}
-            </div>
-          </template>
+        <div v-else :key="`unified-${diffPage}`" class="diff-unified">
+          <div v-for="(line, index) in pageLines" :key="index" :class="['diff-line', line.kind]">
+            <span class="line-number">{{ offset + index + 1 }}</span
+            >{{ line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ' }} {{ line.text }}
+          </div>
         </div>
+        <el-pagination
+          v-if="lines && lines.length > linesPerPage"
+          v-model:current-page="diffPage"
+          :aria-label="t('admin.diffPage')"
+          :page-size="linesPerPage"
+          :total="lines.length"
+          layout="prev, pager, next"
+        />
       </template>
     </el-skeleton>
   </el-dialog>

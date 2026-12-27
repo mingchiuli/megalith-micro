@@ -1,9 +1,13 @@
 import sanitize from 'sanitize-html'
 
+// Only numeric KaTeX layout metrics, never arbitrary style declarations.
+const mathLength = [/^-?(?:\d+|\d*\.\d+)em$/]
 const sanitizeConfig: sanitize.IOptions = {
   allowedTags: [...sanitize.defaults.allowedTags, 'details', 'img', 'summary'],
   allowedAttributes: {
     '*': ['aria-*', 'class', 'data-line', 'id', 'role', 'title'],
+    div: ['data-mermaid-revision', 'data-mermaid-block', 'data-closed'],
+    span: ['style'],
     a: ['href', 'name', 'rel', 'target'],
     details: ['open'],
     col: ['span'],
@@ -19,16 +23,18 @@ const sanitizeConfig: sanitize.IOptions = {
   allowProtocolRelative: false,
   disallowedTagsMode: 'discard',
   nestingLimit: 100,
-  parseStyleAttributes: false
-}
-
-const highlightConfig: sanitize.IOptions = {
-  allowedTags: ['b', 'em', 'i', 'mark', 'strong'],
-  allowedAttributes: {},
-  disallowedTagsMode: 'discard',
-  parseStyleAttributes: false
+  allowedStyles: {
+    span: {
+      height: mathLength,
+      top: mathLength,
+      'border-bottom-width': mathLength,
+      'min-width': mathLength,
+      'margin-right': mathLength,
+      'margin-left': mathLength,
+      'padding-left': mathLength,
+      'vertical-align': mathLength
+    }
+  }
 }
 
 export const sanitizeHtml = (html: string): string => sanitize(html, sanitizeConfig)
-
-export const sanitizeHighlight = (html: string): string => sanitize(html, highlightConfig)

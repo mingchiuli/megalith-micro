@@ -1,4 +1,5 @@
 import { createSSRApp, defineComponent, h } from 'vue'
+import { AxiosError } from 'axios'
 import { renderToString } from '@vue/server-renderer'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +55,21 @@ describe('editor bootstrap', () => {
     expect(http.GET).toHaveBeenCalledExactlyOnceWith('/sys/blog/edit/pull/echo?blogId=42')
     expect(apply).toHaveBeenCalledWith(editor)
     expect(wrapper.vm.takeTicket()).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('does not issue another protected request when session refresh is unavailable', async () => {
+    http.POST.mockRejectedValue(
+      Object.assign(new AxiosError('temporarily unavailable'), {
+        config: { url: '/token/refresh' },
+        response: { status: 503 }
+      })
+    )
+    const wrapper = mount(host)
+    await flushPromises()
+    expect(wrapper.vm.failed).toBe(true)
+    expect(http.GET).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

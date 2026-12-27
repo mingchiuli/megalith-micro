@@ -18,6 +18,10 @@ type AiGenerateForm = {
 type WorkflowStep = 0 | 1 | 2 | 3 | 4
 type FailedStep = 1 | 2 | 3 | null
 type GenerationContext = {
+  signal: AbortSignal
+  title: string
+  description: string
+  link: string
   content: string
   model: string
   think?: GenerateRequest['think']
@@ -126,7 +130,42 @@ export const useAiGenerate = (form: AiGenerateForm, imageModel: string) => {
     return model.model.toLowerCase().startsWith('gpt-oss') ? 'medium' : true
   }
 
-  const createGenerationContext = (): GenerationContext => ({
+  let active: AbortController | undefined
+  let modelsRequest: AbortController | undefined
+  let thinkingBuffer = ''
+  let thinkingTimer: ReturnType<typeof setTimeout> | undefined
+
+  const flushThinking = () => {
+    if (thinkingTimer !== undefined) globalThis.clearTimeout(thinkingTimer)
+    thinkingTimer = undefined
+    aiThinking.value = thinkingBuffer
+  }
+  const appendThinking = (chunk: string) => {
+    thinkingBuffer += chunk
+    thinkingTimer ??= globalThis.setTimeout(flushThinking, 120)
+  }
+  const cancelGeneration = () => {
+    active?.abort()
+    active = undefined
+    flushThinking()
+    aiLoading.value = false
+    imageGenerating.value = false
+    imageProgress.value = 0
+    aiPanelVisible.value = false
+    generatedImageDialogVisible.value = false
+    generatedImageBase64.value = ''
+    generatedImageUrl.value = ''
+  }
+  onBeforeUnmount(() => {
+    cancelGeneration()
+    modelsRequest?.abort()
+  })
+
+  const createGenerationContext = (signal: AbortSignal): GenerationContext => ({
+    signal,
+    title: form.title,
+    description: form.description,
+    link: form.link,
     content: form.content,
     model: aiModel.value,
     think: getThinkingOption(),
@@ -134,94 +173,71 @@ export const useAiGenerate = (form: AiGenerateForm, imageModel: string) => {
   })
 
   const loadAiModels = async () => {
+    if (modelsRequest || aiModels.value.length) return
+    modelsRequest = new AbortController()
     try {
-      const response = await aiHttpClient.get<AiModelsResp>(API_ENDPOINTS.AI.GET_MODELS)
+      const response = await aiHttpClient.get<AiModelsResp>(API_ENDPOINTS.AI.GET_MODELS, {
+        signal: modelsRequest.signal
+      })
+      modelsRequest.signal.throwIfAborted()
       aiModels.value = response.data.models
     } catch (error) {
-      logger.warn('AI 模型列表加载失败:', error)
+      if (!modelsRequest.signal.aborted) logger.warn('AI 模型列表加载失败:', error)
+    } finally {
+      modelsRequest = undefined
     }
   }
 
-  const generateTitleSummary = async (context: GenerationContext) => {
-    let fullResponse = ''
-
-    const stream = await generate({
-      model: context.model,
-      prompt: titleSummaryPrompt(context.content, context.locale),
-      stream: true,
-      think: context.think,
-      format: 'json'
-    })
-    for await (const chunk of stream) {
-      if (chunk.thinking) aiThinking.value += chunk.thinking
-      if (chunk.response) fullResponse += chunk.response
-    }
-
-    const result = parseJsonResponse(fullResponse)
-    const title = requiredString(result.title, 'title')
-    const description = requiredString(result.description, 'description')
-    form.title = title
-    form.description = description
-  }
-
-  const generateImagePrompt = async (context: GenerationContext) => {
+  const generateText = async (context: GenerationContext, prompt: string) => {
     let fullResponse = ''
     let thinkingStarted = false
-
-    const stream = await generate({
-      model: context.model,
-      prompt: imagePrompt(context.content, context.locale),
-      stream: true,
-      think: context.think,
-      format: 'json'
-    })
+    const stream = await generate(
+      {
+        model: context.model,
+        prompt,
+        stream: true,
+        think: context.think,
+        format: 'json'
+      },
+      context.signal
+    )
     for await (const chunk of stream) {
+      context.signal.throwIfAborted()
       if (chunk.thinking) {
-        if (!thinkingStarted && aiThinking.value) aiThinking.value += '\n\n'
+        if (!thinkingStarted && thinkingBuffer) appendThinking('\n\n')
         thinkingStarted = true
-        aiThinking.value += chunk.thinking
+        appendThinking(chunk.thinking)
       }
       if (chunk.response) fullResponse += chunk.response
     }
-
-    const result = parseJsonResponse(fullResponse)
-    return requiredString(result.imagePrompt, 'imagePrompt')
+    context.signal.throwIfAborted()
+    return parseJsonResponse(fullResponse)
   }
 
-  const generateImage = async (prompt: string) => {
+  const generateImage = async (prompt: string, signal: AbortSignal) => {
     let base64Image = ''
     imageGenerating.value = true
     imageProgress.value = 0
 
-    try {
-      const stream = await generate({
+    const stream = await generate(
+      {
         model: imageModel,
         prompt,
         stream: true
-      })
-      for await (const chunk of stream) {
-        if (chunk.completed !== undefined && chunk.total) {
-          imageProgress.value = Math.round((chunk.completed / chunk.total) * 100)
-        }
-        if (chunk.image) base64Image = chunk.image
+      },
+      signal
+    )
+    for await (const chunk of stream) {
+      signal.throwIfAborted()
+      if (chunk.completed !== undefined && chunk.total) {
+        imageProgress.value = Math.round((chunk.completed / chunk.total) * 100)
       }
-
-      if (!base64Image) throw new Error('AI response is missing an image')
-      generatedImageUrl.value = `data:image/png;base64,${base64Image}`
-      generatedImageBase64.value = base64Image
-      generatedImageDialogVisible.value = true
-    } finally {
-      imageGenerating.value = false
-      imageProgress.value = 0
+      if (chunk.image) base64Image = chunk.image
     }
-  }
 
-  const generateImageWorkflow = async (context: GenerationContext) => {
-    aiStep.value = 2
-    const prompt = await generateImagePrompt(context)
-    aiStep.value = 3
-    await generateImage(prompt)
-    aiStep.value = 4
+    signal.throwIfAborted()
+    if (!base64Image) throw new Error('AI response is missing an image')
+    return base64Image
   }
 
   const handleWorkflowError = (error: unknown) => {
@@ -234,20 +250,43 @@ export const useAiGenerate = (form: AiGenerateForm, imageModel: string) => {
     logger.warn('AI 生成流程失败:', error)
   }
 
-  const aiGenerate = async () => {
+  const run = async (imageOnly: boolean) => {
     if (!form.content || !aiModel.value || aiLoading.value) return
+    if (imageOnly && !imageModelAvailable.value) return
 
+    active = new AbortController()
+    const context = createGenerationContext(active.signal)
+    const { signal, content, locale } = context
+    const changed = () => {
+      signal.throwIfAborted()
+      if (
+        form.content === content &&
+        form.link === context.link &&
+        form.title === context.title &&
+        form.description === context.description
+      )
+        return false
+      aiError.value = t('ai.changed')
+      return true
+    }
     aiPanelVisible.value = true
-    aiStep.value = 1
+    generatedImageDialogVisible.value = false
+    aiStep.value = imageOnly ? 2 : 1
     failedStep.value = null
     aiError.value = ''
-    aiThinking.value = ''
+    thinkingBuffer = ''
+    flushThinking()
     imageSkipReason.value = ''
     aiLoading.value = true
-    const context = createGenerationContext()
-
     try {
-      await generateTitleSummary(context)
+      if (!imageOnly) {
+        const result = await generateText(context, titleSummaryPrompt(content, locale))
+        if (changed()) return
+        const title = requiredString(result.title, 'title')
+        const description = requiredString(result.description, 'description')
+        context.title = form.title = title
+        context.description = form.description = description
+      }
       if (form.link || !imageModelAvailable.value) {
         imageSkipReason.value = form.link
           ? t('ai.skippedExistingCover')
@@ -255,30 +294,27 @@ export const useAiGenerate = (form: AiGenerateForm, imageModel: string) => {
         aiStep.value = 4
         return
       }
-      await generateImageWorkflow(context)
+      aiStep.value = 2
+      const result = await generateText(context, imagePrompt(content, locale))
+      if (changed()) return
+      const prompt = requiredString(result.imagePrompt, 'imagePrompt')
+      aiStep.value = 3
+      const image = await generateImage(prompt, signal)
+      if (changed()) return
+      generatedImageUrl.value = `data:image/png;base64,${image}`
+      generatedImageBase64.value = image
+      generatedImageDialogVisible.value = true
+      aiStep.value = 4
     } catch (error) {
-      handleWorkflowError(error)
+      if (!signal.aborted) handleWorkflowError(error)
     } finally {
-      aiLoading.value = false
-    }
-  }
-
-  const regenerateImage = async () => {
-    if (!form.content || !aiModel.value || !imageModelAvailable.value || aiLoading.value) return
-
-    failedStep.value = null
-    aiError.value = ''
-    imageSkipReason.value = ''
-    generatedImageDialogVisible.value = false
-    aiLoading.value = true
-    const context = createGenerationContext()
-
-    try {
-      await generateImageWorkflow(context)
-    } catch (error) {
-      handleWorkflowError(error)
-    } finally {
-      aiLoading.value = false
+      if (!signal.aborted) {
+        active = undefined
+        flushThinking()
+        aiLoading.value = false
+        imageGenerating.value = false
+        imageProgress.value = 0
+      }
     }
   }
 
@@ -299,7 +335,8 @@ export const useAiGenerate = (form: AiGenerateForm, imageModel: string) => {
     generatedImageBase64,
     generatedImageDialogVisible,
     loadAiModels,
-    aiGenerate,
-    regenerateImage
+    cancelGeneration,
+    aiGenerate: () => run(false),
+    regenerateImage: () => run(true)
   }
 }

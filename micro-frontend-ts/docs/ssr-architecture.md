@@ -20,6 +20,16 @@ User and authority lists request `bootstrap=true` to include their independently
 Initial browser navigation reuses the SSR menu. Assigning a new article ID within the same
 editor does not refresh it either. Subsequent private navigations refresh in the background.
 The AI model directory loads on opening the model selector, not on mounting the editor shell.
+Ollama loads when a generation starts. A workflow has its own abort signal and checks
+the edit snapshot before applying results. Cancellation, unmount and loss of authorization
+discard pending output; streaming Markdown updates are batched.
+
+SSR fills slots in one pass over the original template so article text and serialized state
+are never interpreted as replacement strings. Search snippets render as escaped Vue text and
+attribute-free emphasis nodes. Articles, previews and AI output share `md-editor-v3`, local
+Highlight.js and one HTML sanitizer. Vite emits optional extensions as same-origin assets;
+the SSR preload walk skips URL-only assets. Math and chart engines load according to the
+preview content, without remounting the collaborative document. Comments remain external.
 
 The server renders the editor shell only. After mount, the browser requests the editor snapshot and initial WebSocket ticket together. The ticket stays in the editor instance until first use; it never enters Pinia, SSR HTML or local drafts. A legacy ticket-only response still requires the editor GET. CodeMirror, Yjs, AI model discovery and third-party comments remain client-only.
 
@@ -32,6 +42,9 @@ Login and refresh responses contain no token data. Access and refresh tokens are
 Only the gateway's `401` challenge `Bearer error="invalid_token"` permits one refresh and replay.
 Business denials and rejected read codes do not trigger a session refresh. An SSR article access
 denial hydrates as `null`, not an exception or credentials. Transient failures can retry on mount.
+Only rejected refresh credentials or an explicit account denial expire the session. Temporary
+refresh failures propagate unchanged. A failed private bootstrap does not enter the protected
+view: initial navigation shows a retry page (HTTP 503), while SPA navigation stays put.
 
 Cookie-authenticated requests are checked against the configured frontend origin at the gateway. Production cookies default to `Secure` and `SameSite=Strict`; local HTTP development must set `MEGALITH_AUTH_COOKIE_SECURE=false` for `micro-auth-rs`.
 
@@ -79,9 +92,18 @@ current article into a separate document. Version 1 metadata and Yjs draft keys 
 recovery copies and are not automatically merged into the current epoch. Without IndexedDB,
 recovery copies remain in memory until the editor is closed.
 
+Recovery replays existing IndexedDB update logs in a read-only transaction; only a live editor
+attaches `IndexeddbPersistence`. WebSocket connection and reconnection immediately exchange
+state vectors. An idle session also requests a repair every 20 seconds, below the provider's
+30-second watchdog. This does not change the ticket deadline or delay normal incremental updates.
+
 Autosaves update the server working draft even when its title, description, or content is still
 empty. Explicit version saves and publication require all three fields to be nonblank.
 Publish reuses the mounted editor's last successful version only when the article, epoch,
 draft revision and full edit snapshot match. Explicit saves still create versions. Each new
 ticket replaces the previous renewal timer. A healthy tab returning to the foreground with
 more than 15 seconds remaining keeps its connection and original deadline.
+
+Version previews and comparisons cancel obsolete reads. Large comparisons run in a disposable
+worker, with time and edit-distance limits and 200 rows per page. When the budget is exceeded
+or the worker is unavailable the dialog shows both originals instead of an incomplete diff.

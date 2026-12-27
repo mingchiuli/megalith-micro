@@ -12,10 +12,11 @@ import {
   SensitiveType
 } from '@/type/entity'
 import EditorLoadingItem from '@/components/sys/EditorLoadingItem.vue'
+import EditorLoadError from '@/components/sys/EditorLoadError.vue'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 import { API_ENDPOINTS } from '@/config/apiConfig'
 import { AI_MODELS } from '@/config/aiConfig'
-import { useAiGenerate } from '@/composables'
+import { useAiGenerate } from '@/composables/useAiGenerate'
 import { useI18n } from 'vue-i18n'
 import { useEditorBootstrap } from '@/composables/useEditorBootstrap'
 import {
@@ -24,12 +25,12 @@ import {
   createEditorYjsPersistenceKey,
   loadEditorMetadataDraft,
   loadEditorRecoveryDrafts,
+  readPersistedYjsDraft,
   type EditorMetadataDraft,
   saveEditorMetadataDraft,
   toEditorMetadataDraft
 } from '@/config/editorDraft'
 import { useEditorDraftIdentity } from '@/composables/useEditorDraftIdentity'
-import { clearYjsDraft, readPersistedYjsDraft } from '@/config/editorConfig'
 import { loginStateStore } from '@/stores'
 import { logger } from '@/utils/logger'
 import { getSensitiveTagType, getSensitiveText } from '@/utils/sensitive'
@@ -101,6 +102,7 @@ const {
   generatedImageBase64,
   generatedImageDialogVisible,
   loadAiModels,
+  cancelGeneration,
   aiGenerate,
   regenerateImage
 } = useAiGenerate(form, imageModel)
@@ -170,6 +172,7 @@ const saveDraft = async (publishing = false) => {
 
 const clearLocalDraftAfterSave = async (published: boolean) => {
   if (autosave.dirty.value || editorDisposed) return
+  const key = yjsPersistenceKey.value
   metadataWrite++
   if (metadataDraftSaveTask !== undefined) {
     globalThis.clearTimeout(metadataDraftSaveTask)
@@ -178,7 +181,9 @@ const clearLocalDraftAfterSave = async (published: boolean) => {
   await Promise.all([
     clearEditorMetadataDraft(metadataDraftKey.value),
     // Deleting an active Yjs database also detaches subsequent offline edits.
-    published ? clearYjsDraft(yjsPersistenceKey.value) : undefined
+    published
+      ? import('@/config/editorConfig').then(({ clearYjsDraft }) => clearYjsDraft(key))
+      : undefined
   ]).catch((error) => {
     logger.warn('Failed to clear the saved editor draft:', error)
   })
@@ -262,13 +267,20 @@ const dealSensitive = (payload: SensitiveItem) => {
   if (!duplicate) form.sensitiveContentList.push(payload)
 }
 
-const CustomEditorItem = defineAsyncComponent({
-  loader: () => import('@/components/sys/EditorItem.vue'),
-  loadingComponent: EditorLoadingItem,
-  delay: 200,
-  errorComponent: EditorLoadingItem,
-  timeout: 15000
-})
+const createEditor = () =>
+  defineAsyncComponent({
+    loader: () => import('@/components/sys/EditorItem.vue'),
+    loadingComponent: EditorLoadingItem,
+    delay: 200,
+    errorComponent: () =>
+      h(EditorLoadError, {
+        onRetry: () => {
+          CustomEditorItem.value = createEditor()
+        }
+      }),
+    timeout: 15000
+  })
+const CustomEditorItem = shallowRef(createEditor())
 
 const editorReady = ref(false)
 let metadataDraftReady = false
@@ -361,9 +373,9 @@ const loadRecoveryDrafts = async () => {
   // Legacy new-article drafts cannot be attributed to any individual article.
   const legacyKey = `megalith:editor:metadata:v1:${draftUserId}:new`
   const legacy = await loadEditorMetadataDraft(legacyKey).catch(() => undefined)
-  const legacyContent = await readPersistedYjsDraft(legacyKey.replace(':metadata:', ':yjs:')).catch(
-    () => ''
-  )
+  const legacyContent =
+    legacy?.content ??
+    (await readPersistedYjsDraft(legacyKey.replace(':metadata:', ':yjs:')).catch(() => ''))
   if (legacy || legacyContent)
     drafts.push({ ...(legacy ?? toEditorMetadataDraft(legacyKey, form)), content: legacyContent })
   const legacyBlogKey = `megalith:editor:metadata:v1:${draftUserId}:${blogId}`
@@ -378,8 +390,13 @@ const loadRecoveryDrafts = async () => {
   ]
 }
 
-const handleEpochChanged = async () => {
+const onAuthorizationPaused = () => {
+  cancelGeneration()
   collaborationReady.value = false
+}
+
+const handleEpochChanged = async () => {
+  onAuthorizationPaused()
   metadataDraftReady = false
   editorReady.value = false
   loadContent.value = true
@@ -418,7 +435,7 @@ const saveShortcut = (event: KeyboardEvent) => {
 
 watch(sessionExpired, (expired) => {
   if (!expired) return
-  collaborationReady.value = false
+  onAuthorizationPaused()
   flushMetadata()
 })
 
@@ -492,6 +509,7 @@ onBeforeUnmount(() => {
             :content-ready="Boolean(form.content)"
             :manage-metadata="permissions.manageMetadata && !sessionExpired"
             @generate="handleAiGenerate"
+            @cancel="cancelGeneration"
           />
         </template>
 
@@ -530,7 +548,7 @@ onBeforeUnmount(() => {
             :take-initial-ticket="takeTicket"
             :collaboration-epoch="form.collaborationEpoch"
             @epoch-changed="handleEpochChanged"
-            @authorization-paused="collaborationReady = false"
+            @authorization-paused="onAuthorizationPaused"
             v-model:content="form.content"
             @ready="onCollaborationReady"
             @reconnecting="reconnecting = true"

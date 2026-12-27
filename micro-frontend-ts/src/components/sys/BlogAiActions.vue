@@ -11,7 +11,7 @@ defineProps<{
   manageMetadata: boolean
 }>()
 
-const emit = defineEmits<{ generate: []; openModels: [] }>()
+const emit = defineEmits<{ generate: []; openModels: []; cancel: [] }>()
 const model = defineModel<string>('model', { required: true })
 const { t } = useI18n()
 </script>
@@ -26,8 +26,9 @@ const { t } = useI18n()
     >
       <el-option v-for="item in models" :key="item.name" :label="item.name" :value="item.model" />
     </el-select>
+    <el-button v-if="loading" size="small" @click="emit('cancel')">{{ t('ai.cancel') }}</el-button>
     <el-button
-      v-if="checkButtonAuth(ButtonAuth.SYS_EDIT_AI)"
+      v-else-if="checkButtonAuth(ButtonAuth.SYS_EDIT_AI)"
       type="primary"
       plain
       size="small"

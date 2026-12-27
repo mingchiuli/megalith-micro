@@ -1,4 +1,7 @@
 import { config } from 'md-editor-v3'
+import cropperJs from 'cropperjs/dist/cropper.min.js?url'
+import cropperCss from 'cropperjs/dist/cropper.min.css?url'
+import screenfull from 'screenfull'
 import { Compartment, type Extension } from '@codemirror/state'
 import * as Y from 'yjs'
 import { yCollab } from 'y-codemirror.next'
@@ -135,7 +138,6 @@ export const createCollaborationSession = async (
       throw new Error('IndexedDB is unavailable')
     }
     persistence = new IndexeddbPersistence(persistenceKey, ydoc)
-    persistence._db?.catch(() => undefined)
     await waitForIndexedDb(persistence)
     registerPersistence(persistenceKey, persistence)
   } catch (error) {
@@ -156,7 +158,9 @@ export const createCollaborationSession = async (
       token: collaborationToken
     },
     connect: false,
-    resyncInterval: 3000,
+    // Initial sync and every reconnect exchange vectors. Keep a repair
+    // interval below y-websocket's 30s no-message watchdog.
+    resyncInterval: 20_000,
     maxBackoffTime: 10000,
     disableBc: false
   })
@@ -250,7 +254,25 @@ export const createCollaborationSession = async (
   }
 }
 
+const loadMarkdownPlugin = () => import('prettier/plugins/markdown')
+
 config({
+  editorExtensions: {
+    screenfull: { instance: screenfull },
+    cropper: { js: cropperJs, css: cropperCss },
+    prettier: {
+      parserMarkdownInstance: loadMarkdownPlugin,
+      prettierInstance: {
+        async format(text: string, options: { plugins: Array<typeof loadMarkdownPlugin> }) {
+          const [prettier, ...plugins] = await Promise.all([
+            import('prettier/standalone'),
+            ...options.plugins.map((load) => load())
+          ] as const)
+          return prettier.format(text, { parser: 'markdown', plugins })
+        }
+      }
+    }
+  },
   codeMirrorExtensions(extensions) {
     return [
       ...extensions,
@@ -261,17 +283,3 @@ config({
     ]
   }
 })
-
-export const readPersistedYjsDraft = async (persistenceKey: string): Promise<string> => {
-  if (typeof globalThis.indexedDB === 'undefined') return ''
-  const doc = new Y.Doc()
-  const persistence = new IndexeddbPersistence(persistenceKey, doc)
-  persistence._db?.catch(() => undefined)
-  try {
-    await waitForIndexedDb(persistence)
-    return doc.getText().toString()
-  } finally {
-    await persistence.destroy()
-    doc.destroy()
-  }
-}

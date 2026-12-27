@@ -13,7 +13,7 @@ import InfiniteScrollFooter from '@/components/InfiniteScrollFooter.vue'
 import { Status } from '@/type/entity'
 import { buildCommonUrls } from '@/config/apiConfig'
 import { Moon, Sunny } from '@element-plus/icons-vue'
-import { sanitizeHighlight } from '@/utils/sanitize'
+import SearchHighlight from '@/components/SearchHighlight'
 import { useUniversalData } from '@/composables'
 
 type FeedPayload =
@@ -173,8 +173,6 @@ onBeforeUnmount(() => {
   }
 })
 
-const highlighted = (label: string, html: string) => sanitizeHighlight(label + html)
-
 const goToBack = () => {
   const name = tabStore().editableTabsValue || menuStore().menuTree?.name
   void router.push(name ? { name } : '/backend')
@@ -247,26 +245,10 @@ const goToBack = () => {
                 {{ blog.title }}
               </button>
               <p v-if="!blog.highlight">{{ blog.description }}</p>
-              <template v-if="blog.highlight?.title">
-                <p
-                  v-for="(title, key) in blog.highlight.title"
-                  v-bind:key="key"
-                  v-html="highlighted(`${$t('common.title')}: `, title)"
-                ></p>
-              </template>
-              <template v-if="blog.highlight?.description">
-                <p
-                  v-for="(description, key) in blog.highlight.description"
-                  v-bind:key="key"
-                  v-html="highlighted(`${$t('common.description')}: `, description)"
-                ></p>
-              </template>
-              <template v-if="blog.highlight?.content">
-                <p
-                  v-for="(content, key) in blog.highlight.content"
-                  v-bind:key="key"
-                  v-html="highlighted(`${$t('common.content')}: `, content)"
-                ></p>
+              <template v-for="field in ['title', 'description', 'content'] as const" :key="field">
+                <p v-for="(fragment, index) in blog.highlight?.[field]" :key="index">
+                  {{ $t(`common.${field}`) }}: <SearchHighlight :text="fragment" />
+                </p>
               </template>
             </el-card>
           </el-timeline-item>

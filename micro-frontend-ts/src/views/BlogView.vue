@@ -4,10 +4,8 @@ import { useHttp } from '@/http/http'
 import type { BlogExhibit } from '@/type/entity'
 import Catalogue from '@/components/CatalogueItem.vue'
 import { API_ENDPOINTS } from '@/config/apiConfig'
-import { MdPreview } from 'md-editor-v3'
-import 'md-editor-v3/lib/preview.css'
+import MarkdownPreview from '@/components/MarkdownPreview.vue'
 import { blogsStore, protectedBlogStore, themeStore } from '@/stores'
-import { sanitizeHtml } from '@/utils/sanitize'
 import { useUniversalData } from '@/composables'
 import { useHead } from '@unhead/vue'
 
@@ -21,8 +19,6 @@ const loadingCatalogue = ref(true)
 
 // 主题管理
 const theme = themeStore()
-const { isDark } = storeToRefs(theme)
-const editorTheme = computed(() => (isDark.value ? 'dark' : 'light'))
 
 const blog = reactive<BlogExhibit>({
   title: '',
@@ -59,6 +55,7 @@ const fetchBlog = async () => {
     // Hydrate a definitive denial, never the Axios error (which can contain cookies).
     if (
       isAxiosError(error) &&
+      error.config?.url !== API_ENDPOINTS.AUTH.TOKEN_REFRESH &&
       (error.response?.status === 403 ||
         (error.response?.status === 401 && error.response.data?.code === 10))
     )
@@ -136,12 +133,11 @@ useHead(() => ({
       </template>
     </el-skeleton>
     <el-card shadow="never" class="content" v-show="!loading">
-      <md-preview
+      <MarkdownPreview
+        v-if="blog.content"
         id="preview-only"
-        v-model="blog.content"
-        :showCodeRowNumber="true"
-        :theme="editorTheme"
-        :sanitize="sanitizeHtml"
+        :content="blog.content"
+        line-numbers
         @on-html-changed="renderCatalogue"
       />
     </el-card>

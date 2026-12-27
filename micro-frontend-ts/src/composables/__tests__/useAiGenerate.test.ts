@@ -74,7 +74,34 @@ const mockImagePrompt = () => {
 
 describe('useAiGenerate', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+  })
+
+  it('keeps edits made while the title is being generated', async () => {
+    const { form, workflow } = createWorkflow()
+    mockTitleSummary()
+    const pending = workflow.aiGenerate()
+    form.title = '手动修改'
+    await pending
+    expect(form.title).toBe('手动修改')
+    expect(form.description).toBe('')
+    expect(workflow.aiError.value).toContain('已修改')
+    expect(generate).toHaveBeenCalledOnce()
+  })
+
+  it.each(['unmount', 'cancel'])('aborts on %s and ignores stale chunks', async (action) => {
+    const { form, workflow, wrapper } = createWorkflow()
+    mockTitleSummary()
+    const pending = workflow.aiGenerate()
+    const signal = vi.mocked(generate).mock.calls[0]![1]
+    if (action === 'unmount') wrapper.unmount()
+    else workflow.cancelGeneration()
+    await pending
+    expect(signal.aborted).toBe(true)
+    expect(form.title).toBe('')
+    expect(workflow.aiThinking.value).toBe('')
+    expect(workflow.aiLoading.value).toBe(false)
+    expect(workflow.failedStep.value).toBeNull()
   })
 
   it('runs title, prompt and image generation in order', async () => {

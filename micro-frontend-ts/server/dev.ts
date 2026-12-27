@@ -9,7 +9,8 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const styleCache = new Map<string, string[]>()
 let entryStyleCache: string[] | undefined
 
-const isStyleModule = (id: string): boolean => /\.css($|\?)/.test(id) || /[?&]type=style/.test(id)
+const isStyleModule = (id: string): boolean =>
+  !/[?&]url(?:&|$)/.test(id) && (/\.css($|\?)/.test(id) || /[?&]type=style/.test(id))
 
 const moduleUrl = (id: string, url?: string | null): string => {
   const value = url ?? id

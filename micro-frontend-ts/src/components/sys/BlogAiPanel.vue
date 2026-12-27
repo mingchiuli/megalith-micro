@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import { Colors } from '@/type/entity'
-import { render } from '@/utils/markdown'
 import { useI18n } from 'vue-i18n'
 
+const MarkdownPreview = defineAsyncComponent(() => import('@/components/MarkdownPreview.vue'))
 const props = defineProps<{
   visible: boolean
   step: number
@@ -32,7 +32,6 @@ const thinkingContent = computed(() => {
   if (props.error) return t('ai.noThinking')
   return props.thinkingSupported ? t('ai.waitingThinking') : t('ai.unsupportedThinking')
 })
-const thinkingHtml = computed(() => render(thinkingContent.value))
 </script>
 
 <template>
@@ -61,7 +60,10 @@ const thinkingHtml = computed(() => render(thinkingContent.value))
 
     <el-collapse v-model="thinkingCollapse" class="thinking-collapse">
       <el-collapse-item :title="`💭 ${t('ai.thinking')}`" name="thinking">
-        <div ref="thinkingRef" class="thinking-content" v-html="thinkingHtml"></div>
+        <div ref="thinkingRef" class="thinking-content">
+          <MarkdownPreview v-if="thinking" :content="thinking" />
+          <template v-else>{{ thinkingContent }}</template>
+        </div>
       </el-collapse-item>
     </el-collapse>
 

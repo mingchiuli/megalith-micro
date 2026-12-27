@@ -100,4 +100,48 @@ describe('editorConfig', () => {
     expect(events).toContain('persistence-error')
     session.destroy()
   })
+
+  it('repairs idle sessions every 20 seconds and syncs immediately on reconnect', async () => {
+    vi.useFakeTimers()
+    const vectors = vi.fn()
+    class Socket {
+      static OPEN = 1
+      readyState = Socket.OPEN
+      onopen?: () => void
+      constructor() {
+        queueMicrotask(() => this.onopen?.())
+      }
+      send(data: Uint8Array) {
+        if (data[0] === 0 && data[1] === 0) vectors()
+      }
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', Socket)
+    try {
+      const session = await createCollaborationSession(
+        'idle',
+        'ticket',
+        { id: 7, nickname: 'Chiu', avatar: '' },
+        () => {},
+        'megalith:editor:yjs:v2:7:42:epoch'
+      )
+      try {
+        session.connect()
+        await vi.advanceTimersByTimeAsync(19_999)
+        expect(vectors).toHaveBeenCalledOnce()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(vectors).toHaveBeenCalledTimes(2)
+        session.restart('renewed')
+        await vi.advanceTimersByTimeAsync(1)
+        expect(vectors).toHaveBeenCalledTimes(3)
+      } finally {
+        session.destroy()
+      }
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(vectors).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
 })

@@ -8,6 +8,8 @@ import {
   type Router
 } from 'vue-router'
 import { storeToRefs, type Pinia } from 'pinia'
+import { isAxiosError } from 'axios'
+import { sessionRejected } from '@/http/axios'
 import { RoutesEnum, type Button, type Menu, type MenuNode, type UserInfo } from '@/type/entity'
 import {
   adminListsStore,
@@ -112,6 +114,16 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
     // Public data requests carry their own cookies. A cookie hint is not a restored session.
     if (to.name === 'intro' || to.name === 'blogs' || to.name === 'blog') return
     if (!loginState.login && !privateRoute) return
+    const unavailableKey = `session-unavailable:${to.path}`
+    if (
+      privateRoute &&
+      !server &&
+      from === START_LOCATION &&
+      ssrDataStore(pinia).take(unavailableKey)
+    ) {
+      to.meta.status = 503
+      return
+    }
 
     try {
       let menuTree = menuStore(pinia).menuTree
@@ -140,7 +152,16 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
         rematchingPath = to.fullPath
         return to.fullPath
       }
-    } catch {
+    } catch (error) {
+      if (isAxiosError(error) && !sessionRejected(error)) {
+        // Never enter a private view on a failed bootstrap. Keep the previous
+        // page for SPA navigation, or show a retry page on a cold start.
+        if (!privateRoute) return
+        if (from !== START_LOCATION) return false
+        if (server) ssrDataStore(pinia).set(unavailableKey, true)
+        to.meta.status = 503
+        return
+      }
       clearAuthStores(router, pinia)
       if (privateRoute) return { name: 'login', query: { redirect: to.fullPath } }
     }

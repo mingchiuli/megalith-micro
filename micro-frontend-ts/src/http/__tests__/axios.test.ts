@@ -188,6 +188,30 @@ describe('createHttpClients SSR context', () => {
     expect(refreshCalls).toBe(0)
   })
 
+  it.each([429, 502, 503, 504, 403, undefined])(
+    'propagates a failed refresh (%s) without expiring the session',
+    async (status) => {
+      const onUnauthorized = vi.fn()
+      const onError = vi.fn()
+      const adapter = vi.fn(async (config: InternalAxiosRequestConfig) => {
+        if (config.url !== '/token/refresh') throw unauthorized(config)
+        throw new AxiosError(
+          'unavailable',
+          'ERR_NETWORK',
+          config,
+          undefined,
+          status ? { ...response(config), status } : undefined
+        )
+      })
+      axios.defaults.adapter = adapter
+      const { httpClient } = createHttpClients({ onUnauthorized, onError })
+      await expect(httpClient.get('/protected')).rejects.toThrow('unavailable')
+      expect(adapter).toHaveBeenCalledTimes(2)
+      expect(onUnauthorized).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledOnce()
+    }
+  )
+
   it('notifies the app once when the refresh token is rejected', async () => {
     let refreshCalls = 0
     const onUnauthorized = vi.fn()
@@ -205,9 +229,10 @@ describe('createHttpClients SSR context', () => {
       onUnauthorized
     })
 
-    await expect(httpClient.get('/protected')).rejects.toMatchObject({
-      response: { status: 401 }
-    })
+    const results = await Promise.allSettled([httpClient.get('/protected'), httpClient.get('/two')])
+    expect(results).toMatchObject(
+      Array(2).fill({ status: 'rejected', reason: { response: { status: 401 } } })
+    )
     expect(refreshCalls).toBe(1)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })

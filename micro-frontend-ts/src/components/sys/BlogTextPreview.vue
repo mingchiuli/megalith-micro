@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { useHttp } from '@/http/http'
-import { render } from '@/utils/markdown'
+
+const MarkdownPreview = defineAsyncComponent(() => import('@/components/MarkdownPreview.vue'))
 
 const props = withDefaults(
   defineProps<{
@@ -26,8 +27,10 @@ const preview = computed(() => {
 const body = shallowRef<string>()
 const pending = ref(false)
 const failed = ref(false)
+const opened = ref(false)
 const controller = new AbortController()
 const load = async () => {
+  opened.value = true
   if (!props.bodyUrl || pending.value || body.value !== undefined) return
   pending.value = true
   failed.value = false
@@ -55,7 +58,7 @@ onBeforeUnmount(() => controller.abort())
     <template #default>
       <span v-if="failed">{{ $t('admin.previewUnavailable') }}</span>
       <span v-else-if="pending">{{ preview }} …</span>
-      <span v-else-if="markdown" v-html="render(body ?? text)" />
+      <MarkdownPreview v-else-if="markdown && opened" :content="body ?? text" />
       <span v-else>{{ text }}</span>
     </template>
     <template #reference

@@ -5,7 +5,7 @@ import type { BlogDesc, SearchPage } from '@/type/entity'
 import { Document, Loading, Search } from '@element-plus/icons-vue'
 import type { InputInstance } from 'element-plus'
 import { buildCommonUrls } from '@/config/apiConfig'
-import { sanitizeHighlight } from '@/utils/sanitize'
+import SearchHighlight from '@/components/SearchHighlight'
 import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 const { GET } = useHttp()
@@ -157,15 +157,14 @@ const submit = () => {
       >
         <el-icon><Document /></el-icon>
         <div class="excerpt">
-          <strong
-            v-if="item.highlight?.title?.length"
-            v-html="sanitizeHighlight(item.highlight.title.join(' … '))"
-          />
+          <strong v-if="item.highlight?.title?.length">
+            <SearchHighlight :text="item.highlight.title.join(' … ')" />
+          </strong>
           <strong v-else>{{ item.title }}</strong>
           <span v-for="field in ['description', 'content'] as const" :key="field">
             <template v-if="item.highlight?.[field]?.length">
               {{ t(`common.${field}`) }} ·
-              <span v-html="sanitizeHighlight(item.highlight[field].join(' … '))" />
+              <SearchHighlight :text="item.highlight[field].join(' … ')" />
             </template>
           </span>
         </div>

@@ -44,6 +44,7 @@ export type ClientManifestChunk = {
   file: string
   css?: string[]
   imports?: string[]
+  assets?: string[]
 }
 
 export type ClientManifest = Record<string, ClientManifestChunk>
@@ -115,17 +116,21 @@ export const renderSsrPage = async (
   }
   const htmlAttrs = result.htmlAttrs.trim()
   const bodyAttrs = result.bodyAttrs.trim()
-  const html = template
-    .replace('<html lang="en">', `<html ${htmlAttrs || 'lang="en"'}>`)
-    .replace('<body>', bodyAttrs ? `<body ${bodyAttrs}>` : '<body>')
-    .replace('<!--app-head-->', `${result.headTags}${preloadLinks}${additionalStyles}`)
-    .replace('<!--app-html-->', result.appHtml)
-    .replace(
-      '<!--app-state-->',
-      `<script id="__MEGALITH_STATE__" type="application/json">${result.state}</script>`
-    )
-    .replace('<!--app-teleports-->', renderTeleports(result.teleports))
-    .replace('<!--app-body-tags-->', result.bodyTags)
+  // Only process the original template. Markdown and serialized state may contain
+  // both slot markers and replacement sequences such as $$ or $&.
+  const slots: Record<string, string> = {
+    '<html lang="en">': `<html ${htmlAttrs || 'lang="en"'}>`,
+    '<body>': bodyAttrs ? `<body ${bodyAttrs}>` : '<body>',
+    '<!--app-head-->': `${result.headTags}${preloadLinks}${additionalStyles}`,
+    '<!--app-html-->': result.appHtml,
+    '<!--app-state-->': `<script id="__MEGALITH_STATE__" type="application/json">${result.state}</script>`,
+    '<!--app-teleports-->': renderTeleports(result.teleports),
+    '<!--app-body-tags-->': result.bodyTags
+  }
+  const html = template.replace(
+    /<html lang="en">|<body>|<!--app-[\w-]+-->/g,
+    (slot) => slots[slot] ?? slot
+  )
 
   headers.push(['Cache-Control', 'private, no-store'], ['Content-Type', 'text/html; charset=utf-8'])
   return { status: result.status, route: result.route, headers, body: html }
@@ -151,10 +156,8 @@ const linkedAssets = (template: string): Set<string> => {
 const manifestKey = (file: string): string => (file.startsWith('/') ? file.slice(1) : file)
 
 /**
- * The SSR manifest only maps a rendered component to its own chunk. Component styles
- * imported by that chunk are declared in the client manifest instead, so the route has
- * to be expanded transitively. Without them the browser paints the server HTML before
- * the component CSS arrives, which flashes unstyled controls on slow connections.
+ * Expand static imports for first-paint styles, but not assets referenced by URL.
+ * Vite also lists those assets (including optional classic scripts) in the SSR manifest.
  */
 function renderPreloadLinks(
   modules: Set<string>,
@@ -166,8 +169,10 @@ function renderPreloadLinks(
   const queued = new Set<string>()
   const visitedChunks = new Set<string>()
   const keyByFile = new Map<string, string>()
+  const urlAssets = new Set<string>()
   for (const [key, chunk] of Object.entries(clientManifest ?? {})) {
     keyByFile.set(manifestKey(chunk.file), key)
+    for (const asset of chunk.assets ?? []) urlAssets.add(manifestKey(asset))
   }
 
   const enqueue = (file: string) => {
@@ -189,6 +194,7 @@ function renderPreloadLinks(
 
   for (const id of modules) {
     for (const file of ssrManifest[id] ?? []) {
+      if (urlAssets.has(manifestKey(file))) continue
       enqueue(file)
       const key = keyByFile.get(manifestKey(file))
       if (key !== undefined) visitChunk(key)

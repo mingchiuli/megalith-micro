@@ -179,7 +179,7 @@ const gateway = Bun.serve({
         data: {
           title: 'Standalone SSR blog',
           description: 'Standalone sanitizer smoke test',
-          content: '**Rendered by the standalone server**',
+          content: "**Rendered by the standalone server**\n\n`$$ $& $' $\\` `",
           avatar: '',
           readCount: 1,
           nickname: 'SSR',
@@ -253,7 +253,13 @@ try {
 
   const blog = await fetch(`${baseUrl}/blog/standalone-smoke`)
   assert.equal(blog.status, 200)
-  assert.match(await blog.text(), /<title>Standalone SSR blog<\/title>/)
+  const articleHtml = await blog.text()
+  assert.match(articleHtml, /<title>Standalone SSR blog<\/title>/)
+  assert.doesNotMatch(articleHtml, /<link[^>]+\/assets\/(?:mermaid|echarts|katex)\.min-/)
+  const state = articleHtml.match(/<script id="__MEGALITH_STATE__"[^>]*>(.*?)<\/script>/s)?.[1]
+  assert.ok(
+    state && JSON.parse(state).some((s: unknown) => typeof s === 'string' && s.includes("$$ $& $'"))
+  )
   const denied = await fetch(`${baseUrl}/blog/restricted`)
   assert.match(await denied.text(), /没有权限阅读这篇文章/)
   assert.deepEqual(deniedReads, ['/public/blog/info/restricted'])
@@ -333,6 +339,12 @@ try {
       assert.equal(response.status, 200, `${path} must render while the gateway is unreachable`)
       await response.arrayBuffer()
     }
+    const privatePage = await fetch(`http://127.0.0.1:${degradedPort}/sys/users`, {
+      headers: { cookie: 'megalith_access_token=smoke' },
+      redirect: 'manual'
+    })
+    assert.equal(privatePage.status, 503)
+    assert.match(await privatePage.text(), /暂时无法确认登录状态/)
     const health = await fetch(`http://127.0.0.1:${degradedPort}/actuator/health`)
     assert.equal(health.status, 200, 'SSR process must survive an unreachable gateway')
     await health.arrayBuffer()

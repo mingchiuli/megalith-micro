@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { buttonStore } from '@/stores'
 import { RoutesEnum, RoutesStatus, type Button, type Menu, type MenuNode } from '@/type/entity'
 import { cleanJsonResponse, diff, findMenuByPath } from '@/utils/common'
-import { render } from '@/utils/markdown'
+import MarkdownPreview from '@/components/MarkdownPreview.vue'
 import { findOccurrences } from '@/utils/sensitive'
 import { checkButtonAuth, getButtonTitle, getButtonType } from '@/utils/permissions'
 
@@ -41,15 +42,16 @@ describe('frontend utilities', () => {
 
   describe('render', () => {
     it('将 markdown 渲染为 HTML', () => {
-      const html = render('# Title\n\nhello')
-      expect(html).toContain('<h1>Title</h1>')
-      expect(html).toContain('<p>hello</p>')
+      const view = mount(MarkdownPreview, { props: { content: '# Title\n\nhello' } })
+      expect(view.get('h1').text()).toContain('Title')
+      expect(view.get('p').text()).toBe('hello')
+      view.unmount()
     })
 
-    it('支持 fenced code 高亮', () => {
-      const html = render('```js\nconst a = 1\n```')
-      expect(html).toContain('<pre>')
-      expect(html).toContain('<code')
+    it('支持 fenced code 高亮', async () => {
+      const view = mount(MarkdownPreview, { props: { content: '```js\nconst a = 1\n```' } })
+      await vi.waitFor(() => expect(view.get('pre code .hljs-keyword').text()).toBe('const'))
+      view.unmount()
     })
   })
 
