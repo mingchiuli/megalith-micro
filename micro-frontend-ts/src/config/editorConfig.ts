@@ -1,6 +1,4 @@
 import { config } from 'md-editor-v3'
-import cropperJs from 'cropperjs/dist/cropper.min.js?url'
-import cropperCss from 'cropperjs/dist/cropper.min.css?url'
 import screenfull from 'screenfull'
 import { Compartment, type Extension } from '@codemirror/state'
 import * as Y from 'yjs'
@@ -259,7 +257,6 @@ const loadMarkdownPlugin = () => import('prettier/plugins/markdown')
 config({
   editorExtensions: {
     screenfull: { instance: screenfull },
-    cropper: { js: cropperJs, css: cropperCss },
     prettier: {
       parserMarkdownInstance: loadMarkdownPlugin,
       prettierInstance: {

@@ -580,9 +580,9 @@ const handleVisibilityChange = () => {
 }
 
 const onUploadImg = async (files: File[], callback: (urls: string[]) => void) => {
-  if (!manageAssets) return
+  if (!manageAssets || !files[0]) return
   const formdata = new FormData()
-  formdata.append('image', files[0]!, files[0]!.name)
+  formdata.append('image', files[0], files[0].name)
   const url = await UPLOAD(
     API_ENDPOINTS.BLOG_ADMIN.OSS_UPLOAD,
     formdata,
@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
     no-katex
     no-echarts
     :preview-component="previewComponent"
-    :no-upload-img="!manageAssets"
+    no-upload-img
     @mouseup="selectSensitiveText"
     :preview="false"
     :toolbars="toolbars"

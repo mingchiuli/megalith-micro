@@ -52,6 +52,8 @@ updates:
       bun:
         patterns:
           - "*"
+        # 主版本升级单独提 PR，避免与日常更新一起合入。
+        update-types: ["minor", "patch"]
   # GitHub Actions：自动升级 workflow 中 uses 的版本引用
   - package-ecosystem: "github-actions"
     directories:
