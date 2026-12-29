@@ -414,9 +414,7 @@ const handleCollaborationEvent = (event: CollaborationEvent, generation: number)
         const view = editorRef.value?.getEditorView()
         const session = collaborationSession
         if (!view || !session) return
-        view.dispatch(
-          createYjsBindingTransaction(view.state.doc.length, event.content, session.config)
-        )
+        view.dispatch(createYjsBindingTransaction(view.state.doc, event.content, session.config))
         collaborationReady.value = true
         notifyCollaborationEvent({ type: 'connected' })
       } else if (connectionNoticeShown) {
@@ -736,7 +734,7 @@ onBeforeUnmount(() => {
 }
 
 #md-editor:not(.md-editor-fullscreen, :fullscreen) {
-  height: clamp(280px, 64dvh, 840px);
+  height: var(--editor-height);
   border-radius: var(--el-border-radius-base);
 }
 

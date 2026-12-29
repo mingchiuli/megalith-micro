@@ -42,6 +42,33 @@ class BlogCollaborationServiceTest {
         blogs, policy, mock(BlogRuntimeStore.class), tickets, new BlogEditor(reader, policy), rooms);
 
     @Test
+    void openingCreatedDraftReusesTheCommittedIdentityWithoutReadingItBack() {
+        when(tickets.issueTicket(anyString(), anyLong())).thenReturn("ticket");
+        long deadline = System.currentTimeMillis() + 45_000;
+        var opened = service.openCreatedDraft(identity(7L, "epoch"), 42L, List.of(), deadline);
+        assertThat(opened.editor().id()).isEqualTo(7L);
+        assertThat(opened.editor().content()).isEmpty();
+        assertThat(opened.editor().permissions().commit()).isTrue();
+        assertThat(opened.collaboration().roomId()).isEqualTo("blog:7:epoch");
+        assertThat(opened.collaboration().expiresAt()).isLessThanOrEqualTo(deadline);
+        verifyNoInteractions(reader);
+        var ordered = inOrder(rooms, tickets);
+        ordered.verify(rooms).initialize("blog:7:epoch", "");
+        ordered.verify(tickets).issueTicket("blog:7:epoch", opened.collaboration().expiresAt());
+    }
+
+    @Test
+    void openingCreatedDraftStillRequiresEditScopeAndAnUnexpiredLease() {
+        var created = identity(7L, "epoch");
+        long now = System.currentTimeMillis();
+        assertThatThrownBy(() -> service.openCreatedDraft(created, 99L, List.of(), now + 45_000))
+            .isInstanceOf(MissException.class);
+        assertThatThrownBy(() -> service.openCreatedDraft(created, 42L, List.of(), now - 1))
+            .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(reader, rooms, tickets);
+    }
+
+    @Test
     void openingTheEditorReadsOneSnapshotAndSignsThatExactRoom() {
         when(reader.findEditorState(7L)).thenReturn(Optional.of(new BlogEditorState(identity(7L, "epoch"), null, null)));
         when(tickets.issueTicket(anyString(), anyLong())).thenReturn("ticket");

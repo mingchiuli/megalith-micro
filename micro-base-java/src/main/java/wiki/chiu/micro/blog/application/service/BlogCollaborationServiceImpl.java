@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import wiki.chiu.micro.blog.application.model.BlogEdit;
+import wiki.chiu.micro.blog.application.model.BlogEditorState;
 import wiki.chiu.micro.blog.application.model.CollaborationTicket;
 import wiki.chiu.micro.blog.application.model.EditorBootstrap;
 import wiki.chiu.micro.blog.application.port.in.BlogCollaborationService;
@@ -13,6 +14,7 @@ import wiki.chiu.micro.blog.application.port.out.BlogQueryStore;
 import wiki.chiu.micro.blog.application.port.out.BlogRuntimeStore;
 import wiki.chiu.micro.blog.application.port.out.CollaborationRoomInitializer;
 import wiki.chiu.micro.blog.application.port.out.CollaborationTicketGateway;
+import wiki.chiu.micro.blog.domain.BlogIdentity;
 import wiki.chiu.micro.common.enums.DataPermissionEnum;
 import wiki.chiu.micro.common.error.ExceptionMessage;
 import wiki.chiu.micro.common.exception.MissException;
@@ -63,6 +65,15 @@ public class BlogCollaborationServiceImpl implements BlogCollaborationService {
         validateLease(blogId, expiresAt);
         // Collaboration alone never authorizes reading unpublished editor metadata.
         var edit = editor.loadEdit(blogId, userId, dataPermissions, false);
+        return new EditorBootstrap(edit, initialize(edit, expiresAt));
+    }
+
+    @Override
+    public EditorBootstrap openCreatedDraft(
+        BlogIdentity created, Long userId, List<DataPermissionEnum> dataPermissions, long expiresAt) {
+        validateLease(created.id(), expiresAt);
+        // 新建事务已提交，此时只有文章标识，没有发布版本和工作副本。
+        var edit = editor.select(new BlogEditorState(created, null, null), userId, dataPermissions, false);
         return new EditorBootstrap(edit, initialize(edit, expiresAt));
     }
 

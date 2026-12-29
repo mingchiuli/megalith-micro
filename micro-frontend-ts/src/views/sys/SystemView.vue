@@ -1,8 +1,14 @@
 <script lang="ts" setup>
+import { isDraftAssignment } from '@/router'
 import { menuStore } from '@/stores'
 
 const route = useRoute()
 const isSystemRoot = computed(() => route.name === menuStore().menuTree?.name)
+// A newly allocated ID completes the current editor, not a navigation to another article.
+const viewKey = ref(0)
+watch(useRouter().currentRoute, (to, from) => {
+  if (!isDraftAssignment(to, from)) viewKey.value++
+})
 </script>
 
 <template>
@@ -22,7 +28,7 @@ const isSystemRoot = computed(() => route.name === menuStore().menuTree?.name)
           {{ $t('admin.welcome') }}
         </el-text>
         <div v-else class="content">
-          <router-view :key="$route.fullPath" />
+          <router-view :key="viewKey" />
         </div>
       </el-main>
       <el-footer height="auto">

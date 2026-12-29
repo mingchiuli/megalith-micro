@@ -67,6 +67,7 @@ import wiki.chiu.micro.common.error.CommonErrorCode;
 import wiki.chiu.micro.common.exception.BaseException;
 import wiki.chiu.micro.common.exception.MissException;
 import wiki.chiu.micro.common.security.AuthPrincipal;
+import wiki.chiu.micro.common.security.InternalHttpHeaders;
 import wiki.chiu.micro.common.web.ValidatedRequest;
 
 @ExtendWith(MockitoExtension.class)
@@ -104,6 +105,40 @@ class BlogControllerTest {
                     get("/")
                         .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(authInfo)))
                 .build();
+    }
+
+    @Test
+    void failedRoomInitializationStillReturnsTheCommittedDraft() throws Exception {
+        var created = new BlogIdentity(7L, 1L, LocalDateTime.now(), 0L, null, null, null,
+            BlogAccessMode.PUBLIC, 0L, 0L, "epoch");
+        var principal = new AuthPrincipal(1L, List.of("ROLE_USER"), List.of(), "/sys/blog/edit/pull/echo");
+        long deadline = System.currentTimeMillis() + 45_000;
+        when(blogService.createDraftBlog(1L)).thenReturn(created);
+        when(collaborationService.openCreatedDraft(created, 1L, List.of(), deadline))
+            .thenThrow(new IllegalStateException("sync unavailable"));
+        mockMvc.perform(post("/sys/blog/draft/new?bootstrap=true")
+                .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(principal))
+                .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(deadline)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(7))
+            .andExpect(jsonPath("$.data.collaborationEpoch").value("epoch"))
+            .andExpect(jsonPath("$.data.collaboration").doesNotExist());
+        verify(blogService).createDraftBlog(1L);
+        verify(collaborationService).openCreatedDraft(created, 1L, List.of(), deadline);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,/sys/blog/edit/pull/echo", "true,/sys/service/list"})
+    void draftCreationRequiresBothOptInAndGrantForBootstrap(boolean bootstrap, String read) throws Exception {
+        var principal = new AuthPrincipal(1L, List.of("ROLE_USER"), List.of(), read);
+        when(blogService.createDraftBlog(1L)).thenReturn(new BlogIdentity(7L, 1L, LocalDateTime.now(), 0L,
+            null, null, null, BlogAccessMode.PUBLIC, 0L, 0L, "epoch"));
+        mockMvc.perform(post("/sys/blog/draft/new?bootstrap=" + bootstrap)
+                .header(AuthPrincipalCodec.HEADER_NAME, AuthPrincipalCodec.encode(principal))
+                .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(System.currentTimeMillis() + 45_000)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(7));
+        verify(collaborationService, never()).openCreatedDraft(any(), anyLong(), anyList(), anyLong());
     }
 
     @Test

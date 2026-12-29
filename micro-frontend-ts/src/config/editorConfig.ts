@@ -1,6 +1,6 @@
 import { config } from 'md-editor-v3'
 import screenfull from 'screenfull'
-import { Compartment, type Extension } from '@codemirror/state'
+import { Compartment, type Extension, type Text } from '@codemirror/state'
 import * as Y from 'yjs'
 import { yCollab } from 'y-codemirror.next'
 import { WebsocketProvider } from 'y-websocket'
@@ -66,15 +66,16 @@ export const collaborationPhaseAfterDisconnect = (hasSynced: boolean): Collabora
   hasSynced ? 'reconnecting' : 'connecting'
 
 export const createYjsBindingTransaction = (
-  currentDocumentLength: number,
+  doc: Text,
   syncedContent: string,
   extension: Extension
 ) => ({
-  changes: {
-    from: 0,
-    to: currentDocumentLength,
-    insert: syncedContent
-  },
+  // The bootstrap snapshot is often already current. Bind Yjs without
+  // invalidating CodeMirror's entire parse tree in that case.
+  changes:
+    doc.length === syncedContent.length && doc.toString() === syncedContent
+      ? undefined
+      : { from: 0, to: doc.length, insert: syncedContent },
   effects: yjsCompartment.reconfigure(extension)
 })
 

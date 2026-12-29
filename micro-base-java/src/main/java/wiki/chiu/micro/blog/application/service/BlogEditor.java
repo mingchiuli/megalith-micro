@@ -42,6 +42,11 @@ public final class BlogEditor {
         }
         BlogEditorState state =
             authoring.findEditorState(id).orElseThrow(() -> new MissException(NO_FOUND.getMsg()));
+        return select(state, userId, dataPermissions, collaborationOnly);
+    }
+
+    BlogEdit select(
+        BlogEditorState state, Long userId, List<DataPermissionEnum> dataPermissions, boolean collaborationOnly) {
         BlogIdentity identity = state.identity();
         Blog published = state.published();
         BlogWorkingDraft draft = state.draft();

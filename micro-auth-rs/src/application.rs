@@ -73,7 +73,16 @@ fn can_bootstrap(routes: &[authorization::Authority], grants: &[String]) -> bool
         })
 }
 
-// A combined response must not grant access unavailable via the separate GET.
+const CREATE_DRAFT: &str = "/sys/blog/draft/new";
+const EDIT_TICKET: &str = "/sys/blog/edit/ticket";
+const EDIT_READ: &str = "/sys/blog/edit/pull/echo";
+
+fn requests_lease(query: &AuthRouteRequest) -> bool {
+    query.route_mapping == EDIT_TICKET
+        || (query.bootstrap && query.method == "POST" && query.route_mapping == CREATE_DRAFT)
+}
+
+// Check every bundled operation against the same grants and destination as the primary route.
 fn included_read(
     routes: &[authorization::Authority],
     primary: &authorization::Authority,
@@ -82,6 +91,13 @@ fn included_read(
     revision_id: Option<i64>,
     granted: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    let permits = |method, path| {
+        authorization::route(routes, method, path).is_some_and(|extra| {
+            extra.service_host == primary.service_host
+                && extra.service_port == primary.service_port
+                && extra.allows(&granted)
+        })
+    };
     let version;
     let read: &str = match (method, path) {
         ("POST", publish) if publish.ends_with("/publish") => {
@@ -94,7 +110,8 @@ fn included_read(
             version = format!("/sys/blog/{blog_id}/versions/{revision_id}");
             &version
         }
-        ("POST", "/sys/blog/edit/ticket") => "/sys/blog/edit/pull/echo",
+        ("POST", CREATE_DRAFT) if permits("POST", EDIT_TICKET) => EDIT_READ,
+        ("POST", EDIT_TICKET) => EDIT_READ,
         ("GET", "/sys/authority/list") => "/sys/service/list",
         ("GET", page)
             if page
@@ -105,11 +122,7 @@ fn included_read(
         }
         _ => return None,
     };
-    let extra = authorization::route(routes, "GET", read)?;
-    (extra.service_host == primary.service_host
-        && extra.service_port == primary.service_port
-        && extra.allows(granted))
-    .then(|| read.to_owned())
+    permits("GET", read).then(|| read.to_owned())
 }
 
 impl Authorization {
@@ -280,7 +293,7 @@ impl Auth {
         query: AuthRouteRequest,
         bearer: &str,
     ) -> Result<AuthorizedRoute, WebError> {
-        let fresh = query.route_mapping == "/sys/blog/edit/ticket";
+        let fresh = requests_lease(&query);
         let mut expires = fresh.then(|| now_ms() + self.tokens.websocket_seconds * 1000);
         let claims = self
             .tokens
@@ -295,6 +308,9 @@ impl Auth {
         let route = authorization::route(&snapshot.routes, &query.method, &query.route_mapping)
             .ok_or_else(WebError::denied)?;
         let principal = snapshot.principal_for(&query, route)?;
+        if query.route_mapping == CREATE_DRAFT && principal.included_read.is_none() {
+            expires = None;
+        }
         if !query.ip_addr.is_empty() {
             let codes = self.codes.clone();
             self.tasks.spawn(async move {
@@ -367,6 +383,33 @@ mod tests {
             snapshot.principal_for(&query, &snapshot.routes[0]).ok(),
             Some(AuthPrincipal::default())
         );
+    }
+
+    #[test]
+    fn draft_bootstrap_requires_fresh_ticket_and_editor_grants_on_base() {
+        let mut query = AuthRouteRequest::new("POST", CREATE_DRAFT.into(), String::new());
+        assert!(!requests_lease(&query));
+        query.bootstrap = true;
+        assert!(requests_lease(&query));
+        let mut routes: Vec<authorization::Authority> = serde_json::from_value(json!([
+            {"methodType":"POST","routePattern":CREATE_DRAFT,"serviceHost":"base.test","servicePort":80},
+            {"methodType":"POST","routePattern":EDIT_TICKET,"serviceHost":"base.test","servicePort":80,"code":"ticket","type":1},
+            {"methodType":"GET","routePattern":EDIT_READ,"serviceHost":"base.test","servicePort":80,"code":"read","type":1}
+        ])).unwrap();
+        let grant = |routes: &[authorization::Authority], codes: &[&str]| {
+            included_read(routes, &routes[0], "POST", CREATE_DRAFT, None, |code| {
+                codes.contains(&code)
+            })
+        };
+        let both = &["ticket", "read"];
+        assert_eq!(grant(&routes, both).as_deref(), Some(EDIT_READ));
+        assert!(grant(&routes, &["read"]).is_none());
+        assert!(grant(&routes, &["ticket"]).is_none());
+        routes[1].service_host = Some("other.test".into());
+        assert!(grant(&routes, both).is_none());
+        routes[1].service_host = Some("base.test".into());
+        routes[2].service_port = Some(81);
+        assert!(grant(&routes, both).is_none());
     }
 
     #[test]

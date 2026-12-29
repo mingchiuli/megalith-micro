@@ -43,7 +43,7 @@ const router = useRouter()
 const imageModel = AI_MODELS.IMAGE_MODEL
 const submitLoading = ref(false)
 const route = useRoute()
-const blogId = route.query.id as string | undefined
+const blogId = computed(() => route.query.id as string | undefined)
 const loginState = loginStateStore()
 const { sessionExpired } = storeToRefs(loginState)
 const collaborationReady = ref(false)
@@ -63,27 +63,18 @@ const form: EditForm = reactive({
 const metadataDraftKey = computed(() =>
   createEditorMetadataDraftKey(
     draftUserId,
-    String(form.id || blogId || 'new'),
+    String(form.id || blogId.value || 'new'),
     form.collaborationEpoch
   )
 )
 const yjsPersistenceKey = computed(() =>
   createEditorYjsPersistenceKey(
     draftUserId,
-    String(form.id || blogId || 'new'),
+    String(form.id || blogId.value || 'new'),
     form.collaborationEpoch
   )
 )
 const recoveryDrafts = ref<EditorMetadataDraft[]>([])
-const { failed: draftCreationFailed, createDraft } = useEditorDraftIdentity(
-  blogId,
-  () =>
-    POST<{ id: number; collaborationEpoch: string }>(
-      API_ENDPOINTS.BLOG_ADMIN.CREATE_DRAFT_BLOG,
-      {}
-    ),
-  (id) => router.replace({ path: route.path, query: { ...route.query, id: String(id) } })
-)
 
 const {
   aiModels,
@@ -267,11 +258,15 @@ const dealSensitive = (payload: SensitiveItem) => {
   if (!duplicate) form.sensitiveContentList.push(payload)
 }
 
-const createEditor = () =>
-  defineAsyncComponent({
-    loader: () => import('@/components/sys/EditorItem.vue'),
+const createEditor = () => {
+  // Fetch alongside draft allocation/bootstrap, but mount only after metadata recovery.
+  const module = import('@/components/sys/EditorItem.vue').then((m) => m.default)
+  // The loader may not be mounted yet when the download fails. It owns the retry UI.
+  void module.catch(() => undefined)
+  return defineAsyncComponent({
+    loader: () => module,
     loadingComponent: EditorLoadingItem,
-    delay: 200,
+    delay: 0,
     errorComponent: () =>
       h(EditorLoadError, {
         onRetry: () => {
@@ -280,7 +275,8 @@ const createEditor = () =>
       }),
     timeout: 15000
   })
-const CustomEditorItem = shallowRef(createEditor())
+}
+const CustomEditorItem = shallowRef<ReturnType<typeof createEditor>>()
 
 const editorReady = ref(false)
 let metadataDraftReady = false
@@ -356,13 +352,27 @@ const applyEditContent = (data: BlogEdit) => {
 const {
   loading: loadContent,
   failed: editorFailed,
+  allocateDraft,
   load: retryEditor,
   takeTicket
 } = useEditorBootstrap(blogId, applyEditContent)
 
+const { failed: draftCreationFailed, createDraft } = useEditorDraftIdentity(
+  blogId.value,
+  allocateDraft,
+  async (id) => {
+    if (blogId.value) return
+    const failure = await router.replace({
+      path: route.path,
+      query: { ...route.query, id: String(id) }
+    })
+    if (failure) throw failure
+  }
+)
+
 const loadRecoveryDrafts = async () => {
-  if (!blogId) return
-  const drafts = await loadEditorRecoveryDrafts(draftUserId, blogId, metadataDraftKey.value)
+  const id = String(form.id)
+  const drafts = await loadEditorRecoveryDrafts(draftUserId, id, metadataDraftKey.value)
   for (const draft of drafts) {
     if (draft.content === undefined) {
       draft.content = await readPersistedYjsDraft(draft.key.replace(':metadata:', ':yjs:')).catch(
@@ -378,7 +388,7 @@ const loadRecoveryDrafts = async () => {
     (await readPersistedYjsDraft(legacyKey.replace(':metadata:', ':yjs:')).catch(() => ''))
   if (legacy || legacyContent)
     drafts.push({ ...(legacy ?? toEditorMetadataDraft(legacyKey, form)), content: legacyContent })
-  const legacyBlogKey = `megalith:editor:metadata:v1:${draftUserId}:${blogId}`
+  const legacyBlogKey = `megalith:editor:metadata:v1:${draftUserId}:${id}`
   if (!drafts.some((draft) => draft.key === legacyBlogKey)) {
     const content = await readPersistedYjsDraft(legacyBlogKey.replace(':metadata:', ':yjs:')).catch(
       () => ''
@@ -440,6 +450,7 @@ watch(sessionExpired, (expired) => {
 })
 
 onMounted(() => {
+  CustomEditorItem.value = createEditor()
   window.addEventListener('keydown', saveShortcut)
   window.addEventListener('pagehide', flushMetadata)
 })
@@ -540,25 +551,25 @@ onBeforeUnmount(() => {
       />
 
       <el-form-item class="content" prop="content">
-        <ClientOnly>
-          <CustomEditorItem
-            v-if="!loadContent && editorReady && form.id && form.collaborationEpoch"
-            :key="`${form.id}:${form.collaborationEpoch}`"
-            :blog-id="form.id"
-            :take-initial-ticket="takeTicket"
-            :collaboration-epoch="form.collaborationEpoch"
-            @epoch-changed="handleEpochChanged"
-            @authorization-paused="onAuthorizationPaused"
-            v-model:content="form.content"
-            @ready="onCollaborationReady"
-            @reconnecting="reconnecting = true"
-            @persistence-failed="persistenceFailed = true"
-            @sensitive="dealSensitive"
-            :form-status="form.status"
-            :manage-assets="permissions.manageAssets && !sessionExpired"
-          />
-          <template #fallback><EditorLoadingItem /></template>
-        </ClientOnly>
+        <CustomEditorItem
+          v-if="
+            CustomEditorItem && !loadContent && editorReady && form.id && form.collaborationEpoch
+          "
+          :key="`${form.id}:${form.collaborationEpoch}`"
+          :blog-id="form.id"
+          :take-initial-ticket="takeTicket"
+          :collaboration-epoch="form.collaborationEpoch"
+          @epoch-changed="handleEpochChanged"
+          @authorization-paused="onAuthorizationPaused"
+          v-model:content="form.content"
+          @ready="onCollaborationReady"
+          @reconnecting="reconnecting = true"
+          @persistence-failed="persistenceFailed = true"
+          @sensitive="dealSensitive"
+          :form-status="form.status"
+          :manage-assets="permissions.manageAssets && !sessionExpired"
+        />
+        <EditorLoadingItem v-else-if="!editorFailed && !draftCreationFailed" />
       </el-form-item>
 
       <div v-if="editorReady && !loadContent && !sessionExpired" class="draft-status" role="status">
@@ -612,6 +623,7 @@ onBeforeUnmount(() => {
 
 .draft-status {
   display: flex;
+  min-height: 1.5em;
   justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
@@ -633,6 +645,7 @@ onBeforeUnmount(() => {
 }
 
 .content {
+  --editor-height: clamp(280px, 64dvh, 840px);
   margin: 24px auto;
 }
 

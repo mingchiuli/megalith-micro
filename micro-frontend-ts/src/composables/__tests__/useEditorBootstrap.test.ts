@@ -1,4 +1,4 @@
-import { createSSRApp, defineComponent, h } from 'vue'
+import { createSSRApp, defineComponent, h, ref } from 'vue'
 import { AxiosError } from 'axios'
 import { renderToString } from '@vue/server-renderer'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -18,7 +18,7 @@ const collaboration = {
 const apply = vi.fn()
 const host = defineComponent({
   setup() {
-    const bootstrap = useEditorBootstrap('42', apply)
+    const bootstrap = useEditorBootstrap(ref('42'), apply)
     return { ...bootstrap }
   },
   render: () => h('div')
@@ -28,6 +28,32 @@ describe('editor bootstrap', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     collaboration.expiresAt = Date.now() + 60_000
+  })
+
+  it('uses the new draft response once, only after navigation to that ID', async () => {
+    const id = ref<string>()
+    const wrapper = mount(
+      defineComponent({
+        setup: () => useEditorBootstrap(id, apply),
+        render: () => h('div')
+      })
+    )
+    http.POST.mockResolvedValueOnce({ editor, collaboration })
+    const draft = await wrapper.vm.allocateDraft()
+    expect(apply).not.toHaveBeenCalled()
+    expect(wrapper.vm.takeTicket()).toBeUndefined()
+    id.value = String(draft.id)
+    await flushPromises()
+    expect(http.POST).toHaveBeenCalledExactlyOnceWith('/sys/blog/draft/new?bootstrap=true', {})
+    expect(http.GET).not.toHaveBeenCalled()
+    expect(apply).toHaveBeenCalledExactlyOnceWith(editor)
+    expect(wrapper.vm.takeTicket()).toEqual(collaboration)
+    expect(wrapper.vm.takeTicket()).toBeUndefined()
+
+    http.POST.mockResolvedValueOnce({ editor, collaboration })
+    await wrapper.vm.load()
+    expect(http.POST).toHaveBeenLastCalledWith('/sys/blog/edit/ticket?blogId=42&bootstrap=true', {})
+    wrapper.unmount()
   })
 
   it('opens only in the browser and consumes the bundled lease once', async () => {

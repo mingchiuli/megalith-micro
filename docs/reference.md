@@ -64,6 +64,7 @@ and verify the query budget and ordering against MariaDB.
 | Public landing, list or detail session restoration | 0 | Forward cookies on the page request; no menu or profile lookup until private navigation. |
 | Public keyword submission | 0–1 | Reuse the exact full first page from the suggestion request for five seconds, including a pending request. Other terms and pages query independently. |
 | Navigation / profile | 0 warm or 1 cold / 1 | Auth selects the principal's roles from the shared navigation directory. Profile data stays fresh. |
+| Create and open a new draft | 1 including ticket authorization | One live grant snapshot. Base builds the empty editor from the committed identity without reading it back. The identity and outbox writes are separate from this read budget. |
 | Open existing editor / renew collaboration ticket | 2 / 2 including ticket authorization | One live grant snapshot plus one editor or renewal projection. Renewals omit bodies and spans; a missing room adds one full editor read. |
 | Save, publish, change visibility | 1 per command before writing | Publishing reuses an unchanged version saved by this editor. Otherwise save and publish are separate commits. A failed publish must leave the saved version available. |
 | Version preview or comparison / read token / asset ownership | 1 each | Load only the requested revisions, or just ownership and link. |
@@ -89,21 +90,22 @@ all-SQL counter. Compare with Hikari pool metrics and `megalith.meili.request.du
 SQL text, IDs, search terms and bodies are not metric labels.
 
 These budgets assume a restored dashboard session. A private full-page reload still loads the
-profile and navigation separately. Four existing endpoints accept `bootstrap=true`:
+profile and navigation separately. Five existing endpoints accept `bootstrap=true`:
 
-| Primary request | Additional GET checked by Auth | Combined `data` |
+| Primary request | Additional routes checked by Auth | Combined `data` |
 | --- | --- | --- |
 | `GET /sys/user/page/{currentPage}` | `/sys/role/valid/all` | `{users, roles}`; options contain only code and name |
 | `GET /sys/authority/list` | `/sys/service/list` | `{authorities, services}`; no menu assignments |
+| `POST /sys/blog/draft/new` | `POST /sys/blog/edit/ticket` and `GET /sys/blog/edit/pull/echo` | `{editor, collaboration}`; otherwise `{id, collaborationEpoch}` |
 | `POST /sys/blog/edit/ticket` | `/sys/blog/edit/pull/echo` | `{editor, collaboration}`; not used for renewals |
 | `POST /sys/blog/{id}/publish?bootstrap=true&revisionId={revision}` | `/sys/blog/{id}/versions/{revision}` | The committed version, only for the matching revision in the POST body |
 
 The gateway passes the opt-in flag and, for publication only, a typed revision ID alongside the ordinary route request. Auth checks
-both routes and their service destinations in the same authorization snapshot. The trusted
+all routes and their service destinations in the same authorization snapshot. The trusted
 principal's optional `includedRead` identifies the allowed GET. Base checks the exact grant and
 flag, and still enforces article edit permission separately from collaboration. Without a matching
 grant or during a rolling upgrade the original response shape remains valid: Vue requests the
-missing GET normally, never treating an omitted grant as authorization. No new route rows are needed.
+missing resources normally, never treating an omitted grant as authorization. No new route rows are needed.
 Deploy Base before enabling the combined path on Gateway and Auth, then deploy the frontend.
 Roll back the frontend first. Use the same service host and port for each pair of routes.
 
@@ -563,7 +565,13 @@ prepares the current identity,
 working draft, published revision, and next revision number before a short persistence transaction;
 conditional revision checks reject competing saves without querying inside the write transaction.
 
-SSR renders only the editor shell. On mount, the browser opens the editor through the ticket
+SSR renders only the editor shell. For new drafts the opt-in creation request uses the same
+fresh authorization and absolute deadline as the ticket endpoint. Auth sets `includedRead` only
+if both extra grants match. After committing the new identity and outbox entry, Base initializes
+the empty room and signs the lease. If initialization or signing fails, Base returns the committed
+identity so the browser can open it via the ticket endpoint without creating another draft.
+
+For existing articles, the browser opens the editor through the ticket
 endpoint. Base reads one `REPEATABLE_READ` editor snapshot, ends the transaction, then initializes
 the room with that same content and signs the lease. Neither ticket nor draft is serialized into
 SSR HTML. A ticket failure falls back to the authorized editor GET for local recovery; retries

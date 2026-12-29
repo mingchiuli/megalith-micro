@@ -18,13 +18,28 @@ import { createEditorYjsPersistenceKey } from '@/config/editorDraft'
 describe('editorConfig', () => {
   it('replaces the local editor document when binding synchronized content', () => {
     const state = EditorState.create({
-      doc: '1',
+      doc: 'local snapshot',
       extensions: [yjsCompartment.of([])]
     })
     const extension: Extension = []
-    const transaction = state.update(createYjsBindingTransaction(1, 'remote content', extension))
+    const transaction = state.update(
+      createYjsBindingTransaction(state.doc, 'remote content', extension)
+    )
 
     expect(transaction.state.doc.toString()).toBe('remote content')
+  })
+
+  it('installs the collaboration extension without rewriting identical text', () => {
+    const state = EditorState.create({
+      doc: 'first\nsecond',
+      extensions: [yjsCompartment.of([])]
+    })
+    const binding = EditorState.readOnly.of(true)
+    const transaction = state.update(
+      createYjsBindingTransaction(state.doc, 'first\nsecond', binding)
+    )
+    expect(transaction.docChanged).toBe(false)
+    expect(transaction.state.readOnly).toBe(true)
   })
 
   it('refreshes missing or stale collaboration tickets', () => {

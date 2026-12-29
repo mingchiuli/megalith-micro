@@ -72,6 +72,9 @@ const publicRoutes: RouteRecordRaw[] = [
   }
 ]
 
+export const isDraftAssignment = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+  from.name === 'system-edit' && to.name === from.name && !from.query.id && !!to.query.id
+
 export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router => {
   const router = createRouter({
     history: server
@@ -144,9 +147,13 @@ export const createAppRouter = ({ server, api, pinia }: RouterOptions): Router =
       if (to.path.startsWith('/login')) return { name: 'blogs' }
       // SSR has just restored this session; assigning a new draft ID also stays in the same editor.
       const hydrating = !server && from === START_LOCATION
-      const assigningDraft =
-        from.name === 'system-edit' && to.name === from.name && !from.query.id && to.query.id
-      if (privateRoute && restoredSession && !isRouteRematch && !hydrating && !assigningDraft)
+      if (
+        privateRoute &&
+        restoredSession &&
+        !isRouteRematch &&
+        !hydrating &&
+        !isDraftAssignment(to, from)
+      )
         refreshNavigation()
       if (addedRoute && (!to.name || to.name === 'not-found')) {
         rematchingPath = to.fullPath

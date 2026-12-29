@@ -206,14 +206,26 @@ class BlogApplicationStartupIntegrationTest {
             ON DUPLICATE KEY UPDATE nickname = 'writer', avatar = 'image', last_login = NULL
             """);
         verifyMenuHierarchy(base, principal);
-        var created = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/draft/new"))
-            .header(InternalHttpHeaders.PRINCIPAL, principal)
-            .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+        var legacy = postJson(base + "/sys/blog/draft/new", principal, Map.of());
+        assertThat(legacy.statusCode()).as(legacy.body()).isEqualTo(200);
+        var legacyIdentity = json.readTree(legacy.body()).get("data");
+        assertThat(legacyIdentity.get("id").asLong()).isPositive();
+        assertThat(legacyIdentity.get("collaborationEpoch").asString()).isNotBlank();
+        assertThat(legacyIdentity.has("collaboration")).isFalse();
+
+        long deadline = System.currentTimeMillis() + 45_000;
+        var editorGrant = new AuthPrincipal(42L, List.of("user"), List.of(), "/sys/blog/edit/pull/echo");
+        var created = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/draft/new?bootstrap=true"))
+            .header(InternalHttpHeaders.PRINCIPAL, AuthPrincipalCodec.encode(editorGrant))
+            .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(deadline))
+            .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
-        var identity = json.readTree(created.body()).get("data");
+        var initial = json.readTree(created.body()).get("data");
+        var identity = initial.get("editor");
         long blogId = identity.get("id").asLong();
         String epoch = identity.get("collaborationEpoch").asString();
-        long deadline = System.currentTimeMillis() + 45_000;
+        assertThat(downstream.room.get()).isEqualTo("/inner/rooms/blog:" + blogId + ":" + epoch + "/initialize");
+        assertThat(initial.get("collaboration").get("ticket").asString()).isEqualTo("Bearer integration-ticket");
         var response = client.send(HttpRequest.newBuilder(URI.create(base + "/sys/blog/edit/ticket?blogId=" + blogId))
             .header(InternalHttpHeaders.PRINCIPAL, principal)
             .header(InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT, Long.toString(deadline))
@@ -238,6 +250,7 @@ class BlogApplicationStartupIntegrationTest {
             assertThat(bootstrap.statusCode()).as(bootstrap.body()).isEqualTo(200);
             var opened = json.readTree(bootstrap.body()).get("data");
             if (extra.equals("/sys/blog/edit/pull/echo")) {
+                assertThat(opened).isEqualTo(initial);
                 assertThat(opened.get("editor").get("id").asLong()).isEqualTo(blogId);
                 assertThat(opened.get("editor").get("collaborationEpoch").asString()).isEqualTo(epoch);
                 assertThat(opened.get("collaboration")).isEqualTo(ticket);

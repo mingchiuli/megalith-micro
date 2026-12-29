@@ -13,6 +13,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -41,6 +43,8 @@ import wiki.chiu.micro.common.web.ValidatedRequest;
 @Component
 public class BlogHttpHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(BlogHttpHandler.class);
+    private static final String EDIT_READ = "/sys/blog/edit/pull/echo";
     private final BlogService blogService;
     private final BlogAssetService assetService;
     private final BlogCollaborationService collaborationService;
@@ -65,10 +69,19 @@ public class BlogHttpHandler {
 
     public ServerResponse createDraftBlog(ServerRequest request) {
         AuthPrincipal authInfo = authPrincipal(request);
-        return ok(
-            Result.success(
-                () ->
-                    BlogViewConvertor.createdBlog(blogService.createDraftBlog(authInfo.userId()))));
+        var created = blogService.createDraftBlog(authInfo.userId());
+        if (includes(request, authInfo, EDIT_READ)) {
+            try {
+                long expiresAt = Long.parseLong(requiredHeader(request, InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT));
+                var opened = collaborationService.openCreatedDraft(
+                    created, authInfo.userId(), authInfo.dataPermissions(), expiresAt);
+                return ok(Result.success(BlogViewConvertor.toVo(opened)));
+            } catch (RuntimeException failure) {
+                // 创建已提交，协作初始化失败时只重试打开，不能让客户端再次创建草稿。
+                log.warn("Draft created without editor bootstrap: {}", failure.getClass().getSimpleName());
+            }
+        }
+        return ok(Result.success(BlogViewConvertor.createdBlog(created)));
     }
 
     public ServerResponse saveDraft(ServerRequest request) throws Exception {
@@ -295,7 +308,7 @@ public class BlogHttpHandler {
             InternalHttpHeaders.AUTHORIZATION_EXPIRES_AT));
         AuthPrincipal authInfo = authPrincipal(request);
         boolean renewal = request.param("renew").map(Boolean::parseBoolean).orElse(false);
-        if (!renewal && includes(request, authInfo, "/sys/blog/edit/pull/echo")) {
+        if (!renewal && includes(request, authInfo, EDIT_READ)) {
             var opened = collaborationService.openEditor(blogId, authInfo.userId(), authInfo.dataPermissions(), expiresAt);
             return ok(Result.success(BlogViewConvertor.toVo(opened)));
         }

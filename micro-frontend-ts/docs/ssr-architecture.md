@@ -31,7 +31,7 @@ Highlight.js and one HTML sanitizer. Vite emits optional extensions as same-orig
 the SSR preload walk skips URL-only assets. Math and chart engines load according to the
 preview content, without remounting the collaborative document. Comments remain external.
 
-The server renders the editor shell only. After mount, the browser requests the editor snapshot and initial WebSocket ticket together. The ticket stays in the editor instance until first use; it never enters Pinia, SSR HTML or local drafts. A legacy ticket-only response still requires the editor GET. CodeMirror, Yjs, AI model discovery and third-party comments remain client-only.
+The server renders the editor shell only. After mount, the browser loads the editor module in parallel with the snapshot and initial WebSocket ticket. New drafts request both via `POST /sys/blog/draft/new?bootstrap=true`. Assigning the returned ID in the URL keeps the form mounted and consumes the matching response once. An identity-only response opens that draft through the usual ticket endpoint; a ticket-only response still requires the editor GET. The ticket never enters Pinia, SSR HTML or local drafts. CodeMirror, Yjs, AI model discovery and third-party comments remain client-only.
 
 ## Authentication
 

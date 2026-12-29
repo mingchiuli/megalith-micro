@@ -23,7 +23,7 @@ test('recommendation feed retries a dropped browser request through the gateway'
 
 test('draft allocation can be retried after a network interruption', async ({ page }) => {
   await login(page)
-  await page.route('**/api/sys/blog/draft/new', (route) => route.abort('connectionfailed'), {
+  await page.route('**/api/sys/blog/draft/new*', (route) => route.abort('connectionfailed'), {
     times: 1
   })
   await page.goto('/sys/edit')
@@ -32,12 +32,18 @@ test('draft allocation can be retried after a network interruption', async ({ pa
   const created = page.waitForResponse((r) =>
     new URL(r.url()).pathname.endsWith('/sys/blog/draft/new')
   )
+  const tickets: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/sys/blog/edit/ticket')) tickets.push(path)
+  })
   await retry.click()
   expect((await created).status()).toBe(200)
   await expect(page).toHaveURL(/\/sys\/edit\?id=\d+$/)
   await expect(page.getByRole('button', { name: /^(Publish|发布)$/ })).toBeEnabled({
     timeout: 15000
   })
+  expect(tickets).toHaveLength(0)
 })
 
 test('session expiry in an open admin page offers sign-in with the original destination', async ({

@@ -68,10 +68,11 @@ test('retrying a failed collaboration ticket unlocks editing, and the PDF previe
   browserName
 }) => {
   await login(page)
+  const { id } = await fixtureWriter(page)<{ id: number }>('/sys/blog/draft/new', {})
   await page.route('**/api/sys/blog/edit/ticket*', (route) => route.abort('connectionfailed'), {
     times: 1
   })
-  await page.goto('/sys/edit')
+  await page.goto(`/sys/edit?id=${id}`)
   const retry = page.locator('.collaboration-status button')
   await expect(retry).toBeVisible()
   const ticket = page.waitForResponse((r) =>
